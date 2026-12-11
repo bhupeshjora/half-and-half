@@ -121,39 +121,35 @@ export function DrawScreen({
   const seamRadius = role === "left" ? "26px 0 0 26px" : "0 26px 26px 0";
 
   return (
-    <main
-      className="flex h-dvh items-center justify-center overflow-hidden px-3 sm:px-5"
-      style={{
-        paddingTop: "max(1.25rem, env(safe-area-inset-top))",
-        paddingBottom: "max(0.7rem, env(safe-area-inset-bottom))",
-      }}
-    >
+    <main className="flex h-dvh items-start justify-center overflow-hidden px-3 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.4rem,env(safe-area-inset-bottom))] sm:items-center sm:px-5 sm:pt-[max(1.15rem,env(safe-area-inset-top))] sm:pb-[max(0.7rem,env(safe-area-inset-bottom))]">
       <div
         data-testid="draw-column"
         className="flex max-h-full w-full flex-col [container-type:inline-size]"
-        style={{ width: `min(100%, 42rem, calc((100dvh - 16.75rem) * ${HALF_ASPECT}))` }}
+        style={{ width: `min(100%, 42rem, calc((100dvh - 18.75rem) * ${HALF_ASPECT}))` }}
       >
-        <div className="mb-4 flex shrink-0 items-center">
+        <div className="mb-2 flex shrink-0 items-center sm:mb-3">
           <Logo onHome={onHome} />
         </div>
-        <header className="mb-3 grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-          <Timer seconds={seconds} progress={remaining / total} urgent={urgent} />
-          <div className="min-w-0">
-            <p data-testid="prompt" className="line-clamp-2 font-serif text-[clamp(1.2rem,6.2cqi,1.7rem)] leading-[1.05] tracking-tight">
-              Draw: {match.prompt}
-            </p>
-            <p className="mt-1 flex items-center gap-2 text-sm text-ink/70">
-              <Flag code={match.you.country} className="h-4 w-6" />
-              <span data-testid="role">{role}</span>
-              <span>half</span>
-            </p>
+        <header className="mb-2 shrink-0 sm:mb-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Timer seconds={seconds} progress={remaining / total} urgent={urgent} />
+              <p className="flex items-center gap-1.5 text-sm text-ink/70">
+                <Flag code={match.you.country} className="h-3.5 w-5" />
+                <span data-testid="role">{role}</span>
+                <span>half</span>
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Flag code={match.partner.country} className="h-4 w-6 sm:h-6 sm:w-9" />
+              <p className={`text-[10px] font-semibold uppercase tracking-[0.12em] sm:text-[11px] sm:tracking-[0.14em] ${partnerLeft ? "text-verm" : "text-ink/55"}`}>
+                {partnerLeft ? "left" : partnerDone ? "done" : "drawing"}
+              </p>
+            </div>
           </div>
-          <div className="text-right">
-            <Flag code={match.partner.country} className="ml-auto h-7 w-10" />
-            <p className={`mt-1 text-[11px] font-semibold uppercase tracking-[0.14em] ${partnerLeft ? "text-verm" : "text-ink/55"}`}>
-              {partnerLeft ? "left" : partnerDone ? "done" : "drawing"}
-            </p>
-          </div>
+          <p data-testid="prompt" className="mt-1.5 font-serif text-[clamp(1.15rem,4.7vw,1.6rem)] leading-tight tracking-tight sm:mt-2">
+            Draw: {match.prompt}
+          </p>
         </header>
 
         <div
@@ -254,7 +250,7 @@ function Timer({ seconds, progress, urgent }: { seconds: number; progress: numbe
   const circ = 2 * Math.PI * radius;
   const clamped = Math.max(0, Math.min(1, progress));
   return (
-    <div data-testid="timer" className={`relative grid h-14 w-14 place-items-center ${urgent ? "text-verm" : "text-ink"}`}>
+    <div data-testid="timer" className={`relative grid h-12 w-12 place-items-center sm:h-14 sm:w-14 ${urgent ? "text-verm" : "text-ink"}`}>
       <svg viewBox="0 0 56 56" className="absolute inset-0 h-full w-full">
         <circle cx="28" cy="28" r={radius} fill="none" stroke="currentColor" strokeOpacity="0.15" strokeWidth="4" />
         <circle
@@ -270,7 +266,7 @@ function Timer({ seconds, progress, urgent }: { seconds: number; progress: numbe
           transform="rotate(-90 28 28)"
         />
       </svg>
-      <span className={`font-serif text-2xl leading-none tabular-nums ${urgent ? "urgent-pulse" : ""}`}>{seconds}</span>
+      <span className={`font-serif text-xl leading-none tabular-nums sm:text-2xl ${urgent ? "urgent-pulse" : ""}`}>{seconds}</span>
     </div>
   );
 }

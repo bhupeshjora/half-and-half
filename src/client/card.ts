@@ -44,15 +44,16 @@ export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: nu
   ctx.fillText("Draw:", 88, 92);
 
   ctx.fillStyle = INK;
+  const promptMaxW = CARD_W - 176;
   let promptSize = 78;
   ctx.font = `700 ${promptSize}px Fraunces, Georgia, serif`;
-  let lines = wrap(ctx, data.prompt, CARD_W - 176);
-  while (lines.length > 2 && promptSize > 52) {
-    promptSize -= 4;
+  let lines = wrap(ctx, data.prompt, promptMaxW);
+  while (lines.length > 2 && promptSize > 40) {
+    promptSize -= 2;
     ctx.font = `700 ${promptSize}px Fraunces, Georgia, serif`;
-    lines = wrap(ctx, data.prompt, CARD_W - 176);
+    lines = wrap(ctx, data.prompt, promptMaxW);
   }
-  lines.slice(0, 2).forEach((line, index) => {
+  lines.forEach((line, index) => {
     ctx.fillText(line, 88, 148 + index * (promptSize + 6));
   });
 
