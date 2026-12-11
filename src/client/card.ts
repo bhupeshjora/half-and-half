@@ -1,10 +1,16 @@
 import { flagEmoji } from "../shared/countries";
-import type { Stroke } from "../shared/types";
+import { HALF_ASPECT, type Stroke } from "../shared/types";
 import { loadFlag } from "./flags";
 import { paintStrokes } from "./strokes";
 
 export const CARD_W = 1200;
-export const CARD_H = 1580;
+export const CARD_H = 1280;
+
+/** Stitched drawing: two halves at HALF_ASPECT, centered on the poster. */
+export const FRAME_W = 1080;
+export const FRAME_H = Math.round(FRAME_W / 2 / HALF_ASPECT);
+export const FRAME_X = (CARD_W - FRAME_W) / 2;
+export const FRAME_Y = 348;
 
 export type CardData = {
   prompt: string;
@@ -50,44 +56,45 @@ export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: nu
     ctx.fillText(line, 88, 148 + index * (promptSize + 6));
   });
 
-  const frame = 1040;
-  const frameX = (CARD_W - frame) / 2;
-  const frameY = 360;
-  const half = frame / 2;
+  const frameX = FRAME_X;
+  const frameY = FRAME_Y;
+  const frameW = FRAME_W;
+  const frameH = FRAME_H;
+  const halfW = frameW / 2;
 
   ctx.save();
-  roundRect(ctx, frameX, frameY, frame, frame, 28);
+  roundRect(ctx, frameX, frameY, frameW, frameH, 28);
   ctx.clip();
   ctx.fillStyle = "#FFFEFB";
-  ctx.fillRect(frameX, frameY, frame, frame);
+  ctx.fillRect(frameX, frameY, frameW, frameH);
 
-  const leftBmp = renderHalf(data.left, half, frame, device);
-  const rightBmp = renderHalf(data.right, half, frame, device);
+  const leftBmp = renderHalf(data.left, halfW, frameH, device);
+  const rightBmp = renderHalf(data.right, halfW, frameH, device);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(frameX, frameY, half, frame);
+  ctx.rect(frameX, frameY, halfW, frameH);
   ctx.clip();
-  ctx.drawImage(leftBmp, frameX - gap, frameY, half, frame);
+  ctx.drawImage(leftBmp, frameX - gap, frameY, halfW, frameH);
   ctx.restore();
   ctx.save();
   ctx.beginPath();
-  ctx.rect(frameX + half, frameY, half, frame);
+  ctx.rect(frameX + halfW, frameY, halfW, frameH);
   ctx.clip();
-  ctx.drawImage(rightBmp, frameX + half + gap, frameY, half, frame);
+  ctx.drawImage(rightBmp, frameX + halfW + gap, frameY, halfW, frameH);
   ctx.restore();
   ctx.restore();
 
   ctx.lineWidth = 5;
   ctx.strokeStyle = INK;
-  roundRect(ctx, frameX, frameY, frame, frame, 28);
+  roundRect(ctx, frameX, frameY, frameW, frameH, 28);
   ctx.stroke();
 
-  drawFlagRow(ctx, data, 1472);
+  drawFlagRow(ctx, data, 1120);
   ctx.textAlign = "right";
   ctx.textBaseline = "alphabetic";
   ctx.font = "500 28px Outfit, sans-serif";
   ctx.fillStyle = "rgba(26, 18, 11, 0.48)";
-  ctx.fillText("half & half", CARD_W - 88, 1532);
+  ctx.fillText("half & half", CARD_W - 88, 1228);
   ctx.restore();
 }
 

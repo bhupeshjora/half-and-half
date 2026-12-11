@@ -94,8 +94,11 @@ async function runHumanMatch(browser) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return { blueLeft: 0, blueRight: 0, redLeft: 0, redRight: 0 };
     const { width, height } = canvas;
-    const y0 = Math.floor((height * 380) / 1580);
-    const y1 = Math.floor((height * 1360) / 1580);
+    const cardH = Number(canvas.dataset.cardH);
+    const frameY = Number(canvas.dataset.frameY);
+    const frameH = Number(canvas.dataset.frameH);
+    const y0 = Math.floor((height * (frameY + 6)) / cardH);
+    const y1 = Math.floor((height * (frameY + frameH - 6)) / cardH);
     const data = ctx.getImageData(0, 0, width, height).data;
     const counts = { blueLeft: 0, blueRight: 0, redLeft: 0, redRight: 0 };
     for (let y = y0; y < y1; y += 3) {
@@ -191,8 +194,11 @@ async function runSolo(browser) {
   const ink = await page.getByTestId("card").evaluate((canvas, playerRole) => {
     const ctx = canvas.getContext("2d");
     const { width, height } = canvas;
-    const y0 = Math.floor((height * 360) / 1580);
-    const y1 = Math.floor((height * 1400) / 1580);
+    const cardH = Number(canvas.dataset.cardH);
+    const frameY = Number(canvas.dataset.frameY);
+    const frameH = Number(canvas.dataset.frameH);
+    const y0 = Math.floor((height * frameY) / cardH);
+    const y1 = Math.floor((height * (frameY + frameH)) / cardH);
     const data = ctx.getImageData(0, 0, width, height).data;
     let left = 0;
     let right = 0;

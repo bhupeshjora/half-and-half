@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { countryName, flagEmoji } from "../shared/countries";
-import { BRUSH_SIZES, INK_COLORS, REACTIONS, type Stroke } from "../shared/types";
-import { CARD_H, CARD_W, downloadCard, paintCard, xIntent, type CardData } from "./card";
+import { BRUSH_SIZES, HALF_ASPECT, INK_COLORS, REACTIONS, type Stroke } from "../shared/types";
+import { CARD_H, CARD_W, FRAME_H, FRAME_Y, downloadCard, paintCard, xIntent, type CardData } from "./card";
 import { Flag, FlagSwitcher, Logo, OnlinePill } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
@@ -22,7 +22,7 @@ export function Landing({
 }) {
   return (
     <main className="flex h-dvh flex-col overflow-hidden">
-      <header className="relative z-20 flex items-center justify-between gap-3 px-4 pt-[max(0.85rem,env(safe-area-inset-top))] sm:px-8">
+      <header className="relative z-20 flex shrink-0 items-center justify-between gap-3 px-4 pb-4 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-8">
         <Logo onHome={onHome} />
         <div className="flex items-center gap-2">
           <FlagSwitcher country={country} onChange={onCountry} align="end" />
@@ -118,66 +118,78 @@ export function DrawScreen({
     };
   }, []);
 
-  return (
-    <main className="flex h-dvh flex-col px-3 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.7rem,env(safe-area-inset-bottom))] sm:px-6">
-      <div className="flex items-center pb-1">
-        <Logo onHome={onHome} />
-      </div>
-      <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-        <Timer seconds={seconds} progress={remaining / total} urgent={urgent} />
-        <div className="min-w-0">
-          <p data-testid="prompt" className="line-clamp-2 font-serif text-[1.35rem] leading-[1.05] tracking-tight sm:text-[1.7rem]">
-            Draw: {match.prompt}
-          </p>
-          <p className="mt-1 flex items-center gap-2 text-sm text-ink/70">
-            <Flag code={match.you.country} className="h-4 w-6" />
-            <span data-testid="role">{role}</span>
-            <span>half</span>
-          </p>
-        </div>
-        <div className="text-right">
-          <Flag code={match.partner.country} className="ml-auto h-7 w-10" />
-          <p className={`mt-1 text-[11px] font-semibold uppercase tracking-[0.14em] ${partnerLeft ? "text-verm" : "text-ink/55"}`}>
-            {partnerLeft ? "left" : partnerDone ? "done" : "drawing"}
-          </p>
-        </div>
-      </header>
+  const seamRadius = role === "left" ? "26px 0 0 26px" : "0 26px 26px 0";
 
-      <div className="grid min-h-0 flex-1 place-items-center py-3">
+  return (
+    <main
+      className="flex h-dvh items-center justify-center overflow-hidden px-3 sm:px-5"
+      style={{
+        paddingTop: "max(1.25rem, env(safe-area-inset-top))",
+        paddingBottom: "max(0.7rem, env(safe-area-inset-bottom))",
+      }}
+    >
+      <div
+        data-testid="draw-column"
+        className="flex max-h-full w-full flex-col [container-type:inline-size]"
+        style={{ width: `min(100%, 42rem, calc((100dvh - 16.75rem) * ${HALF_ASPECT}))` }}
+      >
+        <div className="mb-4 flex shrink-0 items-center">
+          <Logo onHome={onHome} />
+        </div>
+        <header className="mb-3 grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
+          <Timer seconds={seconds} progress={remaining / total} urgent={urgent} />
+          <div className="min-w-0">
+            <p data-testid="prompt" className="line-clamp-2 font-serif text-[clamp(1.2rem,6.2cqi,1.7rem)] leading-[1.05] tracking-tight">
+              Draw: {match.prompt}
+            </p>
+            <p className="mt-1 flex items-center gap-2 text-sm text-ink/70">
+              <Flag code={match.you.country} className="h-4 w-6" />
+              <span data-testid="role">{role}</span>
+              <span>half</span>
+            </p>
+          </div>
+          <div className="text-right">
+            <Flag code={match.partner.country} className="ml-auto h-7 w-10" />
+            <p className={`mt-1 text-[11px] font-semibold uppercase tracking-[0.14em] ${partnerLeft ? "text-verm" : "text-ink/55"}`}>
+              {partnerLeft ? "left" : partnerDone ? "done" : "drawing"}
+            </p>
+          </div>
+        </header>
+
         <div
-          className={`relative border-2 border-ink bg-white shadow-[8px_8px_0_#1a120b] ${urgent ? "shadow-[8px_8px_0_#e23a2b]" : ""}`}
+          data-testid="board"
+          className={`relative w-full overflow-hidden border-2 border-ink bg-white shadow-[8px_8px_0_#1a120b] ${urgent ? "shadow-[8px_8px_0_#e23a2b]" : ""}`}
           style={{
-            width: "min(100%, calc((100dvh - 312px) / 2), 420px)",
-            aspectRatio: "1 / 2",
-            borderRadius: 28,
+            aspectRatio: HALF_ASPECT,
+            borderRadius: seamRadius,
             touchAction: "none",
+            borderRightColor: role === "left" ? "transparent" : undefined,
+            borderLeftColor: role === "right" ? "transparent" : undefined,
           }}
         >
-          <InkCanvas
-            ref={ink}
-            tool={{ color, size, eraser }}
-            disabled={locked}
-            onStrokes={onStrokes}
-          />
-          <div
-            data-testid="seam"
-            className={`pointer-events-none absolute inset-y-3 border-ink/60 ${role === "left" ? "right-0 border-r-2 border-dashed" : "left-0 border-l-2 border-dashed"}`}
-          />
-          <span
-            className={`pointer-events-none absolute top-2 rounded-full bg-paper/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/70 ${role === "left" ? "right-2" : "left-2"}`}
-          >
-            {role === "left" ? "their half →" : "← their half"}
-          </span>
+            <InkCanvas
+              ref={ink}
+              tool={{ color, size, eraser }}
+              disabled={locked}
+              onStrokes={onStrokes}
+            />
+            <div
+              data-testid="seam"
+              className={`pointer-events-none absolute inset-y-0 border-ink/80 ${role === "left" ? "right-0 border-r-2 border-dashed" : "left-0 border-l-2 border-dashed"}`}
+            />
+            <span
+              className={`pointer-events-none absolute top-3 rounded-full bg-paper/95 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/70 ${role === "left" ? "right-3" : "left-3"}`}
+            >
+              {role === "left" ? "their half →" : "← their half"}
+            </span>
         </div>
-      </div>
 
-      <div className="mx-auto w-full max-w-xl">
-        {partnerLeft && <p className="mb-2 text-center text-sm text-verm">Your stranger vanished. Finish your half anyway.</p>}
-        {locked && !partnerLeft && (
-          <p className="mb-2 text-center text-sm text-ink/60">{done ? "Holding still for the reveal." : "Time. Hold for the reveal."}</p>
-        )}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex gap-1.5">
+        <div className="mt-3 shrink-0">
+          {partnerLeft && <p className="mb-2 text-center text-sm text-verm">Your stranger vanished. Finish your half anyway.</p>}
+          {locked && !partnerLeft && (
+            <p className="mb-2 text-center text-sm text-ink/60">{done ? "Holding still for the reveal." : "Time. Hold for the reveal."}</p>
+          )}
+          <div className="flex items-center gap-1.5">
             {INK_COLORS.map((inkColor) => (
               <button
                 key={inkColor}
@@ -188,49 +200,49 @@ export function DrawScreen({
                   setColor(inkColor);
                   setEraser(false);
                 }}
-                className={`h-9 w-9 rounded-full border-2 border-ink ${!eraser && color === inkColor ? "ring-2 ring-verm ring-offset-2 ring-offset-paper" : ""}`}
+                className={`h-8 w-8 rounded-full border-2 border-ink sm:h-9 sm:w-9 ${!eraser && color === inkColor ? "ring-2 ring-verm ring-offset-2 ring-offset-paper" : ""}`}
                 style={{ background: inkColor }}
               />
             ))}
           </div>
-        </div>
-        <div className="mt-2 flex items-center gap-2">
-          {BRUSH_SIZES.map((brush, index) => (
+          <div className="mt-2 flex items-center gap-1 sm:gap-1.5">
+            {BRUSH_SIZES.map((brush, index) => (
+              <button
+                key={brush}
+                type="button"
+                aria-label={index === 0 ? "Thin brush" : "Thick brush"}
+                aria-pressed={!eraser && size === brush}
+                onClick={() => {
+                  setSize(brush);
+                  setEraser(false);
+                }}
+                className={`grid h-10 w-10 place-items-center rounded-full border-2 border-ink bg-white sm:h-11 sm:w-11 ${!eraser && size === brush ? "ring-2 ring-verm ring-offset-2 ring-offset-paper" : ""}`}
+              >
+                <span className={`block rounded-full bg-ink ${index === 0 ? "h-1.5 w-1.5" : "h-3.5 w-3.5"}`} />
+              </button>
+            ))}
+            <ToolButton label="Eraser" pressed={eraser} onClick={() => setEraser(true)}>
+              <EraserIcon />
+            </ToolButton>
+            <ToolButton label="Undo" onClick={() => ink.current?.undo()}>
+              <UndoIcon />
+            </ToolButton>
+            <ToolButton label="Clear" onClick={() => ink.current?.clear()}>
+              <ClearIcon />
+            </ToolButton>
             <button
-              key={brush}
               type="button"
-              aria-label={index === 0 ? "Thin brush" : "Thick brush"}
-              aria-pressed={!eraser && size === brush}
+              data-testid="done"
+              disabled={locked}
               onClick={() => {
-                setSize(brush);
-                setEraser(false);
+                ink.current?.flush();
+                onDone();
               }}
-              className={`grid h-11 w-11 place-items-center rounded-full border-2 border-ink bg-white ${!eraser && size === brush ? "ring-2 ring-verm ring-offset-2 ring-offset-paper" : ""}`}
+              className="ml-auto h-10 rounded-full bg-ink px-4 text-sm font-semibold text-paper disabled:opacity-40 sm:h-11 sm:px-5"
             >
-              <span className={`block rounded-full bg-ink ${index === 0 ? "h-1.5 w-1.5" : "h-3.5 w-3.5"}`} />
+              Done
             </button>
-          ))}
-          <ToolButton label="Eraser" pressed={eraser} onClick={() => setEraser(true)}>
-            <EraserIcon />
-          </ToolButton>
-          <ToolButton label="Undo" onClick={() => ink.current?.undo()}>
-            <UndoIcon />
-          </ToolButton>
-          <ToolButton label="Clear" onClick={() => ink.current?.clear()}>
-            <ClearIcon />
-          </ToolButton>
-          <button
-            type="button"
-            data-testid="done"
-            disabled={locked}
-            onClick={() => {
-              ink.current?.flush();
-              onDone();
-            }}
-            className="ml-auto h-11 rounded-full bg-ink px-5 text-sm font-semibold text-paper disabled:opacity-40"
-          >
-            Done
-          </button>
+          </div>
         </div>
       </div>
     </main>
@@ -280,7 +292,7 @@ function ToolButton({
       aria-label={label}
       aria-pressed={pressed}
       onClick={onClick}
-      className={`grid h-11 w-11 place-items-center rounded-full border-2 border-ink ${pressed ? "bg-ink text-paper" : "bg-white"}`}
+      className={`grid h-10 w-10 place-items-center rounded-full border-2 border-ink sm:h-11 sm:w-11 ${pressed ? "bg-ink text-paper" : "bg-white"}`}
     >
       {children}
     </button>
@@ -396,22 +408,35 @@ export function RevealScreen({
   const href = xIntent(reveal.prompt, reveal.left.country, reveal.right.country);
 
   return (
-    <main data-testid="reveal" className="min-h-dvh px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]">
-      <div className="mx-auto flex w-full max-w-lg flex-col items-center">
-        <div className="mb-3 flex w-full">
+    <main
+      data-testid="reveal"
+      className="flex h-dvh flex-col overflow-hidden px-4"
+      style={{
+        paddingTop: "max(1.25rem, env(safe-area-inset-top))",
+        paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))",
+      }}
+    >
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-lg flex-col items-center">
+        <div className="mb-4 flex w-full shrink-0">
           <Logo onHome={onHome} />
         </div>
         <p className="sr-only" data-testid="reveal-summary">
           Draw: {reveal.prompt}. Left {reveal.left.country} {countryName(reveal.left.country)}. Right {reveal.right.country}{" "}
           {countryName(reveal.right.country)}. {flagEmoji(reveal.left.country)} {flagEmoji(reveal.right.country)}
         </p>
-        <div className="relative w-full">
+        <div className="flex min-h-0 w-full flex-1 items-start justify-center [container-type:size]">
+          <div
+            className="relative"
+            style={{ width: `min(100cqw, calc(100cqh * ${CARD_W} / ${CARD_H}))` }}
+          >
           <canvas
             ref={canvasRef}
             data-testid="card"
             data-card-w={CARD_W}
             data-card-h={CARD_H}
-            className="w-full rounded-[18px] shadow-[8px_8px_0_#1a120b]"
+            data-frame-y={FRAME_Y}
+            data-frame-h={FRAME_H}
+            className="block w-full rounded-[18px] shadow-[8px_8px_0_#1a120b]"
             style={{ aspectRatio: `${CARD_W} / ${CARD_H}` }}
           />
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -426,9 +451,10 @@ export function RevealScreen({
               </span>
             ))}
           </div>
+          </div>
         </div>
 
-        <div className="mt-4 flex gap-3">
+        <div className="mt-3 flex shrink-0 gap-3">
           {REACTIONS.map((emoji) => (
             <button
               key={emoji}
@@ -447,11 +473,11 @@ export function RevealScreen({
           type="button"
           data-testid="next"
           onClick={onNext}
-          className="mt-5 h-14 w-full rounded-full bg-ink text-base font-semibold text-paper shadow-[0_6px_0_#e23a2b] active:translate-y-[2px] active:shadow-[0_3px_0_#e23a2b]"
+          className="mt-3 h-12 w-full shrink-0 rounded-full bg-ink text-base font-semibold text-paper shadow-[0_6px_0_#e23a2b] active:translate-y-[2px] active:shadow-[0_3px_0_#e23a2b] sm:mt-4 sm:h-14"
         >
           Next stranger
         </button>
-        <div className="mt-3 grid w-full grid-cols-2 gap-3">
+        <div className="mt-2 grid w-full shrink-0 grid-cols-2 gap-3 sm:mt-3">
           <button
             type="button"
             data-testid="download"
@@ -485,7 +511,7 @@ export function RevealScreen({
 
 export function LostScreen({ onHome }: { onHome: () => void }) {
   return (
-    <main className="flex min-h-dvh flex-col px-6 pt-[max(0.85rem,env(safe-area-inset-top))]">
+    <main className="flex h-dvh flex-col overflow-hidden px-6 pt-[max(1.25rem,env(safe-area-inset-top))]">
       <Logo onHome={onHome} />
       <div className="grid flex-1 place-items-center text-center">
         <div>

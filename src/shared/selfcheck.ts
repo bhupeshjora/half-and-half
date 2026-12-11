@@ -3,7 +3,7 @@ import { detectCountry } from "../server/country.js";
 import { Hub, type Socket } from "../server/hub.js";
 import { PROMPTS } from "./recipes.js";
 import { botStrokes } from "./doodles.js";
-import type { Role, ServerMessage, Stroke } from "./types.js";
+import { HALF_ASPECT, type Role, type ServerMessage, type Stroke } from "./types.js";
 
 function coverage(strokes: Stroke[]) {
   let points = 0;
@@ -25,7 +25,9 @@ for (const prompt of PROMPTS) {
   for (const role of ["left", "right"] as Role[]) {
     const strokes = botStrokes(prompt, role, 7);
     const stats = coverage(strokes);
-    if (stats.points < 40 || stats.span < 0.35) {
+    // Span is measured after the square-authored half is fitted onto HALF_ASPECT.
+    const minSpan = 0.35 * (0.5 / HALF_ASPECT) - 0.015;
+    if (stats.points < 40 || stats.span < minSpan) {
       failures.push(`${prompt} [${role}] points=${stats.points} span=${stats.span.toFixed(2)}`);
     }
   }

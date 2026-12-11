@@ -11,6 +11,13 @@ export type Stroke = {
   points: Point[];
 };
 
+/**
+ * Width ÷ height of one player's half.
+ * The stitched picture is twice as wide (8:5). Authoring space is still a
+ * square; bot strokes are fitted onto this ratio without stretching.
+ */
+export const HALF_ASPECT = 4 / 5;
+
 export const INK_COLORS = ["#1A120B", "#E23A2B", "#F08A12", "#2457E6", "#1F9D55", "#7A3FF2"] as const;
 
 export const BRUSH_SIZES = [0.02, 0.052] as const;

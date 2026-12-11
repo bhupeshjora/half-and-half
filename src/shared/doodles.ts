@@ -1,4 +1,4 @@
-import { Artist, clipToRole, mulberry32, wobbleStrokes, type RawStroke } from "./artist.js";
+import { Artist, clipToRole, fitHalfToAspect, mulberry32, wobbleStrokes, type RawStroke } from "./artist.js";
 import { PROMPTS, RECIPES } from "./recipes.js";
 import type { Role, Stroke } from "./types.js";
 
@@ -26,7 +26,7 @@ export function fullStrokes(prompt: string, seed: number): RawStroke[] {
 }
 
 export function botStrokes(prompt: string, role: Role, seed: number): Stroke[] {
-  return clipToRole(fullStrokes(prompt, seed), role);
+  return fitHalfToAspect(clipToRole(fullStrokes(prompt, seed), role), role);
 }
 
 export function drawingSvg(prompt: string, seed = 1): string {

@@ -1,4 +1,4 @@
-import type { Role, Stroke } from "./types.js";
+import { HALF_ASPECT, type Role, type Stroke } from "./types.js";
 
 export type Pt = [number, number];
 
@@ -12,8 +12,10 @@ export type RawStroke = {
 const INK = "#1A120B";
 
 /**
- * Full stitched canvas is a square. x and y both run 0–1.
+ * Authoring space is a square. x and y both run 0–1.
  * The seam is x = 0.5. Each player only receives their half.
+ * fitHalfToAspect then places that half on HALF_ASPECT (wider than 1:2)
+ * without stretching, pinned to the seam.
  */
 export class Artist {
   strokes: RawStroke[] = [];
@@ -236,4 +238,25 @@ export function clipToRole(strokes: RawStroke[], role: Role): Stroke[] {
     flush();
   }
   return out;
+}
+
+/** Native half of the square authoring canvas: width ÷ height = 1/2. */
+const NATIVE_HALF_ASPECT = 1 / 2;
+
+/**
+ * Map square-authored half strokes onto HALF_ASPECT.
+ * Equal pixel steps stay equal (no squash or stretch). Content stays flush
+ * with the seam; the added width is blank paper on the outer edge.
+ */
+export function fitHalfToAspect(strokes: Stroke[], role: Role): Stroke[] {
+  const scale = NATIVE_HALF_ASPECT / HALF_ASPECT;
+  if (scale >= 0.999) return strokes;
+  return strokes.map((stroke) => ({
+    ...stroke,
+    size: clamp(stroke.size * scale, 0.008, 0.14),
+    points: stroke.points.map((point) => ({
+      x: clamp(role === "left" ? 1 - (1 - point.x) * scale : point.x * scale, 0, 1),
+      y: clamp(point.y, 0, 1),
+    })),
+  }));
 }
