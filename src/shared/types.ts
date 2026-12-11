@@ -1,0 +1,66 @@
+export type Role = "left" | "right";
+
+export type Point = { x: number; y: number };
+
+export type Stroke = {
+  id: string;
+  color: string;
+  /** Brush width as a fraction of the half-canvas width. */
+  size: number;
+  eraser: boolean;
+  points: Point[];
+};
+
+export const INK_COLORS = ["#1A120B", "#E23A2B", "#F08A12", "#2457E6", "#1F9D55", "#7A3FF2"] as const;
+
+export const BRUSH_SIZES = [0.02, 0.052] as const;
+
+export const REACTIONS = ["😂", "💀", "🔥", "❤️"] as const;
+
+export type ReactionEmoji = (typeof REACTIONS)[number];
+
+export const ROUND_MS = 15_000;
+/** How long a lone player waits before a ghost artist takes the other half. */
+export const MATCH_TIMEOUT_MS = 420;
+
+export type ClientMessage =
+  | { type: "hello"; country: string }
+  | { type: "queue" }
+  | { type: "cancel" }
+  | { type: "strokes"; strokes: Stroke[] }
+  | { type: "done" }
+  | { type: "react"; emoji: string }
+  | { type: "leave" };
+
+export type MatchedMessage = {
+  type: "matched";
+  roomId: string;
+  role: Role;
+  prompt: string;
+  you: { country: string };
+  partner: { country: string };
+  startedAt: number;
+  durationMs: number;
+  serverNow: number;
+};
+
+export type RevealMessage = {
+  type: "reveal";
+  prompt: string;
+  role: Role;
+  left: { country: string; strokes: Stroke[] };
+  right: { country: string; strokes: Stroke[] };
+};
+
+export type ServerMessage =
+  | { type: "welcome"; playerId: string; online: number; country: string; serverNow: number }
+  | { type: "online"; count: number }
+  | { type: "country"; country: string }
+  | { type: "queued"; waitMs: number }
+  | { type: "cancelled" }
+  | MatchedMessage
+  | { type: "partner_done" }
+  | { type: "partner_left" }
+  | RevealMessage
+  | { type: "reaction"; emoji: ReactionEmoji; role: Role; id: string }
+  | { type: "error"; message: string };

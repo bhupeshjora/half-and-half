@@ -1,0 +1,254 @@
+import { spawn } from "node:child_process";
+import { mkdir, readFile } from "node:fs/promises";
+import { chromium } from "playwright";
+
+const PORT = 3099;
+const BASE = `http://127.0.0.1:${PORT}`;
+const ARTIFACTS = "/opt/cursor/artifacts";
+
+const server = spawn("node", ["dist/server.js"], {
+  env: { ...process.env, PORT: String(PORT), NODE_ENV: "production" },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+server.stdout.on("data", (chunk) => process.stdout.write(chunk));
+server.stderr.on("data", (chunk) => process.stderr.write(chunk));
+
+try {
+  await waitFor(`${BASE}/api/health`);
+  await mkdir(ARTIFACTS, { recursive: true });
+  const browser = await chromium.launch({
+    executablePath: "/usr/bin/google-chrome",
+    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+  });
+
+  await runHumanMatch(browser);
+  await runHome(browser);
+  await runSolo(browser);
+  await runDesktopLanding(browser);
+  await browser.close();
+  console.log("e2e ok");
+} finally {
+  server.kill("SIGTERM");
+  await new Promise((resolve) => server.once("exit", resolve));
+}
+
+async function runHumanMatch(browser) {
+  const left = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+  });
+  const right = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+  });
+  await left.addInitScript(() => localStorage.setItem("hh-country", "JP"));
+  await right.addInitScript(() => localStorage.setItem("hh-country", "ZA"));
+  const p1 = await left.newPage();
+  const p2 = await right.newPage();
+  await Promise.all([p1.goto(BASE), p2.goto(BASE)]);
+  await p1.getByTestId("start").waitFor();
+  await p1.waitForTimeout(400);
+  await p1.screenshot({ path: `${ARTIFACTS}/landing.png` });
+
+  const matchedAt = Date.now();
+  await Promise.all([p1.getByTestId("start").click(), p2.getByTestId("start").click()]);
+  await p1.getByTestId("role").waitFor({ timeout: 1500 });
+  await p2.getByTestId("role").waitFor({ timeout: 1500 });
+  const humanWait = Date.now() - matchedAt;
+  if (humanWait > 700) throw new Error(`human match took ${humanWait}ms`);
+  if (await p1.getByText("Finding a stranger").count()) throw new Error("search screen shown");
+  const role1 = (await p1.getByTestId("role").textContent())?.trim();
+  const role2 = (await p2.getByTestId("role").textContent())?.trim();
+  const prompt1 = (await p1.getByTestId("prompt").textContent())?.trim();
+  const prompt2 = (await p2.getByTestId("prompt").textContent())?.trim();
+  if (role1 === role2) throw new Error(`roles should differ, both ${role1}`);
+  if (!prompt1 || prompt1 !== prompt2) throw new Error(`prompts diverged: ${prompt1} vs ${prompt2}`);
+  if (!(await p1.getByTestId("seam").count())) throw new Error("missing seam");
+  if (!(await p1.getByTestId("home").count())) throw new Error("logo missing while drawing");
+  const touch = await p1.getByTestId("canvas").evaluate((node) => getComputedStyle(node).touchAction);
+  if (touch !== "none") throw new Error(`touch-action is ${touch}`);
+
+  await p1.getByRole("button", { name: "Ink #2457E6" }).click();
+  await p2.getByRole("button", { name: "Ink #E23A2B" }).click();
+  await squiggle(p1, 0.18, 0.25, 0.82, 0.72);
+  await squiggle(p2, 0.2, 0.7, 0.78, 0.28);
+  await p1.screenshot({ path: `${ARTIFACTS}/drawing.png` });
+
+  const hi = await p1.getByTestId("canvas").evaluate((node) => node.width > node.clientWidth);
+  if (!hi) throw new Error("canvas is not backing up for device pixels");
+
+  await Promise.all([p1.getByTestId("done").click(), p2.getByTestId("done").click()]);
+  await p1.getByTestId("reveal").waitFor({ timeout: 8000 });
+  await p2.getByTestId("reveal").waitFor({ timeout: 8000 });
+  if (!(await p1.getByTestId("home").count())) throw new Error("logo missing on reveal");
+  await p1.waitForTimeout(800);
+  await p1.getByTestId("react-😂").click();
+  await p2.getByTestId("floater").waitFor({ timeout: 4000 });
+  await p1.screenshot({ path: `${ARTIFACTS}/reveal.png` });
+
+  const summary = await p1.getByTestId("reveal-summary").textContent();
+  if (!summary?.includes("JP") || !summary.includes("ZA")) throw new Error(`flags missing in summary: ${summary}`);
+  if (!summary.includes(prompt1.replace("Draw: ", ""))) throw new Error("prompt missing from reveal");
+
+  const colors = await p1.getByTestId("card").evaluate((canvas) => {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { blueLeft: 0, blueRight: 0, redLeft: 0, redRight: 0 };
+    const { width, height } = canvas;
+    const y0 = Math.floor((height * 380) / 1580);
+    const y1 = Math.floor((height * 1360) / 1580);
+    const data = ctx.getImageData(0, 0, width, height).data;
+    const counts = { blueLeft: 0, blueRight: 0, redLeft: 0, redRight: 0 };
+    for (let y = y0; y < y1; y += 3) {
+      for (let x = 0; x < width; x += 3) {
+        const i = (y * width + x) * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const blue = b > 150 && r < 90 && g < 140;
+        const red = r > 170 && g < 100 && b < 90;
+        if (blue) counts[x < width / 2 ? "blueLeft" : "blueRight"] += 1;
+        if (red) counts[x < width / 2 ? "redLeft" : "redRight"] += 1;
+      }
+    }
+    return counts;
+  });
+  const blueOnLeft = colors.blueLeft > colors.blueRight;
+  const redOnRight = colors.redRight > colors.redLeft;
+  const blueOnRight = colors.blueRight > colors.blueLeft;
+  const redOnLeft = colors.redLeft > colors.redRight;
+  const stitched =
+    (role1 === "left" && blueOnLeft && redOnRight) || (role1 === "right" && blueOnRight && redOnLeft);
+  if (!stitched) throw new Error(`stitch mismatch role=${role1} ${JSON.stringify(colors)}`);
+
+  const href = await p1.getByTestId("post-x").getAttribute("href");
+  if (!href?.includes("x.com/intent/post")) throw new Error(`bad share link ${href}`);
+  if (!decodeURIComponent(href).includes(prompt1.replace("Draw: ", ""))) throw new Error("caption missing prompt");
+
+  const [download] = await Promise.all([p1.waitForEvent("download"), p1.getByTestId("download").click()]);
+  const pngPath = `${ARTIFACTS}/half-and-half-card.png`;
+  await download.saveAs(pngPath);
+  const buf = await readFile(pngPath);
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  const expectW = Number(await p1.getByTestId("card").getAttribute("data-card-w")) * 2;
+  const expectH = Number(await p1.getByTestId("card").getAttribute("data-card-h")) * 2;
+  if (width !== expectW || height !== expectH) throw new Error(`png ${width}x${height}, expected ${expectW}x${expectH}`);
+  if (buf.length < 20_000) throw new Error(`png too small (${buf.length})`);
+
+  const nextAt = Date.now();
+  await Promise.all([p1.getByTestId("next").click(), p2.getByTestId("next").click()]);
+  await p1.getByTestId("role").waitFor({ timeout: 1500 });
+  await p2.getByTestId("role").waitFor({ timeout: 1500 });
+  const nextWait = Date.now() - nextAt;
+  if (nextWait > 700) throw new Error(`next stranger took ${nextWait}ms`);
+  const nextPrompt1 = (await p1.getByTestId("prompt").textContent())?.trim();
+  const nextPrompt2 = (await p2.getByTestId("prompt").textContent())?.trim();
+  if (!nextPrompt1 || nextPrompt1 !== nextPrompt2) throw new Error(`rematch prompts diverged: ${nextPrompt1} vs ${nextPrompt2}`);
+  console.log(`human match ok ${role1}/${role2} in ${humanWait}ms, next in ${nextWait}ms, png ${width}x${height}`);
+  await left.close();
+  await right.close();
+}
+
+async function runHome(browser) {
+  const left = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const right = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const p1 = await left.newPage();
+  const p2 = await right.newPage();
+  await Promise.all([p1.goto(BASE), p2.goto(BASE)]);
+  await p1.getByTestId("home").waitFor();
+  if (await p1.getByText(/ghost|bot/i).count()) throw new Error("fallback mentioned on the landing page");
+  const start = await p1.getByTestId("start").boundingBox();
+  const vp = p1.viewportSize();
+  if (!start || !vp || start.y + start.height > vp.height) throw new Error("landing button is below the fold");
+  await Promise.all([p1.getByTestId("start").click(), p2.getByTestId("start").click()]);
+  await p1.getByTestId("role").waitFor({ timeout: 1500 });
+  await p2.getByTestId("role").waitFor({ timeout: 1500 });
+  await p1.getByTestId("home").click();
+  await p1.getByTestId("start").waitFor({ timeout: 2000 });
+  await p2.getByText("vanished").waitFor({ timeout: 2000 });
+  await p2.getByTestId("home").click();
+  await p2.getByTestId("start").waitFor({ timeout: 2000 });
+  console.log("home logo leaves the round");
+  await left.close();
+  await right.close();
+}
+
+async function runSolo(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  await context.addInitScript(() => localStorage.setItem("hh-country", "FR"));
+  const page = await context.newPage();
+  await page.goto(BASE);
+  const soloAt = Date.now();
+  await page.getByTestId("start").click();
+  await page.getByTestId("role").waitFor({ timeout: 1500 });
+  const soloWait = Date.now() - soloAt;
+  if (soloWait < 250 || soloWait > 1000) throw new Error(`ghost fallback took ${soloWait}ms`);
+  if (await page.getByText("Finding a stranger").count()) throw new Error("search screen shown");
+  const role = (await page.getByTestId("role").textContent())?.trim();
+  await page.getByTestId("done").click();
+  await page.getByTestId("reveal").waitFor({ timeout: 8000 });
+  await page.waitForTimeout(500);
+  const ink = await page.getByTestId("card").evaluate((canvas, playerRole) => {
+    const ctx = canvas.getContext("2d");
+    const { width, height } = canvas;
+    const y0 = Math.floor((height * 360) / 1580);
+    const y1 = Math.floor((height * 1400) / 1580);
+    const data = ctx.getImageData(0, 0, width, height).data;
+    let left = 0;
+    let right = 0;
+    for (let y = y0; y < y1; y += 4) {
+      for (let x = 40; x < width - 40; x += 4) {
+        const i = (y * width + x) * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const paper = r > 236 && g > 230 && b > 220;
+        if (paper) continue;
+        if (x < width / 2) left += 1;
+        else right += 1;
+      }
+    }
+    return { left, right, playerRole };
+  }, role);
+  const partner = role === "left" ? ink.right : ink.left;
+  if (partner < 30) throw new Error(`ghost half looks empty ${JSON.stringify(ink)}`);
+  await page.screenshot({ path: `${ARTIFACTS}/solo-reveal.png` });
+  console.log(`solo ok in ${soloWait}ms partnerInk=${partner}`);
+  await context.close();
+}
+
+async function runDesktopLanding(browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  await page.goto(BASE);
+  await page.getByTestId("start").waitFor();
+  const start = await page.getByTestId("start").boundingBox();
+  const vp = page.viewportSize();
+  if (!start || !vp || start.y + start.height > vp.height) throw new Error("desktop landing button is below the fold");
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${ARTIFACTS}/landing-desktop.png` });
+  await context.close();
+}
+
+async function squiggle(page, x0, y0, x1, y1) {
+  const box = await page.getByTestId("canvas").boundingBox();
+  if (!box) throw new Error("canvas missing");
+  await page.mouse.move(box.x + box.width * x0, box.y + box.height * y0);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * x1, box.y + box.height * y1, { steps: 14 });
+  await page.mouse.up();
+}
+
+async function waitFor(url) {
+  const started = Date.now();
+  while (Date.now() - started < 15000) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      /* server still booting */
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error(`timed out waiting for ${url}`);
+}

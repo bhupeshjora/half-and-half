@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Fraunces", Georgia, "Times New Roman", serif;
+  --color-paper: #f4efe4;
+  --color-ink: #1a120b;
+  --color-verm: #e23a2b;
+  --color-card: #fffdf8;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: #e23a2b;
+  color: #fffdf8;
+}
+
+:focus-visible {
+  outline: 2px solid #e23a2b;
+  outline-offset: 3px;
+}
+
+@keyframes float-up {
+  0% {
+    transform: translateY(10px) scale(0.55);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    transform: translateY(-230px) scale(1.12);
+    opacity: 0;
+  }
+}
+
+.float-up {
+  animation: float-up 1.6s ease-out forwards;
+}
+
+@keyframes urgent-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.urgent-pulse {
+  animation: urgent-pulse 0.55s ease-in-out infinite;
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-slow {
+  animation: spin-slow 8s linear infinite;
+}

@@ -1,0 +1,246 @@
+import { flagEmoji } from "../shared/countries";
+import type { Stroke } from "../shared/types";
+import { loadFlag } from "./flags";
+import { paintStrokes } from "./strokes";
+
+export const CARD_W = 1200;
+export const CARD_H = 1580;
+
+export type CardData = {
+  prompt: string;
+  left: Stroke[];
+  right: Stroke[];
+  leftCountry: string;
+  rightCountry: string;
+  leftFlag: CanvasImageSource | null;
+  rightFlag: CanvasImageSource | null;
+};
+
+const PAPER = "#F4EFE4";
+const INK = "#1A120B";
+const VERM = "#E23A2B";
+
+export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: number): void {
+  const device = ctx.getTransform().a || 1;
+  ctx.save();
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, CARD_W, CARD_H);
+
+  roundRect(ctx, 28, 28, CARD_W - 56, CARD_H - 56, 36);
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+
+  ctx.textBaseline = "top";
+  ctx.textAlign = "left";
+  ctx.fillStyle = VERM;
+  ctx.font = "600 34px Outfit, sans-serif";
+  ctx.fillText("Draw:", 88, 92);
+
+  ctx.fillStyle = INK;
+  let promptSize = 78;
+  ctx.font = `700 ${promptSize}px Fraunces, Georgia, serif`;
+  let lines = wrap(ctx, data.prompt, CARD_W - 176);
+  while (lines.length > 2 && promptSize > 52) {
+    promptSize -= 4;
+    ctx.font = `700 ${promptSize}px Fraunces, Georgia, serif`;
+    lines = wrap(ctx, data.prompt, CARD_W - 176);
+  }
+  lines.slice(0, 2).forEach((line, index) => {
+    ctx.fillText(line, 88, 148 + index * (promptSize + 6));
+  });
+
+  const frame = 1040;
+  const frameX = (CARD_W - frame) / 2;
+  const frameY = 360;
+  const half = frame / 2;
+
+  ctx.save();
+  roundRect(ctx, frameX, frameY, frame, frame, 28);
+  ctx.clip();
+  ctx.fillStyle = "#FFFEFB";
+  ctx.fillRect(frameX, frameY, frame, frame);
+
+  const leftBmp = renderHalf(data.left, half, frame, device);
+  const rightBmp = renderHalf(data.right, half, frame, device);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(frameX, frameY, half, frame);
+  ctx.clip();
+  ctx.drawImage(leftBmp, frameX - gap, frameY, half, frame);
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(frameX + half, frameY, half, frame);
+  ctx.clip();
+  ctx.drawImage(rightBmp, frameX + half + gap, frameY, half, frame);
+  ctx.restore();
+  ctx.restore();
+
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = INK;
+  roundRect(ctx, frameX, frameY, frame, frame, 28);
+  ctx.stroke();
+
+  drawFlagRow(ctx, data, 1472);
+  ctx.textAlign = "right";
+  ctx.textBaseline = "alphabetic";
+  ctx.font = "500 28px Outfit, sans-serif";
+  ctx.fillStyle = "rgba(26, 18, 11, 0.48)";
+  ctx.fillText("half & half", CARD_W - 88, 1532);
+  ctx.restore();
+}
+
+function drawFlagRow(ctx: CanvasRenderingContext2D, data: CardData, y: number): void {
+  ctx.save();
+  ctx.textBaseline = "middle";
+  ctx.font = "600 36px Outfit, sans-serif";
+  ctx.fillStyle = INK;
+  const flagW = 64;
+  const flagH = 44;
+  const leftLabel = "Left";
+  const rightLabel = "Right";
+  const dot = "·";
+  const gap = 14;
+  const leftW = ctx.measureText(leftLabel).width;
+  const rightW = ctx.measureText(rightLabel).width;
+  const dotW = ctx.measureText(dot).width;
+  const total = leftW + gap + flagW + gap + dotW + gap + rightW + gap + flagW;
+  let x = (CARD_W - total) / 2;
+  ctx.textAlign = "left";
+  ctx.fillText(leftLabel, x, y);
+  x += leftW + gap;
+  drawFlag(ctx, data.leftFlag, data.leftCountry, x, y - flagH / 2, flagW, flagH);
+  x += flagW + gap;
+  ctx.fillText(dot, x, y);
+  x += dotW + gap;
+  ctx.fillText(rightLabel, x, y);
+  x += rightW + gap;
+  drawFlag(ctx, data.rightFlag, data.rightCountry, x, y - flagH / 2, flagW, flagH);
+  ctx.restore();
+}
+
+function drawFlag(
+  ctx: CanvasRenderingContext2D,
+  image: CanvasImageSource | null,
+  code: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  ctx.save();
+  roundRect(ctx, x, y, w, h, 4);
+  ctx.clip();
+  if (image) ctx.drawImage(image, x, y, w, h);
+  else {
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = INK;
+    ctx.font = "600 18px Outfit, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(code, x + w / 2, y + h / 2);
+  }
+  ctx.restore();
+  ctx.strokeStyle = "rgba(26,18,11,0.25)";
+  ctx.lineWidth = 2;
+  roundRect(ctx, x, y, w, h, 4);
+  ctx.stroke();
+}
+
+function renderHalf(strokes: Stroke[], width: number, height: number, device: number): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  const dpr = Math.max(1, device);
+  canvas.width = Math.max(1, Math.round(width * dpr));
+  canvas.height = Math.max(1, Math.round(height * dpr));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return canvas;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  paintStrokes(ctx, strokes, width, height);
+  return canvas;
+}
+
+function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = "";
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (ctx.measureText(next).width > maxWidth && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = next;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.length ? lines : [text];
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+export function xIntent(prompt: string, leftCountry: string, rightCountry: string): string {
+  const text = [
+    "Two strangers. One drawing. 15 seconds.",
+    "",
+    `Draw: ${prompt}`,
+    `Left ${flagEmoji(leftCountry)}  ·  Right ${flagEmoji(rightCountry)}`,
+    "",
+    "We couldn't see each other's half.",
+    "",
+    window.location.origin,
+  ].join("\n");
+  return `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
+}
+
+export async function downloadCard(data: {
+  prompt: string;
+  left: Stroke[];
+  right: Stroke[];
+  leftCountry: string;
+  rightCountry: string;
+}): Promise<void> {
+  await document.fonts.ready;
+  await Promise.all([
+    document.fonts.load("700 76px Fraunces"),
+    document.fonts.load("600 34px Outfit"),
+    document.fonts.load("500 28px Outfit"),
+  ]);
+  const [leftFlag, rightFlag] = await Promise.all([loadFlag(data.leftCountry), loadFlag(data.rightCountry)]);
+  const scale = 2;
+  const canvas = document.createElement("canvas");
+  canvas.width = CARD_W * scale;
+  canvas.height = CARD_H * scale;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  paintCard(ctx, { ...data, leftFlag, rightFlag }, 0);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) return;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `half-and-half-${data.prompt
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")}.png`;
+  link.click();
+  URL.revokeObjectURL(url);
+}

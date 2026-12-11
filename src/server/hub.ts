@@ -1,0 +1,510 @@
+import { randomCountry } from "../shared/countries.js";
+import { botStrokes, hashSeed, pickPrompt } from "../shared/doodles.js";
+import {
+  MATCH_TIMEOUT_MS,
+  REACTIONS,
+  type ClientMessage,
+  type ReactionEmoji,
+  type Role,
+  type ServerMessage,
+  type Stroke,
+} from "../shared/types.js";
+
+export type Socket = {
+  readyState: number;
+  send: (data: string) => void;
+  ping?: () => void;
+};
+
+type Player = {
+  id: string;
+  socket: Socket;
+  country: string;
+  roomId?: string;
+  lastPrompt?: string;
+  alive: boolean;
+  lastReactAt: number;
+  reactCount: number;
+};
+
+type Side = {
+  id: string;
+  country: string;
+  isBot: boolean;
+  strokes: Stroke[];
+  done: boolean;
+};
+
+type Room = {
+  id: string;
+  prompt: string;
+  left: Side;
+  right: Side;
+  startedAt: number;
+  durationMs: number;
+  phase: "draw" | "reveal";
+  timer: ReturnType<typeof setTimeout>;
+  botTimer?: ReturnType<typeof setTimeout>;
+  reactionTimers: ReturnType<typeof setTimeout>[];
+  revealAt?: number;
+};
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, n));
+}
+
+function sanitizeStrokes(input: unknown): Stroke[] | null {
+  if (!Array.isArray(input) || input.length > 400) return null;
+  const strokes: Stroke[] = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== "object") return null;
+    const s = raw as Partial<Stroke>;
+    if (typeof s.color !== "string" || !HEX.test(s.color)) return null;
+    if (typeof s.size !== "number" || !Number.isFinite(s.size) || s.size <= 0 || s.size > 0.2) return null;
+    if (typeof s.eraser !== "boolean") return null;
+    if (!Array.isArray(s.points) || s.points.length > 2500) return null;
+    const points: Stroke["points"] = [];
+    for (const p of s.points) {
+      if (!p || typeof p !== "object") return null;
+      const point = p as { x?: unknown; y?: unknown };
+      if (typeof point.x !== "number" || typeof point.y !== "number") return null;
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+      points.push({ x: clamp(point.x, 0, 1), y: clamp(point.y, 0, 1) });
+    }
+    if (points.length === 0) continue;
+    strokes.push({
+      id: String(s.id ?? "").slice(0, 48) || crypto.randomUUID(),
+      color: s.color,
+      size: s.size,
+      eraser: s.eraser,
+      points,
+    });
+  }
+  return strokes;
+}
+
+export class Hub {
+  private players = new Map<string, Player>();
+  private queue: string[] = [];
+  private rooms = new Map<string, Room>();
+  private queueTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private pulse?: ReturnType<typeof setInterval>;
+  private sweepTimer?: ReturnType<typeof setInterval>;
+
+  constructor(
+    private readonly matchTimeoutMs: number,
+    private readonly roundMs: number,
+  ) {}
+
+  start(): void {
+    this.pulse = setInterval(() => this.beat(), 25_000);
+    this.sweepTimer = setInterval(() => this.sweep(), 30_000);
+  }
+
+  stop(): void {
+    if (this.pulse) clearInterval(this.pulse);
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+    for (const timer of this.queueTimers.values()) clearTimeout(timer);
+    for (const room of this.rooms.values()) this.clearRoomTimers(room);
+    this.queueTimers.clear();
+  }
+
+  get online(): number {
+    return this.players.size;
+  }
+
+  connect(socket: Socket, country: string): string {
+    const id = crypto.randomUUID();
+    const player: Player = {
+      id,
+      socket,
+      country,
+      alive: true,
+      lastReactAt: 0,
+      reactCount: 0,
+    };
+    this.players.set(id, player);
+    this.send(player, {
+      type: "welcome",
+      playerId: id,
+      online: this.online,
+      country,
+      serverNow: Date.now(),
+    });
+    this.broadcastOnline();
+    return id;
+  }
+
+  touch(id: string): void {
+    const player = this.players.get(id);
+    if (player) player.alive = true;
+  }
+
+  disconnect(id: string): void {
+    const player = this.players.get(id);
+    if (!player) return;
+    this.players.delete(id);
+    this.dequeue(id);
+    if (player.roomId) this.leaveRoom(player, true);
+    this.broadcastOnline();
+  }
+
+  onMessage(id: string, raw: string): void {
+    if (raw.length > 800_000) return;
+    let msg: ClientMessage;
+    try {
+      msg = JSON.parse(raw) as ClientMessage;
+    } catch {
+      return;
+    }
+    this.handle(id, msg);
+  }
+
+  handle(id: string, msg: ClientMessage): void {
+    const player = this.players.get(id);
+    if (!player || !msg || typeof msg !== "object" || !("type" in msg)) return;
+
+    if (msg.type === "hello") {
+      const country = typeof msg.country === "string" ? msg.country : "";
+      const code = country.trim().toUpperCase() === "UK" ? "GB" : country.trim().toUpperCase();
+      if (/^[A-Z]{2}$/.test(code) && !player.roomId) {
+        player.country = code;
+        this.send(player, { type: "country", country: code });
+      }
+      return;
+    }
+
+    if (msg.type === "queue") {
+      this.enqueue(id);
+      return;
+    }
+
+    if (msg.type === "cancel") {
+      if (!player.roomId) {
+        this.dequeue(id);
+        this.send(player, { type: "cancelled" });
+      }
+      return;
+    }
+
+    if (msg.type === "leave") {
+      this.dequeue(id);
+      if (player.roomId) this.leaveRoom(player, false);
+      return;
+    }
+
+    const room = player.roomId ? this.rooms.get(player.roomId) : undefined;
+    if (!room) return;
+    const side = this.sideFor(room, id);
+    if (!side || side.isBot) return;
+
+    if (msg.type === "strokes") {
+      if (room.phase !== "draw") return;
+      const strokes = sanitizeStrokes(msg.strokes);
+      if (!strokes) return;
+      side.strokes = strokes;
+      return;
+    }
+
+    if (msg.type === "done") {
+      if (room.phase !== "draw" || side.done) return;
+      side.done = true;
+      this.emitPartnerDone(room, side);
+      if (room.left.isBot || room.right.isBot) this.scheduleBot(room, true);
+      this.maybeReveal(room);
+      return;
+    }
+
+    if (msg.type === "react") {
+      if (room.phase !== "reveal") return;
+      if (!isReaction(msg.emoji)) return;
+      const now = Date.now();
+      if (now - player.lastReactAt < 160) return;
+      if (player.reactCount >= 16) return;
+      player.lastReactAt = now;
+      player.reactCount += 1;
+      this.broadcast(room, {
+        type: "reaction",
+        emoji: msg.emoji,
+        role: side === room.left ? "left" : "right",
+        id: crypto.randomUUID(),
+      });
+    }
+  }
+
+  private enqueue(id: string): void {
+    const player = this.players.get(id);
+    if (!player || player.roomId || this.queue.includes(id)) return;
+    const other = this.queue.find((queued) => queued !== id && this.players.has(queued));
+    if (other) {
+      this.queue = this.queue.filter((queued) => queued !== other);
+      this.clearQueueTimer(other);
+      this.matchHumans(other, id);
+      return;
+    }
+    this.queue.push(id);
+    const waitMs = this.fallbackWait();
+    this.send(player, { type: "queued", waitMs });
+    const timer = setTimeout(() => this.botFallback(id), waitMs);
+    this.queueTimers.set(id, timer);
+  }
+
+  /** Humans already in the queue are paired with no delay. A lone player waits under half a second. */
+  private fallbackWait(): number {
+    if (this.matchTimeoutMs !== MATCH_TIMEOUT_MS) return this.matchTimeoutMs;
+    return 350 + Math.floor(Math.random() * 151);
+  }
+
+  private dequeue(id: string): void {
+    this.queue = this.queue.filter((queued) => queued !== id);
+    this.clearQueueTimer(id);
+  }
+
+  private clearQueueTimer(id: string): void {
+    const timer = this.queueTimers.get(id);
+    if (timer) clearTimeout(timer);
+    this.queueTimers.delete(id);
+  }
+
+  private botFallback(id: string): void {
+    this.queueTimers.delete(id);
+    if (!this.queue.includes(id)) return;
+    this.queue = this.queue.filter((queued) => queued !== id);
+    const player = this.players.get(id);
+    if (!player || player.roomId) return;
+    const other = this.queue.find((queued) => this.players.has(queued));
+    if (other) {
+      this.queue = this.queue.filter((queued) => queued !== other);
+      this.clearQueueTimer(other);
+      this.matchHumans(id, other);
+      return;
+    }
+    this.matchBot(player);
+  }
+
+  private matchHumans(aId: string, bId: string): void {
+    const a = this.players.get(aId);
+    const b = this.players.get(bId);
+    if (!a || !b || a.roomId || b.roomId) {
+      if (a && !a.roomId) this.enqueue(aId);
+      if (b && !b.roomId) this.enqueue(bId);
+      return;
+    }
+    const prompt = pickPrompt(Math.random, a.lastPrompt);
+    a.lastPrompt = prompt;
+    b.lastPrompt = prompt;
+    const aOnLeft = Math.random() < 0.5;
+    const leftPlayer = aOnLeft ? a : b;
+    const rightPlayer = aOnLeft ? b : a;
+    this.openRoom(prompt, humanSide(leftPlayer), humanSide(rightPlayer));
+  }
+
+  private matchBot(player: Player): void {
+    const prompt = pickPrompt(Math.random, player.lastPrompt);
+    player.lastPrompt = prompt;
+    const humanOnLeft = Math.random() < 0.5;
+    const botRole: Role = humanOnLeft ? "right" : "left";
+    const bot: Side = {
+      id: `bot-${player.id}`,
+      country: randomCountry(Math.random, player.country),
+      isBot: true,
+      strokes: botStrokes(prompt, botRole, hashSeed(`${player.id}:${prompt}:${Date.now()}`)),
+      done: false,
+    };
+    const human = humanSide(player);
+    this.openRoom(prompt, humanOnLeft ? human : bot, humanOnLeft ? bot : human);
+  }
+
+  private openRoom(prompt: string, left: Side, right: Side): void {
+    const id = crypto.randomUUID();
+    const startedAt = Date.now();
+    const room: Room = {
+      id,
+      prompt,
+      left,
+      right,
+      startedAt,
+      durationMs: this.roundMs,
+      phase: "draw",
+      timer: setTimeout(() => this.reveal(room), this.roundMs),
+      reactionTimers: [],
+    };
+    this.rooms.set(id, room);
+    for (const side of [left, right]) {
+      if (side.isBot) continue;
+      const player = this.players.get(side.id);
+      if (!player) continue;
+      player.roomId = id;
+      player.reactCount = 0;
+      this.send(player, {
+        type: "matched",
+        roomId: id,
+        role: side === left ? "left" : "right",
+        prompt,
+        you: { country: side.country },
+        partner: { country: side === left ? right.country : left.country },
+        startedAt,
+        durationMs: this.roundMs,
+        serverNow: Date.now(),
+      });
+    }
+    if (left.isBot || right.isBot) this.scheduleBot(room, false);
+  }
+
+  private scheduleBot(room: Room, early: boolean): void {
+    const bot = room.left.isBot ? room.left : room.right.isBot ? room.right : null;
+    if (!bot || bot.done || room.phase !== "draw") return;
+    if (room.botTimer) clearTimeout(room.botTimer);
+    const delay = early
+      ? Math.min(900, Math.max(60, Math.floor(this.roundMs * 0.05)))
+      : Math.max(80, Math.min(this.roundMs - 400, 11_000 + Math.floor(Math.random() * 3_500)));
+    room.botTimer = setTimeout(() => {
+      if (room.phase !== "draw" || bot.done) return;
+      bot.done = true;
+      this.emitPartnerDone(room, bot);
+      this.maybeReveal(room);
+    }, delay);
+  }
+
+  private emitPartnerDone(room: Room, side: Side): void {
+    const other = side === room.left ? room.right : room.left;
+    this.sendSide(other, { type: "partner_done" });
+  }
+
+  private maybeReveal(room: Room): void {
+    if (room.phase !== "draw") return;
+    if (room.left.done && room.right.done) this.reveal(room);
+  }
+
+  private reveal(room: Room): void {
+    if (room.phase === "reveal") return;
+    room.phase = "reveal";
+    room.revealAt = Date.now();
+    clearTimeout(room.timer);
+    if (room.botTimer) clearTimeout(room.botTimer);
+    this.broadcast(room, {
+      type: "reveal",
+      prompt: room.prompt,
+      role: "left",
+      left: { country: room.left.country, strokes: room.left.strokes },
+      right: { country: room.right.country, strokes: room.right.strokes },
+    });
+    if (room.left.isBot || room.right.isBot) {
+      const role: Role = room.left.isBot ? "left" : "right";
+      const delays = [900, 1700];
+      for (const delay of delays) {
+        const timer = setTimeout(() => {
+          if (!this.rooms.has(room.id)) return;
+          const emoji = REACTIONS[Math.floor(Math.random() * REACTIONS.length)] ?? "😂";
+          this.broadcast(room, { type: "reaction", emoji, role, id: crypto.randomUUID() });
+        }, delay);
+        room.reactionTimers.push(timer);
+      }
+    }
+  }
+
+  private leaveRoom(player: Player, alreadyRemoved: boolean): void {
+    const room = player.roomId ? this.rooms.get(player.roomId) : undefined;
+    player.roomId = undefined;
+    if (!room) return;
+    const side = this.sideFor(room, player.id);
+    if (!side) return;
+    side.done = true;
+    if (room.phase === "draw") {
+      const other = side === room.left ? room.right : room.left;
+      this.sendSide(other, { type: "partner_left" });
+      this.maybeReveal(room);
+    }
+    const humansLeft = [room.left, room.right].some((entry) => !entry.isBot && this.players.has(entry.id) && !(alreadyRemoved && entry.id === player.id));
+    if (!humansLeft) {
+      this.clearRoomTimers(room);
+      this.rooms.delete(room.id);
+    }
+  }
+
+  private sideFor(room: Room, id: string): Side | null {
+    if (room.left.id === id) return room.left;
+    if (room.right.id === id) return room.right;
+    return null;
+  }
+
+  private sendSide(side: Side, msg: ServerMessage): void {
+    if (side.isBot) return;
+    const player = this.players.get(side.id);
+    if (player) this.send(player, msg);
+  }
+
+  private broadcast(room: Room, msg: ServerMessage): void {
+    const payload = msg.type === "reveal" ? null : msg;
+    for (const side of [room.left, room.right]) {
+      if (side.isBot) continue;
+      const player = this.players.get(side.id);
+      if (!player) continue;
+      if (msg.type === "reveal") {
+        this.send(player, { ...msg, role: side === room.left ? "left" : "right" });
+      } else if (payload) {
+        this.send(player, payload);
+      }
+    }
+  }
+
+  private send(player: Player, msg: ServerMessage): void {
+    if (player.socket.readyState !== 1) return;
+    player.socket.send(JSON.stringify(msg));
+  }
+
+  private broadcastOnline(): void {
+    const msg: ServerMessage = { type: "online", count: this.online };
+    for (const player of this.players.values()) this.send(player, msg);
+  }
+
+  private beat(): void {
+    const ids = [...this.players.keys()];
+    for (const id of ids) {
+      const player = this.players.get(id);
+      if (!player) continue;
+      if (!player.alive) {
+        this.disconnect(id);
+        continue;
+      }
+      player.alive = false;
+      try {
+        player.socket.ping?.();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  private sweep(): void {
+    const now = Date.now();
+    for (const [id, room] of this.rooms) {
+      const age = now - room.startedAt;
+      const staleReveal = room.phase === "reveal" && room.revealAt !== undefined && now - room.revealAt > 120_000;
+      if (staleReveal || age > 180_000) {
+        this.clearRoomTimers(room);
+        this.rooms.delete(id);
+        for (const side of [room.left, room.right]) {
+          const player = this.players.get(side.id);
+          if (player?.roomId === id) player.roomId = undefined;
+        }
+      }
+    }
+  }
+
+  private clearRoomTimers(room: Room): void {
+    clearTimeout(room.timer);
+    if (room.botTimer) clearTimeout(room.botTimer);
+    for (const timer of room.reactionTimers) clearTimeout(timer);
+  }
+}
+
+function humanSide(player: Player): Side {
+  return { id: player.id, country: player.country, isBot: false, strokes: [], done: false };
+}
+
+function isReaction(emoji: string): emoji is ReactionEmoji {
+  return (REACTIONS as readonly string[]).includes(emoji);
+}

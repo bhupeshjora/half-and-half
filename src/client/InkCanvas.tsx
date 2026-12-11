@@ -1,0 +1,166 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import type { Stroke } from "../shared/types";
+import { paintStrokes } from "./strokes";
+
+export type InkHandle = {
+  undo: () => void;
+  clear: () => void;
+  flush: () => void;
+};
+
+type Tool = { color: string; size: number; eraser: boolean };
+
+type Props = {
+  tool: Tool;
+  disabled: boolean;
+  onStrokes: (strokes: Stroke[]) => void;
+};
+
+function clamp(n: number): number {
+  return Math.max(0, Math.min(1, n));
+}
+
+export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ tool, disabled, onStrokes }, ref) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const strokesRef = useRef<Stroke[]>([]);
+  const currentRef = useRef<Stroke | null>(null);
+  const pointerRef = useRef<number | null>(null);
+  const toolRef = useRef(tool);
+  const disabledRef = useRef(disabled);
+  const sendTimer = useRef(0);
+  toolRef.current = tool;
+  disabledRef.current = disabled;
+
+  const snapshot = (): Stroke[] => {
+    const current = currentRef.current;
+    return current && current.points.length > 0 ? [...strokesRef.current, current] : strokesRef.current.slice();
+  };
+
+  const paint = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (width === 0 || height === 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const bw = Math.max(1, Math.round(width * dpr));
+    const bh = Math.max(1, Math.round(height * dpr));
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw;
+      canvas.height = bh;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    paintStrokes(ctx, snapshot(), width, height);
+  };
+
+  const flushSend = () => {
+    window.clearTimeout(sendTimer.current);
+    onStrokes(snapshot());
+  };
+
+  const scheduleSend = () => {
+    window.clearTimeout(sendTimer.current);
+    sendTimer.current = window.setTimeout(flushSend, 70);
+  };
+
+  useImperativeHandle(ref, () => ({
+    undo: () => {
+      if (disabledRef.current) return;
+      currentRef.current = null;
+      strokesRef.current = strokesRef.current.slice(0, -1);
+      paint();
+      flushSend();
+    },
+    clear: () => {
+      if (disabledRef.current) return;
+      currentRef.current = null;
+      strokesRef.current = [];
+      paint();
+      flushSend();
+    },
+    flush: flushSend,
+  }));
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const observer = new ResizeObserver(() => paint());
+    observer.observe(canvas);
+    paint();
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!disabled) return;
+    if (currentRef.current && currentRef.current.points.length > 0) {
+      strokesRef.current = [...strokesRef.current, currentRef.current];
+      currentRef.current = null;
+    }
+    pointerRef.current = null;
+    paint();
+    flushSend();
+  }, [disabled]);
+
+  const pointFrom = (event: { clientX: number; clientY: number }): { x: number; y: number } => {
+    const canvas = canvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: clamp((event.clientX - rect.left) / rect.width),
+      y: clamp((event.clientY - rect.top) / rect.height),
+    };
+  };
+
+  return (
+    <canvas
+      ref={canvasRef}
+      data-testid="canvas"
+      className="absolute inset-0 h-full w-full touch-none"
+      style={{ touchAction: "none" }}
+      onContextMenu={(event) => event.preventDefault()}
+      onPointerDown={(event) => {
+        if (disabledRef.current || pointerRef.current !== null) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        pointerRef.current = event.pointerId;
+        const active = toolRef.current;
+        currentRef.current = {
+          id: crypto.randomUUID(),
+          color: active.color,
+          size: active.size,
+          eraser: active.eraser,
+          points: [pointFrom(event)],
+        };
+        paint();
+      }}
+      onPointerMove={(event) => {
+        if (event.pointerId !== pointerRef.current || !currentRef.current) return;
+        const events = event.nativeEvent.getCoalescedEvents?.() ?? [event.nativeEvent];
+        const stroke = currentRef.current;
+        for (const item of events) {
+          const next = pointFrom(item);
+          const prev = stroke.points[stroke.points.length - 1];
+          const dx = next.x - prev.x;
+          const dy = next.y - prev.y;
+          if (dx * dx + dy * dy < 0.000004) continue;
+          stroke.points.push(next);
+        }
+        paint();
+        scheduleSend();
+      }}
+      onPointerUp={(event) => endStroke(event.pointerId)}
+      onPointerCancel={(event) => endStroke(event.pointerId)}
+    />
+  );
+
+  function endStroke(pointerId: number) {
+    if (pointerId !== pointerRef.current) return;
+    pointerRef.current = null;
+    const stroke = currentRef.current;
+    currentRef.current = null;
+    if (stroke && stroke.points.length > 0) strokesRef.current = [...strokesRef.current, stroke];
+    paint();
+    flushSend();
+  }
+});
