@@ -264,9 +264,8 @@ async function runToken(browser) {
   await page.goto(BASE);
   await page.getByTestId("start").waitFor();
   const shown = await page.getByTestId("token-ca").innerText();
-  if (!shown.includes("Half & Half Token")) throw new Error(`token label missing: ${shown}`);
-  if (!shown.includes("CA: 7rBnp...ypump")) throw new Error(`short CA missing: ${shown}`);
-  const title = await page.getByTestId("token-ca").locator("p").nth(1).getAttribute("title");
+  if (!shown.includes("$HALF")) throw new Error(`token label missing: ${shown}`);
+  const title = await page.getByTestId("token-ca").getAttribute("title");
   if (title !== ca) throw new Error(`title CA mismatch: ${title}`);
   const fit = await page.evaluate(() => ({
     sh: document.documentElement.scrollHeight,
@@ -284,7 +283,9 @@ async function runToken(browser) {
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
   const reveal = await page.getByTestId("token-ca").innerText();
-  if (!reveal.includes("CA: 7rBnp...ypump")) throw new Error(`reveal CA missing: ${reveal}`);
+  if (!reveal.includes("$HALF")) throw new Error(`reveal CA missing: ${reveal}`);
+  const revealTitle = await page.getByTestId("token-ca").getAttribute("title");
+  if (revealTitle !== ca) throw new Error(`reveal title CA mismatch: ${revealTitle}`);
   const revealFit = await page.evaluate(() => ({
     sh: document.documentElement.scrollHeight,
     ch: document.documentElement.clientHeight,
@@ -341,6 +342,7 @@ async function runFriends(browser) {
   const guest = await guestCtx.newPage();
   await host.goto(BASE);
   await host.getByTestId("friend").click();
+  await host.getByRole("button", { name: "Create private room" }).click();
   await host.getByTestId("room-code-display").waitFor({ timeout: 2000 });
   const code = (await host.getByTestId("room-code-display").innerText()).trim();
   if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) throw new Error(`bad room code ${code}`);

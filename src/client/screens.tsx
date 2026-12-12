@@ -5,7 +5,7 @@ import { CARD_H, CARD_W, FRAME_H, FRAME_Y, downloadCard, paintCard, xIntent, typ
 import { Flag, FlagSwitcher, Logo, OnlinePill } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
-import { SupportButton, TokenStrip } from "./Support";
+import { QuietFooter } from "./Support";
 import type { ChatLine, Floater, Phase } from "./useGame";
 
 export function Landing({
@@ -27,23 +27,23 @@ export function Landing({
   onJoin: (code: string) => void;
   onHome: () => void;
 }) {
-  const [code, setCode] = useState("");
+  const [friendOpen, setFriendOpen] = useState(false);
   return (
     <main className="flex h-dvh flex-col overflow-hidden">
-      <header className="relative z-20 flex shrink-0 items-center justify-between gap-3 px-4 pb-4 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-8">
+      <header className="relative z-20 flex shrink-0 items-center justify-between gap-3 px-5 pb-2 pt-[max(1.15rem,env(safe-area-inset-top))] sm:px-8">
         <Logo onHome={onHome} />
         <div className="flex items-center gap-2">
           <FlagSwitcher country={country} onChange={onCountry} align="end" />
           <OnlinePill count={online} />
         </div>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-5 pb-6 text-center">
-        <h1 className="font-serif text-[clamp(2.3rem,7vw,4.4rem)] leading-[0.9] tracking-[-0.04em]">
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-5 text-center">
+        <h1 className="font-serif text-[clamp(2.6rem,8vw,5rem)] leading-[0.9] tracking-[-0.04em]">
           Two strangers.
           <br />
           One drawing.
         </h1>
-        <p className="mt-3 text-base text-ink/75 sm:text-lg">
+        <p className="mt-4 max-w-md text-base text-ink/70 sm:text-lg">
           <span className="font-serif text-[1.15em] italic text-verm">20 seconds.</span>{" "}
           <span className="mt-1 block sm:mt-0 sm:inline">Draw your half blind. See what you made.</span>
         </p>
@@ -52,57 +52,114 @@ export function Landing({
           type="button"
           data-testid="start"
           onClick={onStart}
-          className="mt-4 h-14 w-full max-w-sm rounded-full bg-ink text-lg font-semibold text-paper shadow-[0_6px_0_#e23a2b] transition active:translate-y-[3px] active:shadow-[0_2px_0_#e23a2b]"
+          className="mt-6 h-14 w-full max-w-sm rounded-full bg-ink text-lg font-semibold text-paper shadow-[0_6px_0_#e23a2b] transition active:translate-y-[3px] active:shadow-[0_2px_0_#e23a2b]"
         >
           Draw with a Stranger
         </button>
         <button
           type="button"
           data-testid="friend"
-          onClick={onFriend}
-          className="mt-2 h-11 w-full max-w-sm rounded-full border-2 border-ink bg-white text-base font-semibold"
+          onClick={() => setFriendOpen(true)}
+          className="mt-3 h-12 w-full max-w-sm rounded-full border-2 border-ink bg-white text-base font-semibold"
         >
           Play with a friend
         </button>
-        <form
-          className="mt-2 flex w-full max-w-sm gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (code.trim()) onJoin(code);
-          }}
-        >
-          <input
-            data-testid="room-code"
-            value={code}
-            maxLength={6}
-            autoCapitalize="characters"
-            placeholder="Have a code?"
-            onChange={(event) => setCode(event.target.value.toUpperCase())}
-            className="h-10 min-w-0 flex-1 rounded-full border border-ink/15 bg-white px-4 text-sm tracking-[0.2em] outline-none"
-          />
-          <button type="submit" data-testid="join-code" className="h-10 shrink-0 rounded-full border-2 border-ink bg-white px-4 text-sm font-semibold">
-            Join
-          </button>
-        </form>
         {notice && (
-          <p data-testid="room-error" className="mt-3 max-w-sm text-sm font-medium text-verm">
+          <p data-testid="room-error" className="mt-4 max-w-sm text-sm font-medium text-verm">
             {notice}
           </p>
         )}
-        <p className="mt-3 text-xs font-medium tracking-wide text-ink/50">No signup · Instant</p>
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-          <TelegramLink />
-          <SupportButton />
-        </div>
-        <TokenStrip className="mt-2" />
+        <p className="mt-4 text-xs font-medium tracking-wide text-ink/45">No signup · Instant</p>
       </div>
+      <QuietFooter />
+      {friendOpen && <FriendDialog onClose={() => setFriendOpen(false)} onCreate={onFriend} onJoin={onJoin} />}
     </main>
+  );
+}
+
+function FriendDialog({
+  onClose,
+  onCreate,
+  onJoin,
+}: {
+  onClose: () => void;
+  onCreate: () => void;
+  onJoin: (code: string) => void;
+}) {
+  const [tab, setTab] = useState<"create" | "join">("create");
+  const [code, setCode] = useState("");
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center px-4" role="presentation">
+      <button type="button" aria-label="Close friend dialog" className="absolute inset-0 bg-ink/40" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="friend-title"
+        className="relative w-[min(24rem,calc(100vw-2rem))] rounded-3xl border-2 border-ink bg-card p-5 shadow-[8px_8px_0_#1a120b]"
+      >
+        <h2 id="friend-title" className="font-serif text-3xl leading-none tracking-tight">
+          Play with a friend
+        </h2>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setTab("create")}
+            className={`h-10 rounded-full text-sm font-semibold ${tab === "create" ? "bg-ink text-paper" : "border border-ink/15 bg-white"}`}
+          >
+            Create room
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("join")}
+            className={`h-10 rounded-full text-sm font-semibold ${tab === "join" ? "bg-ink text-paper" : "border border-ink/15 bg-white"}`}
+          >
+            Join with code
+          </button>
+        </div>
+        {tab === "create" ? (
+          <div className="mt-5">
+            <p className="text-sm text-ink/70">A private room just for the two of you. Share the link, then draw.</p>
+            <button
+              type="button"
+              onClick={onCreate}
+              className="mt-4 h-12 w-full rounded-full bg-ink text-sm font-semibold text-paper"
+            >
+              Create private room
+            </button>
+          </div>
+        ) : (
+          <form
+            className="mt-5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (code.trim()) onJoin(code);
+            }}
+          >
+            <input
+              data-testid="room-code"
+              value={code}
+              maxLength={6}
+              autoCapitalize="characters"
+              placeholder="Room code"
+              onChange={(event) => setCode(event.target.value.toUpperCase())}
+              className="h-12 w-full rounded-full border border-ink/15 bg-paper px-4 text-center font-mono text-lg tracking-[0.28em] outline-none"
+            />
+            <button type="submit" data-testid="join-code" className="mt-3 h-12 w-full rounded-full bg-ink text-sm font-semibold text-paper">
+              Join
+            </button>
+          </form>
+        )}
+        <button type="button" onClick={onClose} className="mt-3 h-10 w-full text-sm text-ink/60">
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }
 
 function SplitSketch({ country }: { country: string }) {
   return (
-    <div className="relative mt-3 w-[min(100%,280px)] overflow-hidden rounded-[22px] border-2 border-ink bg-card shadow-[7px_7px_0_#1a120b] aspect-[5/3] sm:mt-4 sm:w-[min(100%,320px)]">
+    <div className="relative mt-5 w-[min(100%,300px)] overflow-hidden rounded-[22px] border-2 border-ink bg-card shadow-[7px_7px_0_#1a120b] aspect-[5/3] sm:mt-6 sm:w-[min(100%,340px)]">
       <div className="absolute inset-y-3 left-1/2 border-l-2 border-dashed border-ink/70" />
       <div className="grid h-full grid-cols-2">
         <div className="flex items-center justify-center">
@@ -493,13 +550,9 @@ export function RevealScreen({
   return (
     <main
       data-testid="reveal"
-      className="flex h-dvh flex-col overflow-hidden px-4"
-      style={{
-        paddingTop: "max(1.25rem, env(safe-area-inset-top))",
-        paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))",
-      }}
+      className="flex h-dvh flex-col overflow-hidden px-4 pt-[max(0.85rem,env(safe-area-inset-top))]"
     >
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-lg flex-col items-center">
+      <div className="mx-auto flex min-h-0 w-full max-w-lg flex-1 flex-col items-center">
         <div className="mb-4 flex w-full shrink-0">
           <Logo onHome={onHome} />
         </div>
@@ -537,17 +590,7 @@ export function RevealScreen({
           </div>
         </div>
 
-        {reveal.chat && (
-          <RevealChat
-            reveal={reveal}
-            comments={comments}
-            sent={sent}
-            partnerLeft={partnerLeft}
-            onComment={onComment}
-          />
-        )}
-
-        <div className="mt-2 flex shrink-0 gap-2 sm:mt-3 sm:gap-3">
+        <div className="mt-3 flex shrink-0 gap-2 sm:gap-3">
           {REACTIONS.map((emoji) => (
             <button
               key={emoji}
@@ -588,7 +631,7 @@ export function RevealScreen({
             Next stranger
           </button>
         </div>
-        <div className="mt-2 grid w-full shrink-0 grid-cols-2 gap-3 sm:mt-3">
+        <div className="mt-1 flex w-full shrink-0 items-center justify-center gap-5 text-sm text-ink/55">
           <button
             type="button"
             data-testid="download"
@@ -601,26 +644,25 @@ export function RevealScreen({
                 rightCountry: reveal.right.country,
               });
             }}
-            className="h-12 rounded-full border-2 border-ink bg-white text-sm font-semibold"
+            className="h-10 font-medium hover:text-ink"
           >
             Download PNG
           </button>
-          <a
-            data-testid="post-x"
-            href={href}
-            target="_blank"
-            rel="noreferrer"
-            className="grid h-12 place-items-center rounded-full border-2 border-ink bg-white text-sm font-semibold"
-          >
+          <a data-testid="post-x" href={href} target="_blank" rel="noreferrer" className="grid h-10 place-items-center font-medium hover:text-ink">
             Post to X
           </a>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-          <TelegramLink />
-          <SupportButton />
-        </div>
-        <TokenStrip className="mt-2" />
+        {reveal.chat && (
+          <RevealChat
+            reveal={reveal}
+            comments={comments}
+            sent={sent}
+            partnerLeft={partnerLeft}
+            onComment={onComment}
+          />
+        )}
       </div>
+      <QuietFooter />
     </main>
   );
 }
@@ -681,11 +723,11 @@ function RevealChat({
           value={draft}
           maxLength={120}
           disabled={closed}
-          placeholder={closed ? (partnerLeft ? "Partner left" : "That's all three") : "Say something"}
+          placeholder={closed ? (partnerLeft ? "Partner left" : "That's all three") : `Say something to your partner… (${left} left)`}
           onChange={(event) => setDraft(event.target.value)}
           className="h-9 min-w-0 flex-1 rounded-full border border-ink/15 bg-white px-3 text-sm outline-none disabled:opacity-50"
         />
-        <span data-testid="chat-left" className="shrink-0 text-[11px] font-medium text-ink/50">
+        <span data-testid="chat-left" className="sr-only">
           {left} left
         </span>
         <button
@@ -698,23 +740,6 @@ function RevealChat({
         </button>
       </form>
     </div>
-  );
-}
-
-function TelegramLink({ className = "" }: { className?: string }) {
-  return (
-    <a
-      href="https://t.me/halfandhalfupdates"
-      target="_blank"
-      rel="noopener noreferrer"
-      data-testid="telegram"
-      className={`inline-flex items-center gap-2 rounded-full border border-ink/15 bg-white/80 px-3.5 py-1.5 text-sm font-medium text-ink shadow-sm ${className}`}
-    >
-      <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-        <path d="M21.8 4.2 2.9 11.4c-1.3.5-1.3 1.2-.2 1.5l4.8 1.5 11.1-7c.5-.3 1-.1.6.2l-9 8.1-.3 4.7c.5 0 .7-.2 1-.5l2.4-2.3 5 3.7c.9.5 1.6.2 1.8-.9l3.3-15.4c.3-1.4-.5-2-1.6-1.5z" />
-      </svg>
-      Updates on Telegram
-    </a>
   );
 }
 

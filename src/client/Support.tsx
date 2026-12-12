@@ -21,9 +21,9 @@ async function copyText(value: string): Promise<void> {
   }
 }
 
-export function TokenStrip({ className = "", testId = "copy-ca" }: { className?: string; testId?: string }) {
+export function QuietFooter() {
+  const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const short = `${TOKEN_CA.slice(0, 5)}...${TOKEN_CA.slice(-5)}`;
 
   useEffect(() => {
     if (!copied) return;
@@ -32,47 +32,37 @@ export function TokenStrip({ className = "", testId = "copy-ca" }: { className?:
   }, [copied]);
 
   return (
-    <div
-      data-testid="token-ca"
-      className={`flex w-full max-w-sm items-center gap-2 rounded-2xl border border-ink/15 bg-white/80 py-1.5 pl-3 pr-1.5 text-left shadow-sm ${className}`}
-    >
-      <div className="min-w-0 flex-1">
-        <p className="text-xs font-semibold leading-none">Half & Half Token</p>
-        <p className="mt-1 truncate font-mono text-[11px] leading-none text-ink/60" title={TOKEN_CA}>
-          <span className="sm:hidden">CA: {short}</span>
-          <span className="hidden sm:inline">CA: {TOKEN_CA}</span>
-        </p>
-      </div>
-      <button
-        type="button"
-        data-testid={testId}
-        onClick={() => {
-          void copyText(TOKEN_CA).then(() => setCopied(true));
-        }}
-        className="h-8 shrink-0 rounded-full bg-ink px-3 text-xs font-semibold text-paper"
-      >
-        {copied ? "Copied!" : "Copy"}
-      </button>
-    </div>
-  );
-}
-
-export function SupportButton() {
-  const [open, setOpen] = useState(false);
-
-  return (
     <>
-      <button
-        type="button"
-        data-testid="donate"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-2 rounded-full border border-ink/15 bg-white/80 px-3.5 py-1.5 text-sm font-medium text-ink shadow-sm"
-      >
-        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 5.6-7 10-7 10z" />
-        </svg>
-        Support
-      </button>
+      <footer className="flex shrink-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-2 text-[13px] text-ink/45">
+        <a
+          href="https://t.me/halfandhalfupdates"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="telegram"
+          className="hover:text-ink"
+        >
+          Telegram
+        </a>
+        <span aria-hidden="true">·</span>
+        <button type="button" data-testid="donate" onClick={() => setOpen(true)} className="hover:text-ink">
+          Support
+        </button>
+        <span aria-hidden="true">·</span>
+        <button
+          type="button"
+          data-testid="token-ca"
+          title={TOKEN_CA}
+          onClick={() => {
+            void copyText(TOKEN_CA).then(() => setCopied(true));
+          }}
+          className="inline-flex items-center gap-1 hover:text-ink"
+        >
+          <span>$HALF</span>
+          <span data-testid="copy-ca" className="text-[11px]">
+            {copied ? "Copied!" : "CA"}
+          </span>
+        </button>
+      </footer>
       {open && <SupportDialog onClose={() => setOpen(false)} />}
     </>
   );
@@ -130,7 +120,15 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
           testId="copy-sol"
           onCopy={() => void copy("sol", SOL_ADDRESS)}
         />
-        <TokenStrip className="mt-4" testId="copy-ca-dialog" />
+        <div className="mt-4">
+          <p className="text-sm font-semibold">Half & Half Token</p>
+          <div className="mt-1.5 flex items-start gap-2">
+            <code className="min-w-0 flex-1 break-all rounded-2xl border border-ink/15 bg-paper px-3 py-2 font-mono text-[12px] leading-snug">
+              {TOKEN_CA}
+            </code>
+            <CopyCa />
+          </div>
+        </div>
         <button
           type="button"
           onClick={onClose}
@@ -140,6 +138,27 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
         </button>
       </div>
     </div>
+  );
+}
+
+function CopyCa() {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  return (
+    <button
+      type="button"
+      data-testid="copy-ca-dialog"
+      onClick={() => {
+        void copyText(TOKEN_CA).then(() => setCopied(true));
+      }}
+      className="h-10 shrink-0 rounded-full bg-ink px-3 text-xs font-semibold text-paper"
+    >
+      {copied ? "Copied!" : "Copy"}
+    </button>
   );
 }
 
