@@ -6,7 +6,7 @@ import { Flag, FlagSwitcher, Logo, OnlinePill } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
 import { SupportButton, TokenStrip } from "./Support";
-import type { Floater, Phase } from "./useGame";
+import type { ChatLine, Floater, Phase } from "./useGame";
 
 export function Landing({
   online,
@@ -361,13 +361,21 @@ function ClearIcon() {
 export function RevealScreen({
   reveal,
   reactions,
+  comments,
+  sent,
+  partnerLeft,
   onReact,
+  onComment,
   onNext,
   onHome,
 }: {
   reveal: Phase extends never ? never : Extract<Phase, { name: "reveal" }>["reveal"];
   reactions: Floater[];
+  comments: ChatLine[];
+  sent: number;
+  partnerLeft: boolean;
   onReact: (emoji: string) => void;
+  onComment: (text: string) => void;
   onNext: () => void;
   onHome: () => void;
 }) {
@@ -485,7 +493,17 @@ export function RevealScreen({
           </div>
         </div>
 
-        <div className="mt-3 flex shrink-0 gap-3">
+        {reveal.chat && (
+          <RevealChat
+            reveal={reveal}
+            comments={comments}
+            sent={sent}
+            partnerLeft={partnerLeft}
+            onComment={onComment}
+          />
+        )}
+
+        <div className="mt-2 flex shrink-0 gap-2 sm:mt-3 sm:gap-3">
           {REACTIONS.map((emoji) => (
             <button
               key={emoji}
@@ -493,7 +511,7 @@ export function RevealScreen({
               data-testid={`react-${emoji}`}
               aria-label={`React ${emoji}`}
               onClick={() => onReact(emoji)}
-              className="grid h-14 w-14 place-items-center rounded-full border-2 border-ink bg-white text-2xl shadow-[3px_3px_0_#1a120b] active:translate-y-px"
+              className="grid h-11 w-11 place-items-center rounded-full border-2 border-ink bg-white text-xl shadow-[3px_3px_0_#1a120b] active:translate-y-px sm:h-14 sm:w-14 sm:text-2xl"
             >
               {emoji}
             </button>
@@ -542,6 +560,82 @@ export function RevealScreen({
         <TokenStrip className="mt-2" />
       </div>
     </main>
+  );
+}
+
+function RevealChat({
+  reveal,
+  comments,
+  sent,
+  partnerLeft,
+  onComment,
+}: {
+  reveal: Extract<Phase, { name: "reveal" }>["reveal"];
+  comments: ChatLine[];
+  sent: number;
+  partnerLeft: boolean;
+  onComment: (text: string) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const left = Math.max(0, 3 - sent);
+  const closed = partnerLeft || left === 0;
+  const send = () => {
+    const text = draft.trim();
+    if (!text || closed) return;
+    onComment(text);
+    setDraft("");
+  };
+  return (
+    <div data-testid="chat" className="mt-2 w-full shrink-0">
+      {partnerLeft && (
+        <p data-testid="partner-left" className="mb-1 text-center text-xs font-medium text-verm">
+          Partner left
+        </p>
+      )}
+      {comments.length > 0 && (
+        <ul data-testid="chat-log" className="mb-1 max-h-16 space-y-0.5 overflow-auto text-xs">
+          {comments.map((line) => {
+            const mine = line.role === reveal.role;
+            const country = line.role === "left" ? reveal.left.country : reveal.right.country;
+            return (
+              <li key={line.id} data-testid="chat-line" className="flex items-start gap-1.5">
+                <Flag code={country} className="mt-0.5 h-3 w-4 shrink-0" />
+                <span className="shrink-0 font-semibold">{mine ? "You" : line.role}</span>
+                <span className="min-w-0 break-words">{line.text}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          send();
+        }}
+      >
+        <input
+          data-testid="chat-input"
+          value={draft}
+          maxLength={120}
+          disabled={closed}
+          placeholder={closed ? (partnerLeft ? "Partner left" : "That's all three") : "Say something"}
+          onChange={(event) => setDraft(event.target.value)}
+          className="h-9 min-w-0 flex-1 rounded-full border border-ink/15 bg-white px-3 text-sm outline-none disabled:opacity-50"
+        />
+        <span data-testid="chat-left" className="shrink-0 text-[11px] font-medium text-ink/50">
+          {left} left
+        </span>
+        <button
+          type="submit"
+          data-testid="chat-send"
+          disabled={closed || draft.trim().length === 0}
+          className="h-9 shrink-0 rounded-full bg-ink px-3 text-xs font-semibold text-paper disabled:opacity-40"
+        >
+          Send
+        </button>
+      </form>
+    </div>
   );
 }
 

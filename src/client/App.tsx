@@ -20,7 +20,11 @@ export function App() {
       <RevealScreen
         reveal={game.phase.reveal}
         reactions={game.phase.reactions}
+        comments={game.phase.comments}
+        sent={game.phase.sent}
+        partnerLeft={game.phase.partnerLeft}
         onReact={game.react}
+        onComment={game.comment}
         onNext={game.next}
         onHome={game.goHome}
       />

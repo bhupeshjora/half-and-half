@@ -13,6 +13,7 @@ import {
   rememberPrompt,
 } from "./prompts.js";
 import { botStrokes } from "./doodles.js";
+import { cleanComment } from "./comment.js";
 import { floodFillRGBA } from "./fill.js";
 import { HALF_ASPECT, MAX_FILLS, type Role, type ServerMessage, type Stroke } from "./types.js";
 
@@ -162,13 +163,34 @@ hub.handle(jp, { type: "strokes", strokes: [stroke, ...fills] });
 hub.handle(jp, { type: "done" });
 hub.handle(za, { type: "done" });
 const reveal = last(japan, "reveal");
-assert.ok(reveal && reveal.type === "reveal");
+assert.ok(reveal && reveal.type === "reveal" && reveal.chat === true);
 const jpSide = matchedJp.role === "left" ? reveal.left : reveal.right;
 assert.equal(jpSide.strokes[0]?.color, "#2457E6");
 assert.equal(jpSide.strokes.filter((item) => item.kind === "fill").length, MAX_FILLS);
 assert.equal(jpSide.strokes.find((item) => item.kind === "fill")?.points.length, 1);
 hub.handle(jp, { type: "react", emoji: "😂" });
 assert.equal(last(africa, "reaction")?.type, "reaction");
+
+assert.equal(cleanComment("  nice\nwork  "), "nice work");
+assert.equal(cleanComment("   \n"), null);
+assert.equal(cleanComment("look https://example.com"), null);
+assert.equal(cleanComment("www.spam.test"), null);
+assert.equal(cleanComment("t.me/half"), null);
+assert.equal(cleanComment("x".repeat(200))?.length, 120);
+
+for (const text of ["one", "two", "three", "four"]) hub.handle(jp, { type: "comment", text });
+hub.handle(za, { type: "comment", text: "  hello\nthere " });
+hub.handle(za, { type: "comment", text: "see https://nope.test" });
+const jpNotes = japan.sent.filter((msg) => msg.type === "comment");
+const zaNotes = africa.sent.filter((msg) => msg.type === "comment");
+assert.equal(jpNotes.length, 4);
+assert.equal(zaNotes.length, 4);
+assert.equal(jpNotes[0]?.type === "comment" && jpNotes[0].text, "one");
+assert.equal(zaNotes[3]?.type === "comment" && zaNotes[3].text, "hello there");
+assert.equal(jpNotes.some((msg) => msg.type === "comment" && msg.text.includes("http")), false);
+hub.handle(jp, { type: "leave" });
+const gone = last(africa, "partner_left");
+assert.ok(gone && gone.type === "partner_left" && gone.roomId === matchedJp.roomId);
 
 assert.equal(japan.sent.filter((msg) => msg.type === "matched").length, 1);
 
@@ -181,7 +203,7 @@ assert.notEqual(soloMatch.partner.country, "US");
 hub.handle(soloId, { type: "done" });
 await new Promise((resolve) => setTimeout(resolve, 220));
 const soloReveal = last(solo, "reveal");
-assert.ok(soloReveal && soloReveal.type === "reveal");
+assert.ok(soloReveal && soloReveal.type === "reveal" && !soloReveal.chat);
 const botSide = soloMatch.role === "left" ? soloReveal.right : soloReveal.left;
 assert.ok(botSide.strokes.length > 5);
 

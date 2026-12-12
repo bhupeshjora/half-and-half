@@ -42,6 +42,7 @@ export type ClientMessage =
   | { type: "strokes"; strokes: Stroke[] }
   | { type: "done" }
   | { type: "react"; emoji: string }
+  | { type: "comment"; text: string }
   | { type: "leave" };
 
 export type MatchedMessage = {
@@ -62,6 +63,9 @@ export type RevealMessage = {
   role: Role;
   left: { country: string; strokes: Stroke[] };
   right: { country: string; strokes: Stroke[] };
+  /** Present when both players are human, so the reveal chat can open. */
+  chat?: boolean;
+  roomId?: string;
 };
 
 export type ServerMessage =
@@ -72,7 +76,8 @@ export type ServerMessage =
   | { type: "cancelled" }
   | MatchedMessage
   | { type: "partner_done" }
-  | { type: "partner_left" }
+  | { type: "partner_left"; roomId?: string }
   | RevealMessage
   | { type: "reaction"; emoji: ReactionEmoji; role: Role; id: string }
+  | { type: "comment"; id: string; role: Role; text: string }
   | { type: "error"; message: string };

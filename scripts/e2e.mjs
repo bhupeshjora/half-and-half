@@ -25,6 +25,7 @@ try {
   await runHome(browser);
   await runFill(browser);
   await runToken(browser);
+  await runChat(browser);
   await runSolo(browser);
   await runDesktopLanding(browser);
   await browser.close();
@@ -293,6 +294,43 @@ async function runToken(browser) {
   }
   console.log("token ca ok");
   await context.close();
+}
+
+async function runChat(browser) {
+  const left = await browser.newContext({ viewport: { width: 375, height: 667 } });
+  const right = await browser.newContext({ viewport: { width: 375, height: 667 } });
+  const p1 = await left.newPage();
+  const p2 = await right.newPage();
+  await Promise.all([p1.goto(BASE), p2.goto(BASE)]);
+  await Promise.all([p1.getByTestId("start").click(), p2.getByTestId("start").click()]);
+  await p1.getByTestId("role").waitFor({ timeout: 2000 });
+  await p2.getByTestId("role").waitFor({ timeout: 2000 });
+  await Promise.all([p1.getByTestId("done").click(), p2.getByTestId("done").click()]);
+  await p1.getByTestId("chat").waitFor({ timeout: 8000 });
+  await p2.getByTestId("chat").waitFor({ timeout: 8000 });
+  const say = async (page, text) => {
+    await page.getByTestId("chat-input").fill(text);
+    await page.getByTestId("chat-input").press("Enter");
+  };
+  await say(p1, "nice halves");
+  await p2.getByText("nice halves").waitFor({ timeout: 3000 });
+  await say(p1, "two");
+  await say(p1, "three");
+  await p1.getByText("0 left").waitFor({ timeout: 3000 });
+  if (await p1.getByTestId("chat-input").isEnabled()) throw new Error("input still enabled after 3 comments");
+  await say(p2, "see https://example.com");
+  await p2.waitForTimeout(300);
+  if (await p1.getByText("example.com").count()) throw new Error("link comment was delivered");
+  const lines = await p2.getByTestId("chat-line").count();
+  if (lines !== 3) throw new Error(`expected 3 lines on partner, got ${lines}`);
+  await p1.getByTestId("home").click();
+  await p2.getByTestId("partner-left").waitFor({ timeout: 3000 });
+  if (await p2.getByTestId("chat-input").isEnabled()) throw new Error("input enabled after partner left");
+  const fit = await p2.evaluate(() => document.documentElement.scrollHeight <= document.documentElement.clientHeight + 1);
+  if (!fit) throw new Error("reveal chat overflowed");
+  console.log("chat ok");
+  await left.close();
+  await right.close();
 }
 
 async function runSolo(browser) {

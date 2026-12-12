@@ -1,4 +1,5 @@
 import { isKnownCountry, normalizeCountry, randomCountry } from "../shared/countries.js";
+import { cleanComment } from "../shared/comment.js";
 import { botStrokes, hashSeed } from "../shared/doodles.js";
 import { emptyRecent, pickGhostPrompt, pickMatchPrompt, rememberPrompt, type RecentPrompts } from "../shared/prompts.js";
 import {
@@ -40,6 +41,7 @@ type Side = {
   isBot: boolean;
   strokes: Stroke[];
   done: boolean;
+  comments: number;
   /** Latest stroke frame, parsed once at reveal instead of on every pointer move. */
   strokeRaw?: string;
 };
@@ -274,6 +276,22 @@ export class Hub {
       return;
     }
 
+    if (msg.type === "comment") {
+      if (room.phase !== "reveal") return;
+      if (room.left.isBot || room.right.isBot) return;
+      if (side.comments >= 3) return;
+      const text = cleanComment(msg.text);
+      if (!text) return;
+      side.comments += 1;
+      const role: Role = side === room.left ? "left" : "right";
+      this.broadcast(
+        room,
+        { type: "comment", id: `${role}${side.comments}`, role, text },
+        CASUAL_BUFFER_BYTES,
+      );
+      return;
+    }
+
     if (msg.type === "react") {
       if (room.phase !== "reveal") return;
       if (!isReaction(msg.emoji)) return;
@@ -373,6 +391,7 @@ export class Hub {
       isBot: true,
       strokes: botStrokes(prompt, botRole, hashSeed(`${player.id}:${prompt}:${Date.now()}`)),
       done: false,
+      comments: 0,
     };
     const human = humanSide(player);
     this.openRoom(prompt, humanOnLeft ? human : bot, humanOnLeft ? bot : human);
@@ -450,10 +469,13 @@ export class Hub {
     room.revealAt = Date.now();
     clearTimeout(room.timer);
     if (room.botTimer) clearTimeout(room.botTimer);
+    const humanMatch = !room.left.isBot && !room.right.isBot;
     this.broadcast(room, {
       type: "reveal",
       prompt: room.prompt,
       role: "left",
+      roomId: room.id,
+      chat: humanMatch,
       left: { country: room.left.country, strokes: room.left.strokes },
       right: { country: room.right.country, strokes: room.right.strokes },
     });
@@ -478,10 +500,10 @@ export class Hub {
     const side = this.sideFor(room, player.id);
     if (!side) return;
     side.done = true;
-    if (room.phase === "draw") {
+    if (room.phase === "draw" || room.phase === "reveal") {
       const other = side === room.left ? room.right : room.left;
-      this.sendSide(other, { type: "partner_left" });
-      this.maybeReveal(room);
+      this.sendSide(other, { type: "partner_left", roomId: room.id });
+      if (room.phase === "draw") this.maybeReveal(room);
     }
     const humansLeft = [room.left, room.right].some((entry) => !entry.isBot && this.players.has(entry.id) && !(alreadyRemoved && entry.id === player.id));
     if (!humansLeft) {
@@ -624,6 +646,10 @@ export class Hub {
       const age = now - room.startedAt;
       const staleReveal = room.phase === "reveal" && room.revealAt !== undefined && now - room.revealAt > 120_000;
       if (staleReveal || age > 180_000) {
+        if (room.phase === "reveal") {
+          this.sendSide(room.left, { type: "partner_left", roomId: room.id });
+          this.sendSide(room.right, { type: "partner_left", roomId: room.id });
+        }
         this.clearRoomTimers(room);
         this.rooms.delete(id);
         for (const side of [room.left, room.right]) {
@@ -642,7 +668,7 @@ export class Hub {
 }
 
 function humanSide(player: Player): Side {
-  return { id: player.id, country: player.country, isBot: false, strokes: [], done: false };
+  return { id: player.id, country: player.country, isBot: false, strokes: [], done: false, comments: 0 };
 }
 
 function isReaction(emoji: string): emoji is ReactionEmoji {

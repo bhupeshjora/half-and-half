@@ -3,6 +3,8 @@ import type { ClientMessage, MatchedMessage, RevealMessage, ServerMessage } from
 
 export type Floater = { id: string; emoji: string; x: number };
 
+export type ChatLine = { id: string; role: "left" | "right"; text: string };
+
 export type Phase =
   | { name: "landing" }
   | {
@@ -12,7 +14,7 @@ export type Phase =
       partnerDone: boolean;
       partnerLeft: boolean;
     }
-  | { name: "reveal"; reveal: RevealMessage; reactions: Floater[] }
+  | { name: "reveal"; reveal: RevealMessage; reactions: Floater[]; comments: ChatLine[]; sent: number; partnerLeft: boolean }
   | { name: "lost" };
 
 const STORAGE_KEY = "hh-country";
@@ -84,7 +86,7 @@ export function useGame() {
           return;
         }
         if (message.type === "reveal") {
-          setPhase({ name: "reveal", reveal: message, reactions: [] });
+          setPhase({ name: "reveal", reveal: message, reactions: [], comments: [], sent: 0, partnerLeft: false });
           return;
         }
         if (message.type === "partner_done") {
@@ -92,7 +94,30 @@ export function useGame() {
           return;
         }
         if (message.type === "partner_left") {
-          setPhase((current) => (current.name === "draw" ? { ...current, partnerLeft: true, partnerDone: true } : current));
+          setPhase((current) => {
+            if (current.name === "draw") {
+              if (message.roomId && message.roomId !== current.match.roomId) return current;
+              return { ...current, partnerLeft: true, partnerDone: true };
+            }
+            if (current.name === "reveal") {
+              if (message.roomId && current.reveal.roomId && message.roomId !== current.reveal.roomId) return current;
+              return { ...current, partnerLeft: true };
+            }
+            return current;
+          });
+          return;
+        }
+        if (message.type === "comment") {
+          setPhase((current) => {
+            if (current.name !== "reveal") return current;
+            if (current.comments.some((line) => line.id === message.id)) return current;
+            const mine = message.role === current.reveal.role;
+            return {
+              ...current,
+              comments: [...current.comments, { id: message.id, role: message.role, text: message.text }],
+              sent: mine ? current.sent + 1 : current.sent,
+            };
+          });
           return;
         }
         if (message.type === "reaction") {
@@ -153,6 +178,8 @@ export function useGame() {
 
   const react = useCallback((emoji: string) => send({ type: "react", emoji }), [send]);
 
+  const comment = useCallback((text: string) => send({ type: "comment", text }), [send]);
+
   const next = useCallback(() => {
     send({ type: "leave" });
     send({ type: "queue" });
@@ -193,6 +220,7 @@ export function useGame() {
     sendStrokes,
     finish,
     react,
+    comment,
     next,
     setPlayerCountry,
     goHome,
