@@ -63,7 +63,10 @@ export function FlagSwitcher({
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return COUNTRIES;
-    return COUNTRIES.filter((item) => item.name.toLowerCase().includes(q) || item.code.toLowerCase().includes(q));
+    return COUNTRIES.filter((item) => {
+      const name = item.name.toLowerCase();
+      return name.includes(q) || item.code.toLowerCase().includes(q) || (name.length >= 4 && q.startsWith(name));
+    });
   }, [query]);
 
   return (

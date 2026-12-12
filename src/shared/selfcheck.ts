@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { detectCountry } from "../server/country.js";
+import { countryName, flagEmoji, isKnownCountry } from "./countries.js";
 import { Hub, type Socket } from "../server/hub.js";
 import { PROMPTS } from "./recipes.js";
 import {
@@ -93,6 +94,11 @@ assert.equal(detectCountry({ "x-country-code": "UK" }), "GB");
 assert.equal(detectCountry({ "cf-ipcountry": "XX", "accept-language": "ja,en;q=0.8" }), "JP");
 assert.equal(detectCountry({ "accept-language": "pt-BR,pt;q=0.9" }), "BR");
 assert.equal(detectCountry({}), "US");
+assert.equal(detectCountry({ "cf-ipcountry": "PS" }), "PS");
+assert.equal(detectCountry({ "accept-language": "ar-PS,ar;q=0.9,en;q=0.8" }), "PS");
+assert.equal(isKnownCountry("PS"), true);
+assert.equal(countryName("ps"), "Palestine");
+assert.equal(flagEmoji("PS"), "🇵🇸");
 
 class Fake implements Socket {
   readyState = 1;
@@ -113,6 +119,15 @@ const solo = new Fake();
 const jp = hub.connect(japan, "JP");
 const za = hub.connect(africa, "ZA");
 assert.equal(hub.online, 2);
+hub.handle(jp, { type: "hello", country: "ps" });
+const chosen = last(japan, "country");
+assert.ok(chosen && chosen.type === "country" && chosen.country === "PS");
+hub.handle(jp, { type: "hello", country: "UK" });
+const gb = last(japan, "country");
+assert.ok(gb && gb.type === "country" && gb.country === "GB");
+hub.handle(jp, { type: "hello", country: "ZZ" });
+assert.equal(japan.sent.filter((msg) => msg.type === "country").length, 2);
+hub.handle(jp, { type: "hello", country: "JP" });
 hub.handle(jp, { type: "queue" });
 hub.handle(za, { type: "queue" });
 const matchedJp = last(japan, "matched");

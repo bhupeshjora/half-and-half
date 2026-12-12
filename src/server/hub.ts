@@ -1,4 +1,4 @@
-import { randomCountry } from "../shared/countries.js";
+import { isKnownCountry, normalizeCountry, randomCountry } from "../shared/countries.js";
 import { botStrokes, hashSeed } from "../shared/doodles.js";
 import { emptyRecent, pickGhostPrompt, pickMatchPrompt, rememberPrompt, type RecentPrompts } from "../shared/prompts.js";
 import {
@@ -200,9 +200,8 @@ export class Hub {
     if (!player || !msg || typeof msg !== "object" || !("type" in msg)) return;
 
     if (msg.type === "hello") {
-      const country = typeof msg.country === "string" ? msg.country : "";
-      const code = country.trim().toUpperCase() === "UK" ? "GB" : country.trim().toUpperCase();
-      if (/^[A-Z]{2}$/.test(code) && !player.roomId) {
+      const code = normalizeCountry(typeof msg.country === "string" ? msg.country : "");
+      if (code && isKnownCountry(code) && !player.roomId) {
         player.country = code;
         this.send(player, { type: "country", country: code });
       }
