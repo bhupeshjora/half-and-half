@@ -5,6 +5,7 @@ import { CARD_H, CARD_W, FRAME_H, FRAME_Y, downloadCard, paintCard, xIntent, typ
 import { Flag, FlagSwitcher, Logo, OnlinePill } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
+import { SupportButton } from "./Support";
 import type { Floater, Phase } from "./useGame";
 
 export function Landing({
@@ -49,7 +50,10 @@ export function Landing({
           Draw with a Stranger
         </button>
         <p className="mt-3 text-xs font-medium tracking-wide text-ink/50">No signup · Instant</p>
-        <TelegramLink className="mt-3" />
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <TelegramLink />
+          <SupportButton />
+        </div>
       </div>
     </main>
   );
@@ -501,7 +505,10 @@ export function RevealScreen({
             Post to X
           </a>
         </div>
-        <TelegramLink className="mt-3" />
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <TelegramLink />
+          <SupportButton />
+        </div>
       </div>
     </main>
   );
