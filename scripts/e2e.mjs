@@ -26,6 +26,7 @@ try {
   await runFill(browser);
   await runToken(browser);
   await runChat(browser);
+  await runFriends(browser);
   await runSolo(browser);
   await runDesktopLanding(browser);
   await browser.close();
@@ -331,6 +332,56 @@ async function runChat(browser) {
   console.log("chat ok");
   await left.close();
   await right.close();
+}
+
+async function runFriends(browser) {
+  const hostCtx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+  const guestCtx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+  const host = await hostCtx.newPage();
+  const guest = await guestCtx.newPage();
+  await host.goto(BASE);
+  await host.getByTestId("friend").click();
+  await host.getByTestId("room-code-display").waitFor({ timeout: 2000 });
+  const code = (await host.getByTestId("room-code-display").innerText()).trim();
+  if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) throw new Error(`bad room code ${code}`);
+  await guest.goto(`${BASE}/?room=${code}`);
+  await host.getByTestId("role").waitFor({ timeout: 2500 });
+  await guest.getByTestId("role").waitFor({ timeout: 2500 });
+  const firstPrompt = (await host.getByTestId("prompt").innerText()).trim();
+  const guestPrompt = (await guest.getByTestId("prompt").innerText()).trim();
+  if (!firstPrompt || firstPrompt !== guestPrompt) throw new Error(`friend prompts diverged ${firstPrompt} vs ${guestPrompt}`);
+  await Promise.all([host.getByTestId("done").click(), guest.getByTestId("done").click()]);
+  await host.getByTestId("chat").waitFor({ timeout: 8000 });
+  await guest.getByTestId("rematch").waitFor({ timeout: 8000 });
+  await host.getByTestId("rematch").click();
+  await host.getByText("Waiting…").waitFor({ timeout: 2000 });
+  await guest.getByTestId("rematch-offer").waitFor({ timeout: 2000 });
+  await guest.getByTestId("rematch").click();
+  await host.getByTestId("role").waitFor({ timeout: 2500 });
+  await guest.getByTestId("role").waitFor({ timeout: 2500 });
+  const nextPrompt = (await host.getByTestId("prompt").innerText()).trim();
+  const nextGuest = (await guest.getByTestId("prompt").innerText()).trim();
+  if (!nextPrompt || nextPrompt === firstPrompt || nextPrompt !== nextGuest) {
+    throw new Error(`rematch prompt ${firstPrompt} -> ${nextPrompt} / ${nextGuest}`);
+  }
+  await Promise.all([host.getByTestId("done").click(), guest.getByTestId("done").click()]);
+  await host.getByTestId("chat").waitFor({ timeout: 8000 });
+  if ((await host.getByTestId("chat-left").innerText()).trim() !== "3 left") throw new Error("chat did not reset");
+  await host.getByTestId("home").click();
+  await guest.getByTestId("partner-left").waitFor({ timeout: 3000 });
+  if (await guest.getByTestId("rematch").isEnabled()) throw new Error("rematch still enabled after partner left");
+  await guest.close();
+  const stranger = await guestCtx.newPage();
+  await stranger.goto(`${BASE}/?room=ZZZZZZ`);
+  await stranger.getByTestId("room-error").waitFor({ timeout: 3000 });
+  const note = await stranger.getByTestId("room-error").innerText();
+  if (!note.includes("expired or is already full")) throw new Error(note);
+  if (stranger.url().includes("room=")) throw new Error(`stale query left in ${stranger.url()}`);
+  await stranger.getByTestId("start").waitFor();
+  await stranger.getByTestId("friend").waitFor();
+  console.log(`friends ok code=${code}`);
+  await hostCtx.close();
+  await guestCtx.close();
 }
 
 async function runSolo(browser) {

@@ -43,6 +43,9 @@ export type ClientMessage =
   | { type: "done" }
   | { type: "react"; emoji: string }
   | { type: "comment"; text: string }
+  | { type: "rematch" }
+  | { type: "host" }
+  | { type: "join"; code: string }
   | { type: "leave" };
 
 export type MatchedMessage = {
@@ -80,4 +83,7 @@ export type ServerMessage =
   | RevealMessage
   | { type: "reaction"; emoji: ReactionEmoji; role: Role; id: string }
   | { type: "comment"; id: string; role: Role; text: string }
+  | { type: "rematch"; status: "waiting" | "offer"; roomId: string }
+  | { type: "invite"; code: string }
+  | { type: "room_error" }
   | { type: "error"; message: string };

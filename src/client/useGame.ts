@@ -7,6 +7,7 @@ export type ChatLine = { id: string; role: "left" | "right"; text: string };
 
 export type Phase =
   | { name: "landing" }
+  | { name: "invite"; code: string }
   | {
       name: "draw";
       match: MatchedMessage;
@@ -14,8 +15,33 @@ export type Phase =
       partnerDone: boolean;
       partnerLeft: boolean;
     }
-  | { name: "reveal"; reveal: RevealMessage; reactions: Floater[]; comments: ChatLine[]; sent: number; partnerLeft: boolean }
+  | {
+      name: "reveal";
+      reveal: RevealMessage;
+      reactions: Floater[];
+      comments: ChatLine[];
+      sent: number;
+      partnerLeft: boolean;
+      rematch: "idle" | "waiting" | "offer";
+    }
   | { name: "lost" };
+
+const ROOM_ERROR = "That room expired or is already full";
+
+function roomFromUrl(): string | null {
+  const code = new URLSearchParams(window.location.search).get("room");
+  if (!code) return null;
+  const clean = code.trim().toUpperCase();
+  return clean || null;
+}
+
+function clearRoomQuery(): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("room")) return;
+  url.searchParams.delete("room");
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  window.history.replaceState({}, "", next);
+}
 
 const STORAGE_KEY = "hh-country";
 
@@ -32,6 +58,7 @@ export function useGame() {
   const [country, setCountry] = useState(() => localStorage.getItem(STORAGE_KEY) || "");
   const [connected, setConnected] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [notice, setNotice] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const pending = useRef<ClientMessage[]>([]);
   const offset = useRef(0);
@@ -70,6 +97,8 @@ export function useGame() {
           offset.current = message.serverNow - Date.now();
           setOnline(message.online);
           if (!localStorage.getItem(STORAGE_KEY)) setCountry(message.country);
+          const code = roomFromUrl();
+          if (code) socket.send(JSON.stringify({ type: "join", code } satisfies ClientMessage));
           return;
         }
         if (message.type === "online") {
@@ -82,11 +111,34 @@ export function useGame() {
         }
         if (message.type === "matched") {
           offset.current = message.serverNow - Date.now();
+          clearRoomQuery();
+          setNotice(null);
           setPhase({ name: "draw", match: message, done: false, partnerDone: false, partnerLeft: false });
           return;
         }
+        if (message.type === "invite") {
+          setNotice(null);
+          setPhase({ name: "invite", code: message.code });
+          return;
+        }
+        if (message.type === "room_error") {
+          clearRoomQuery();
+          const name = phaseRef.current.name;
+          if (name === "draw" || name === "reveal") return;
+          setNotice(ROOM_ERROR);
+          setPhase({ name: "landing" });
+          return;
+        }
         if (message.type === "reveal") {
-          setPhase({ name: "reveal", reveal: message, reactions: [], comments: [], sent: 0, partnerLeft: false });
+          setPhase({ name: "reveal", reveal: message, reactions: [], comments: [], sent: 0, partnerLeft: false, rematch: "idle" });
+          return;
+        }
+        if (message.type === "rematch") {
+          setPhase((current) => {
+            if (current.name !== "reveal") return current;
+            if (message.roomId && current.reveal.roomId && message.roomId !== current.reveal.roomId) return current;
+            return { ...current, rematch: message.status };
+          });
           return;
         }
         if (message.type === "partner_done") {
@@ -146,6 +198,7 @@ export function useGame() {
           setPhase({ name: "lost" });
           return;
         }
+        if (name === "invite") setPhase({ name: "landing" });
         retry = window.setTimeout(connect, 700);
       };
     };
@@ -185,6 +238,21 @@ export function useGame() {
     send({ type: "queue" });
   }, [send]);
 
+  const hostFriend = useCallback(() => {
+    setNotice(null);
+    send({ type: "host" });
+  }, [send]);
+
+  const joinFriend = useCallback((code: string) => {
+    setNotice(null);
+    send({ type: "join", code: code.trim().toUpperCase() });
+  }, [send]);
+
+  const askRematch = useCallback(() => {
+    setPhase((current) => (current.name === "reveal" ? { ...current, rematch: "waiting" } : current));
+    send({ type: "rematch" });
+  }, [send]);
+
   const setPlayerCountry = useCallback(
     (code: string) => {
       localStorage.setItem(STORAGE_KEY, code);
@@ -222,6 +290,10 @@ export function useGame() {
     react,
     comment,
     next,
+    hostFriend,
+    joinFriend,
+    askRematch,
+    notice,
     setPlayerCountry,
     goHome,
   };

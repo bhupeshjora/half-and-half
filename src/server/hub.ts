@@ -33,6 +33,7 @@ type Player = {
   /** Start of the current 1s inbound budget window. */
   bytesAt: number;
   bytes: number;
+  inviteCode?: string;
 };
 
 type Side = {
@@ -42,6 +43,7 @@ type Side = {
   strokes: Stroke[];
   done: boolean;
   comments: number;
+  wantsRematch?: boolean;
   /** Latest stroke frame, parsed once at reveal instead of on every pointer move. */
   strokeRaw?: string;
 };
@@ -132,6 +134,7 @@ export class Hub {
   private queue: string[] = [];
   private rooms = new Map<string, Room>();
   private queueTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private invites = new Map<string, { hostId: string; timer: ReturnType<typeof setTimeout> }>();
   private pulse?: ReturnType<typeof setInterval>;
   private sweepTimer?: ReturnType<typeof setInterval>;
   private onlineTimer?: ReturnType<typeof setTimeout>;
@@ -154,6 +157,8 @@ export class Hub {
     if (this.sweepTimer) clearInterval(this.sweepTimer);
     if (this.onlineTimer) clearTimeout(this.onlineTimer);
     this.onlineTimer = undefined;
+    for (const invite of this.invites.values()) clearTimeout(invite.timer);
+    this.invites.clear();
     for (const timer of this.queueTimers.values()) clearTimeout(timer);
     for (const room of this.rooms.values()) this.clearRoomTimers(room);
     this.queueTimers.clear();
@@ -197,6 +202,7 @@ export class Hub {
     const player = this.players.get(id);
     if (!player) return;
     this.players.delete(id);
+    this.dropInviteFor(id);
     this.dequeue(id);
     if (player.roomId) this.leaveRoom(player, true);
     this.scheduleOnline();
@@ -236,11 +242,26 @@ export class Hub {
     }
 
     if (msg.type === "queue") {
+      this.dropInviteFor(id);
       this.enqueue(id);
       return;
     }
 
+    if (msg.type === "host") {
+      if (player.roomId) return;
+      this.dequeue(id);
+      const code = this.createInvite(id);
+      this.send(player, { type: "invite", code });
+      return;
+    }
+
+    if (msg.type === "join") {
+      this.joinInvite(player, msg.code);
+      return;
+    }
+
     if (msg.type === "cancel") {
+      this.dropInviteFor(id);
       if (!player.roomId) {
         this.dequeue(id);
         this.send(player, { type: "cancelled" });
@@ -273,6 +294,11 @@ export class Hub {
       this.emitPartnerDone(room, side);
       if (room.left.isBot || room.right.isBot) this.scheduleBot(room, true);
       this.maybeReveal(room);
+      return;
+    }
+
+    if (msg.type === "rematch") {
+      this.requestRematch(player, room, side);
       return;
     }
 
@@ -361,6 +387,91 @@ export class Hub {
       return;
     }
     this.matchBot(player);
+  }
+
+  private requestRematch(player: Player, room: Room, side: Side): void {
+    if (room.phase !== "reveal" || room.left.isBot || room.right.isBot) return;
+    const other = side === room.left ? room.right : room.left;
+    if (other.isBot || !this.players.has(other.id)) return;
+    side.wantsRematch = true;
+    if (other.wantsRematch) {
+      this.finishRematch(room);
+      return;
+    }
+    this.send(player, { type: "rematch", status: "waiting", roomId: room.id });
+    this.sendSide(other, { type: "rematch", status: "offer", roomId: room.id });
+  }
+
+  private finishRematch(room: Room): void {
+    const left = this.players.get(room.left.id);
+    const right = this.players.get(room.right.id);
+    if (!left || !right) return;
+    this.clearRoomTimers(room);
+    this.rooms.delete(room.id);
+    left.roomId = undefined;
+    right.roomId = undefined;
+    this.matchHumans(left.id, right.id);
+  }
+
+  private createInvite(id: string): string {
+    this.dropInviteFor(id);
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = "";
+    for (let attempt = 0; attempt < 5; attempt++) {
+      code = "";
+      for (let i = 0; i < 6; i++) code += alphabet[Math.floor(Math.random() * alphabet.length)];
+      if (!this.invites.has(code)) break;
+    }
+    const timer = setTimeout(() => this.expireInvite(code), 10 * 60 * 1000);
+    timer.unref?.();
+    this.invites.set(code, { hostId: id, timer });
+    const host = this.players.get(id);
+    if (host) host.inviteCode = code;
+    return code;
+  }
+
+  private joinInvite(player: Player, raw: string): void {
+    const code = raw.trim().toUpperCase();
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    if (code.length !== 6 || [...code].some((ch) => !alphabet.includes(ch))) {
+      this.send(player, { type: "room_error" });
+      return;
+    }
+    const invite = this.invites.get(code);
+    const host = invite ? this.players.get(invite.hostId) : undefined;
+    if (!invite || !host || host.id === player.id || host.roomId || player.roomId) {
+      if (invite && (!host || host.roomId)) this.dropInvite(code);
+      this.send(player, { type: "room_error" });
+      return;
+    }
+    this.dropInvite(code);
+    this.dequeue(player.id);
+    this.dequeue(host.id);
+    this.matchHumans(host.id, player.id);
+  }
+
+  private expireInvite(code: string): void {
+    const invite = this.invites.get(code);
+    if (!invite) return;
+    this.invites.delete(code);
+    const host = this.players.get(invite.hostId);
+    if (host?.inviteCode === code) host.inviteCode = undefined;
+    if (host && !host.roomId) this.send(host, { type: "room_error" });
+  }
+
+  private dropInvite(code: string): void {
+    const invite = this.invites.get(code);
+    if (!invite) return;
+    clearTimeout(invite.timer);
+    this.invites.delete(code);
+    const host = this.players.get(invite.hostId);
+    if (host?.inviteCode === code) host.inviteCode = undefined;
+  }
+
+  private dropInviteFor(id: string): void {
+    const player = this.players.get(id);
+    if (!player?.inviteCode) return;
+    this.dropInvite(player.inviteCode);
   }
 
   private matchHumans(aId: string, bId: string): void {

@@ -11,16 +11,23 @@ import type { ChatLine, Floater, Phase } from "./useGame";
 export function Landing({
   online,
   country,
+  notice,
   onCountry,
   onStart,
+  onFriend,
+  onJoin,
   onHome,
 }: {
   online: number | null;
   country: string;
+  notice: string | null;
   onCountry: (code: string) => void;
   onStart: () => void;
+  onFriend: () => void;
+  onJoin: (code: string) => void;
   onHome: () => void;
 }) {
+  const [code, setCode] = useState("");
   return (
     <main className="flex h-dvh flex-col overflow-hidden">
       <header className="relative z-20 flex shrink-0 items-center justify-between gap-3 px-4 pb-4 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-8">
@@ -31,7 +38,7 @@ export function Landing({
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-5 pb-6 text-center">
-        <h1 className="font-serif text-[clamp(2.7rem,8vw,5.4rem)] leading-[0.9] tracking-[-0.04em]">
+        <h1 className="font-serif text-[clamp(2.3rem,7vw,4.4rem)] leading-[0.9] tracking-[-0.04em]">
           Two strangers.
           <br />
           One drawing.
@@ -45,10 +52,43 @@ export function Landing({
           type="button"
           data-testid="start"
           onClick={onStart}
-          className="mt-6 h-14 w-full max-w-sm rounded-full bg-ink text-lg font-semibold text-paper shadow-[0_6px_0_#e23a2b] transition active:translate-y-[3px] active:shadow-[0_2px_0_#e23a2b]"
+          className="mt-4 h-14 w-full max-w-sm rounded-full bg-ink text-lg font-semibold text-paper shadow-[0_6px_0_#e23a2b] transition active:translate-y-[3px] active:shadow-[0_2px_0_#e23a2b]"
         >
           Draw with a Stranger
         </button>
+        <button
+          type="button"
+          data-testid="friend"
+          onClick={onFriend}
+          className="mt-2 h-11 w-full max-w-sm rounded-full border-2 border-ink bg-white text-base font-semibold"
+        >
+          Play with a friend
+        </button>
+        <form
+          className="mt-2 flex w-full max-w-sm gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (code.trim()) onJoin(code);
+          }}
+        >
+          <input
+            data-testid="room-code"
+            value={code}
+            maxLength={6}
+            autoCapitalize="characters"
+            placeholder="Have a code?"
+            onChange={(event) => setCode(event.target.value.toUpperCase())}
+            className="h-10 min-w-0 flex-1 rounded-full border border-ink/15 bg-white px-4 text-sm tracking-[0.2em] outline-none"
+          />
+          <button type="submit" data-testid="join-code" className="h-10 shrink-0 rounded-full border-2 border-ink bg-white px-4 text-sm font-semibold">
+            Join
+          </button>
+        </form>
+        {notice && (
+          <p data-testid="room-error" className="mt-3 max-w-sm text-sm font-medium text-verm">
+            {notice}
+          </p>
+        )}
         <p className="mt-3 text-xs font-medium tracking-wide text-ink/50">No signup · Instant</p>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           <TelegramLink />
@@ -62,7 +102,7 @@ export function Landing({
 
 function SplitSketch({ country }: { country: string }) {
   return (
-    <div className="relative mt-6 w-[min(100%,340px)] overflow-hidden rounded-[22px] border-2 border-ink bg-card shadow-[7px_7px_0_#1a120b] aspect-[5/3]">
+    <div className="relative mt-3 w-[min(100%,280px)] overflow-hidden rounded-[22px] border-2 border-ink bg-card shadow-[7px_7px_0_#1a120b] aspect-[5/3] sm:mt-4 sm:w-[min(100%,320px)]">
       <div className="absolute inset-y-3 left-1/2 border-l-2 border-dashed border-ink/70" />
       <div className="grid h-full grid-cols-2">
         <div className="flex items-center justify-center">
@@ -364,8 +404,10 @@ export function RevealScreen({
   comments,
   sent,
   partnerLeft,
+  rematch,
   onReact,
   onComment,
+  onRematch,
   onNext,
   onHome,
 }: {
@@ -374,8 +416,10 @@ export function RevealScreen({
   comments: ChatLine[];
   sent: number;
   partnerLeft: boolean;
+  rematch: "idle" | "waiting" | "offer";
   onReact: (emoji: string) => void;
   onComment: (text: string) => void;
+  onRematch: () => void;
   onNext: () => void;
   onHome: () => void;
 }) {
@@ -518,14 +562,32 @@ export function RevealScreen({
           ))}
         </div>
 
-        <button
-          type="button"
-          data-testid="next"
-          onClick={onNext}
-          className="mt-3 h-12 w-full shrink-0 rounded-full bg-ink text-base font-semibold text-paper shadow-[0_6px_0_#e23a2b] active:translate-y-[2px] active:shadow-[0_3px_0_#e23a2b] sm:mt-4 sm:h-14"
-        >
-          Next stranger
-        </button>
+        {reveal.chat && rematch === "offer" && !partnerLeft && (
+          <p data-testid="rematch-offer" className="mt-3 text-center text-sm font-medium">
+            Partner wants a rematch!
+          </p>
+        )}
+        <div className={`mt-2 grid w-full shrink-0 gap-2 sm:mt-3 ${reveal.chat ? "grid-cols-2" : "grid-cols-1"}`}>
+          {reveal.chat && (
+            <button
+              type="button"
+              data-testid="rematch"
+              disabled={partnerLeft || rematch === "waiting"}
+              onClick={onRematch}
+              className="h-12 rounded-full border-2 border-ink bg-white px-3 text-sm font-semibold disabled:opacity-50"
+            >
+              {partnerLeft ? "Partner left" : rematch === "waiting" ? "Waiting…" : rematch === "offer" ? "Accept" : "Rematch"}
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="next"
+            onClick={onNext}
+            className={`h-12 rounded-full bg-ink text-sm font-semibold text-paper shadow-[0_4px_0_#e23a2b] active:translate-y-[2px] active:shadow-[0_2px_0_#e23a2b] sm:h-14 sm:text-base ${reveal.chat ? "" : "shadow-[0_6px_0_#e23a2b]"}`}
+          >
+            Next stranger
+          </button>
+        </div>
         <div className="mt-2 grid w-full shrink-0 grid-cols-2 gap-3 sm:mt-3">
           <button
             type="button"
@@ -653,6 +715,57 @@ function TelegramLink({ className = "" }: { className?: string }) {
       </svg>
       Updates on Telegram
     </a>
+  );
+}
+
+export function InviteScreen({ code, onCancel, onHome }: { code: string; onCancel: () => void; onHome: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const link = `${window.location.origin}/?room=${code}`;
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  return (
+    <main className="flex h-dvh flex-col overflow-hidden px-5 pt-[max(1rem,env(safe-area-inset-top))]">
+      <Logo onHome={onHome} />
+      <div className="flex flex-1 flex-col items-center justify-center text-center">
+        <h1 className="font-serif text-4xl leading-none tracking-tight sm:text-5xl">Play with a friend</h1>
+        <p className="mt-3 text-ink/70">Waiting for your friend…</p>
+        <p data-testid="room-code-display" className="mt-5 font-mono text-4xl tracking-[0.28em]">
+          {code}
+        </p>
+        <button
+          type="button"
+          data-testid="copy-invite"
+          onClick={() => {
+            const done = () => setCopied(true);
+            navigator.clipboard.writeText(link).then(done).catch(() => {
+              const field = document.createElement("textarea");
+              field.value = link;
+              field.style.position = "fixed";
+              field.style.left = "-9999px";
+              document.body.appendChild(field);
+              field.select();
+              document.execCommand("copy");
+              field.remove();
+              done();
+            });
+          }}
+          className="mt-5 h-12 w-full max-w-sm rounded-full bg-ink text-sm font-semibold text-paper"
+        >
+          {copied ? "Copied!" : "Copy invite link"}
+        </button>
+        <button
+          type="button"
+          data-testid="cancel-invite"
+          onClick={onCancel}
+          className="mt-3 h-11 w-full max-w-sm rounded-full border-2 border-ink bg-white text-sm font-semibold"
+        >
+          Back
+        </button>
+      </div>
+    </main>
   );
 }
 
