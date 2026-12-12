@@ -26,7 +26,7 @@ export const REACTIONS = ["😂", "💀", "🔥", "❤️"] as const;
 
 export type ReactionEmoji = (typeof REACTIONS)[number];
 
-export const ROUND_MS = 15_000;
+export const ROUND_MS = 20_000;
 /** How long a lone player waits before a ghost artist takes the other half. */
 export const MATCH_TIMEOUT_MS = 420;
 

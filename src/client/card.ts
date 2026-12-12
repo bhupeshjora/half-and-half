@@ -206,7 +206,7 @@ function roundRect(
 
 export function xIntent(prompt: string, leftCountry: string, rightCountry: string): string {
   const text = [
-    "Two strangers. One drawing. 15 seconds.",
+    "Two strangers. One drawing. 20 seconds.",
     "",
     `Draw: ${prompt}`,
     `Left ${flagEmoji(leftCountry)}  ·  Right ${flagEmoji(rightCountry)}`,

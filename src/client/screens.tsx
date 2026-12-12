@@ -36,7 +36,7 @@ export function Landing({
           One drawing.
         </h1>
         <p className="mt-3 text-base text-ink/75 sm:text-lg">
-          <span className="font-serif text-[1.15em] italic text-verm">15 seconds.</span>{" "}
+          <span className="font-serif text-[1.15em] italic text-verm">20 seconds.</span>{" "}
           <span className="mt-1 block sm:mt-0 sm:inline">Draw your half blind. See what you made.</span>
         </p>
         <SplitSketch country={country} />
@@ -49,6 +49,7 @@ export function Landing({
           Draw with a Stranger
         </button>
         <p className="mt-3 text-xs font-medium tracking-wide text-ink/50">No signup · Instant</p>
+        <TelegramLink className="mt-3" />
       </div>
     </main>
   );
@@ -90,7 +91,7 @@ export function DrawScreen({
 }) {
   const ink = useRef<InkHandle>(null);
   const [color, setColor] = useState<string>(INK_COLORS[0]);
-  const [size, setSize] = useState<number>(BRUSH_SIZES[1]);
+  const [size, setSize] = useState<number>(BRUSH_SIZES[0]);
   const [eraser, setEraser] = useState(false);
   const { match, done, partnerDone, partnerLeft } = phase;
   const total = match.durationMs;
@@ -500,8 +501,26 @@ export function RevealScreen({
             Post to X
           </a>
         </div>
+        <TelegramLink className="mt-3" />
       </div>
     </main>
+  );
+}
+
+function TelegramLink({ className = "" }: { className?: string }) {
+  return (
+    <a
+      href="https://t.me/halfandhalfupdates"
+      target="_blank"
+      rel="noopener noreferrer"
+      data-testid="telegram"
+      className={`inline-flex items-center gap-2 rounded-full border border-ink/15 bg-white/80 px-3.5 py-1.5 text-sm font-medium text-ink shadow-sm ${className}`}
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+        <path d="M21.8 4.2 2.9 11.4c-1.3.5-1.3 1.2-.2 1.5l4.8 1.5 11.1-7c.5-.3 1-.1.6.2l-9 8.1-.3 4.7c.5 0 .7-.2 1-.5l2.4-2.3 5 3.7c.9.5 1.6.2 1.8-.9l3.3-15.4c.3-1.4-.5-2-1.6-1.5z" />
+      </svg>
+      Updates on Telegram
+    </a>
   );
 }
 

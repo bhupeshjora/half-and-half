@@ -1,6 +1,6 @@
 # Half & Half
 
-Two strangers. One drawing. 15 seconds.
+Two strangers. One drawing. 20 seconds.
 
 You draw the left or right half. A stranger draws the other. Neither of you can see across the seam until the timer ends, the halves stitch together, and you get a card worth posting.
 
@@ -31,7 +31,7 @@ The server listens on `PORT` (default `3000`) and serves the built site and the 
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP and WebSocket port |
 | `MATCH_TIMEOUT_MS` | `420` | How long to wait for a human before a ghost artist joins |
-| `ROUND_MS` | `15000` | Drawing time |
+| `ROUND_MS` | `20000` | Drawing time |
 
 Rooms live in memory. Run a single instance so two players always hit the same process.
 

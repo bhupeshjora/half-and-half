@@ -357,9 +357,12 @@ export class Hub {
     const bot = room.left.isBot ? room.left : room.right.isBot ? room.right : null;
     if (!bot || bot.done || room.phase !== "draw") return;
     if (room.botTimer) clearTimeout(room.botTimer);
+    // Same late-round window as the old 11–14.5s finish on a 15s clock.
+    const windowStart = Math.floor((this.roundMs * 11_000) / 15_000);
+    const windowSpan = Math.floor((this.roundMs * 3_500) / 15_000);
     const delay = early
       ? Math.min(900, Math.max(60, Math.floor(this.roundMs * 0.05)))
-      : Math.max(80, Math.min(this.roundMs - 400, 11_000 + Math.floor(Math.random() * 3_500)));
+      : Math.max(80, Math.min(this.roundMs - 400, windowStart + Math.floor(Math.random() * windowSpan)));
     room.botTimer = setTimeout(() => {
       if (room.phase !== "draw" || bot.done) return;
       bot.done = true;
