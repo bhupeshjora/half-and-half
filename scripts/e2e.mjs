@@ -24,6 +24,7 @@ try {
   await runHumanMatch(browser);
   await runHome(browser);
   await runFill(browser);
+  await runToken(browser);
   await runSolo(browser);
   await runDesktopLanding(browser);
   await browser.close();
@@ -250,6 +251,47 @@ async function runFill(browser) {
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("download").click()]);
   await download.path();
   console.log(`fill ok pixels=${filled} card=${cardRed}`);
+  await context.close();
+}
+
+async function runToken(browser) {
+  const ca = "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump";
+  const context = await browser.newContext({ viewport: { width: 375, height: 667 } });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const page = await context.newPage();
+  await page.goto(BASE);
+  await page.getByTestId("start").waitFor();
+  const shown = await page.getByTestId("token-ca").innerText();
+  if (!shown.includes("Half & Half Token")) throw new Error(`token label missing: ${shown}`);
+  if (!shown.includes("CA: 7rBnp...ypump")) throw new Error(`short CA missing: ${shown}`);
+  const title = await page.getByTestId("token-ca").locator("p").nth(1).getAttribute("title");
+  if (title !== ca) throw new Error(`title CA mismatch: ${title}`);
+  const fit = await page.evaluate(() => ({
+    sh: document.documentElement.scrollHeight,
+    ch: document.documentElement.clientHeight,
+    bottom: document.querySelector("[data-testid=token-ca]").getBoundingClientRect().bottom,
+  }));
+  if (fit.sh > fit.ch + 1 || fit.bottom > fit.ch) throw new Error(`token strip overflow ${JSON.stringify(fit)}`);
+  await page.getByTestId("copy-ca").click();
+  await page.getByText("Copied!").waitFor();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  if (copied !== ca) throw new Error(`copied ${copied}`);
+  await page.getByTestId("start").click();
+  await page.getByTestId("canvas").waitFor({ timeout: 2500 });
+  if (await page.getByTestId("token-ca").count()) throw new Error("token strip visible while drawing");
+  await page.getByTestId("done").click();
+  await page.getByTestId("reveal").waitFor({ timeout: 8000 });
+  const reveal = await page.getByTestId("token-ca").innerText();
+  if (!reveal.includes("CA: 7rBnp...ypump")) throw new Error(`reveal CA missing: ${reveal}`);
+  const revealFit = await page.evaluate(() => ({
+    sh: document.documentElement.scrollHeight,
+    ch: document.documentElement.clientHeight,
+    bottom: document.querySelector("[data-testid=token-ca]").getBoundingClientRect().bottom,
+  }));
+  if (revealFit.sh > revealFit.ch + 1 || revealFit.bottom > revealFit.ch) {
+    throw new Error(`reveal token overflow ${JSON.stringify(revealFit)}`);
+  }
+  console.log("token ca ok");
   await context.close();
 }
 

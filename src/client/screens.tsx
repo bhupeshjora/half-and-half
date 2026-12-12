@@ -5,7 +5,7 @@ import { CARD_H, CARD_W, FRAME_H, FRAME_Y, downloadCard, paintCard, xIntent, typ
 import { Flag, FlagSwitcher, Logo, OnlinePill } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
-import { SupportButton } from "./Support";
+import { SupportButton, TokenStrip } from "./Support";
 import type { Floater, Phase } from "./useGame";
 
 export function Landing({
@@ -54,6 +54,7 @@ export function Landing({
           <TelegramLink />
           <SupportButton />
         </div>
+        <TokenStrip className="mt-2" />
       </div>
     </main>
   );
@@ -538,6 +539,7 @@ export function RevealScreen({
           <TelegramLink />
           <SupportButton />
         </div>
+        <TokenStrip className="mt-2" />
       </div>
     </main>
   );

@@ -1,8 +1,61 @@
 import { useEffect, useState } from "react";
 
-/** Wallet addresses, copied verbatim. */
+/** Wallet addresses and the official token contract, copied verbatim. */
 const EVM_ADDRESS = "0x3CD9d4B445B486B3997EffE350356Eabf08B0Af6";
 const SOL_ADDRESS = "E81vuXe3iddgBkm3eoATyKPUhKyk4VreJxeKZhiZJ2cg";
+export const TOKEN_CA = "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump";
+
+async function copyText(value: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    const field = document.createElement("textarea");
+    field.value = value;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.left = "-9999px";
+    document.body.appendChild(field);
+    field.select();
+    document.execCommand("copy");
+    field.remove();
+  }
+}
+
+export function TokenStrip({ className = "", testId = "copy-ca" }: { className?: string; testId?: string }) {
+  const [copied, setCopied] = useState(false);
+  const short = `${TOKEN_CA.slice(0, 5)}...${TOKEN_CA.slice(-5)}`;
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  return (
+    <div
+      data-testid="token-ca"
+      className={`flex w-full max-w-sm items-center gap-2 rounded-2xl border border-ink/15 bg-white/80 py-1.5 pl-3 pr-1.5 text-left shadow-sm ${className}`}
+    >
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold leading-none">Half & Half Token</p>
+        <p className="mt-1 truncate font-mono text-[11px] leading-none text-ink/60" title={TOKEN_CA}>
+          <span className="sm:hidden">CA: {short}</span>
+          <span className="hidden sm:inline">CA: {TOKEN_CA}</span>
+        </p>
+      </div>
+      <button
+        type="button"
+        data-testid={testId}
+        onClick={() => {
+          void copyText(TOKEN_CA).then(() => setCopied(true));
+        }}
+        className="h-8 shrink-0 rounded-full bg-ink px-3 text-xs font-semibold text-paper"
+      >
+        {copied ? "Copied!" : "Copy"}
+      </button>
+    </div>
+  );
+}
 
 export function SupportButton() {
   const [open, setOpen] = useState(false);
@@ -43,19 +96,7 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
   }, [copied]);
 
   const copy = async (which: "evm" | "sol", value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch {
-      const field = document.createElement("textarea");
-      field.value = value;
-      field.setAttribute("readonly", "");
-      field.style.position = "fixed";
-      field.style.left = "-9999px";
-      document.body.appendChild(field);
-      field.select();
-      document.execCommand("copy");
-      field.remove();
-    }
+    await copyText(value);
     setCopied(which);
   };
 
@@ -89,6 +130,7 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
           testId="copy-sol"
           onCopy={() => void copy("sol", SOL_ADDRESS)}
         />
+        <TokenStrip className="mt-4" testId="copy-ca-dialog" />
         <button
           type="button"
           onClick={onClose}
