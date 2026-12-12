@@ -9,6 +9,7 @@ import {
   type Role,
   type ServerMessage,
   type Stroke,
+  MAX_FILLS,
 } from "../shared/types.js";
 
 export type Socket = {
@@ -70,23 +71,47 @@ function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
 }
 
+function readPoint(value: unknown): Stroke["points"][number] | null {
+  if (!value || typeof value !== "object") return null;
+  const point = value as { x?: unknown; y?: unknown };
+  if (typeof point.x !== "number" || typeof point.y !== "number") return null;
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+  return { x: clamp(point.x, 0, 1), y: clamp(point.y, 0, 1) };
+}
+
 function sanitizeStrokes(input: unknown): Stroke[] | null {
   if (!Array.isArray(input) || input.length > 400) return null;
   const strokes: Stroke[] = [];
+  let fills = 0;
   for (const raw of input) {
     if (!raw || typeof raw !== "object") return null;
-    const s = raw as Partial<Stroke>;
+    const s = raw as Partial<Stroke> & { kind?: string };
     if (typeof s.color !== "string" || !HEX.test(s.color)) return null;
+    if (s.kind === "fill") {
+      if (fills >= MAX_FILLS) continue;
+      if (!Array.isArray(s.points) || s.points.length !== 1) return null;
+      const point = readPoint(s.points[0]);
+      if (!point) return null;
+      fills += 1;
+      strokes.push({
+        id: String(s.id ?? "").slice(0, 48) || crypto.randomUUID(),
+        kind: "fill",
+        color: s.color,
+        size: 0,
+        eraser: false,
+        points: [point],
+      });
+      continue;
+    }
+    if (s.kind !== undefined && s.kind !== "stroke") return null;
     if (typeof s.size !== "number" || !Number.isFinite(s.size) || s.size <= 0 || s.size > 0.2) return null;
     if (typeof s.eraser !== "boolean") return null;
     if (!Array.isArray(s.points) || s.points.length > 2500) return null;
     const points: Stroke["points"] = [];
     for (const p of s.points) {
-      if (!p || typeof p !== "object") return null;
-      const point = p as { x?: unknown; y?: unknown };
-      if (typeof point.x !== "number" || typeof point.y !== "number") return null;
-      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
-      points.push({ x: clamp(point.x, 0, 1), y: clamp(point.y, 0, 1) });
+      const point = readPoint(p);
+      if (!point) return null;
+      points.push(point);
     }
     if (points.length === 0) continue;
     strokes.push({

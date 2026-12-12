@@ -97,6 +97,7 @@ export function DrawScreen({
   const [color, setColor] = useState<string>(INK_COLORS[0]);
   const [size, setSize] = useState<number>(BRUSH_SIZES[0]);
   const [eraser, setEraser] = useState(false);
+  const [fill, setFill] = useState(false);
   const { match, done, partnerDone, partnerLeft } = phase;
   const total = match.durationMs;
   const seconds = Math.max(0, Math.ceil(remaining / 1000 - 1e-6));
@@ -170,7 +171,7 @@ export function DrawScreen({
         >
             <InkCanvas
               ref={ink}
-              tool={{ color, size, eraser }}
+              tool={{ color, size, eraser, fill }}
               disabled={locked}
               onStrokes={onStrokes}
             />
@@ -206,23 +207,41 @@ export function DrawScreen({
               />
             ))}
           </div>
-          <div className="mt-2 flex items-center gap-1 sm:gap-1.5">
+          <div className="mt-2 flex items-center gap-0.5 sm:gap-1.5">
             {BRUSH_SIZES.map((brush, index) => (
               <button
                 key={brush}
                 type="button"
                 aria-label={index === 0 ? "Thin brush" : "Thick brush"}
-                aria-pressed={!eraser && size === brush}
+                aria-pressed={!eraser && !fill && size === brush}
                 onClick={() => {
                   setSize(brush);
                   setEraser(false);
+                  setFill(false);
                 }}
-                className={`grid h-10 w-10 place-items-center rounded-full border-2 border-ink bg-white sm:h-11 sm:w-11 ${!eraser && size === brush ? "ring-2 ring-verm ring-offset-2 ring-offset-paper" : ""}`}
+                className={`grid h-9 w-9 place-items-center rounded-full border-2 border-ink bg-white sm:h-11 sm:w-11 ${!eraser && !fill && size === brush ? "ring-2 ring-verm ring-offset-2 ring-offset-paper" : ""}`}
               >
                 <span className={`block rounded-full bg-ink ${index === 0 ? "h-1.5 w-1.5" : "h-3.5 w-3.5"}`} />
               </button>
             ))}
-            <ToolButton label="Eraser" pressed={eraser} onClick={() => setEraser(true)}>
+            <ToolButton
+              label="Fill"
+              pressed={fill}
+              onClick={() => {
+                setFill(true);
+                setEraser(false);
+              }}
+            >
+              <BucketIcon />
+            </ToolButton>
+            <ToolButton
+              label="Eraser"
+              pressed={eraser}
+              onClick={() => {
+                setEraser(true);
+                setFill(false);
+              }}
+            >
               <EraserIcon />
             </ToolButton>
             <ToolButton label="Undo" onClick={() => ink.current?.undo()}>
@@ -239,7 +258,7 @@ export function DrawScreen({
                 ink.current?.flush();
                 onDone();
               }}
-              className="ml-auto h-10 rounded-full bg-ink px-4 text-sm font-semibold text-paper disabled:opacity-40 sm:h-11 sm:px-5"
+              className="ml-auto h-9 rounded-full bg-ink px-3 text-sm font-semibold text-paper disabled:opacity-40 sm:h-11 sm:px-5"
             >
               Done
             </button>
@@ -293,10 +312,20 @@ function ToolButton({
       aria-label={label}
       aria-pressed={pressed}
       onClick={onClick}
-      className={`grid h-10 w-10 place-items-center rounded-full border-2 border-ink sm:h-11 sm:w-11 ${pressed ? "bg-ink text-paper" : "bg-white"}`}
+      className={`grid h-9 w-9 place-items-center rounded-full border-2 border-ink sm:h-11 sm:w-11 ${pressed ? "bg-ink text-paper" : "bg-white"}`}
     >
       {children}
     </button>
+  );
+}
+
+function BucketIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M14 5l5 5" />
+      <path d="M4 14.5 12.5 6l5 5L9 19.5H4v-5z" />
+      <path d="M16 19c1.2 1.4 3.2 1.4 4 0 0-1.2-2-2-2-2s-2 .8-2 2z" />
+    </svg>
   );
 }
 

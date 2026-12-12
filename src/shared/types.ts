@@ -5,11 +5,16 @@ export type Point = { x: number; y: number };
 export type Stroke = {
   id: string;
   color: string;
-  /** Brush width as a fraction of the half-canvas width. */
+  /** Brush width as a fraction of the half-canvas width. Unused for fills. */
   size: number;
   eraser: boolean;
   points: Point[];
+  /** Absent on brush strokes. A fill stores one seed point in `points`. */
+  kind?: "fill";
 };
+
+/** How many paint-bucket ops one half may contain. Extra fills are dropped. */
+export const MAX_FILLS = 24;
 
 /**
  * Width ÷ height of one player's half.

@@ -8,7 +8,7 @@ export type InkHandle = {
   flush: () => void;
 };
 
-type Tool = { color: string; size: number; eraser: boolean };
+type Tool = { color: string; size: number; eraser: boolean; fill: boolean };
 
 type Props = {
   tool: Tool;
@@ -53,7 +53,7 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ tool,
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    paintStrokes(ctx, snapshot(), width, height);
+    return paintStrokes(ctx, snapshot(), width, height);
   };
 
   const flushSend = () => {
@@ -122,9 +122,24 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ tool,
       onContextMenu={(event) => event.preventDefault()}
       onPointerDown={(event) => {
         if (disabledRef.current || pointerRef.current !== null) return;
+        const active = toolRef.current;
+        if (active.fill) {
+          const point = pointFrom(event);
+          const op: Stroke = {
+            id: crypto.randomUUID(),
+            kind: "fill",
+            color: active.color,
+            size: 0,
+            eraser: false,
+            points: [point],
+          };
+          strokesRef.current = [...strokesRef.current, op];
+          if (!paint()) strokesRef.current = strokesRef.current.slice(0, -1);
+          else flushSend();
+          return;
+        }
         event.currentTarget.setPointerCapture(event.pointerId);
         pointerRef.current = event.pointerId;
-        const active = toolRef.current;
         currentRef.current = {
           id: crypto.randomUUID(),
           color: active.color,

@@ -23,6 +23,7 @@ try {
 
   await runHumanMatch(browser);
   await runHome(browser);
+  await runFill(browser);
   await runSolo(browser);
   await runDesktopLanding(browser);
   await browser.close();
@@ -174,6 +175,82 @@ async function runHome(browser) {
   console.log("home logo leaves the round");
   await left.close();
   await right.close();
+}
+
+async function runFill(browser) {
+  const context = await browser.newContext({ viewport: { width: 375, height: 667 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  await page.goto(BASE);
+  await page.getByTestId("start").click();
+  await page.getByTestId("canvas").waitFor({ timeout: 2500 });
+  const tools = await page.evaluate(() => {
+    const names = ["Thin brush", "Thick brush", "Fill", "Eraser", "Undo", "Clear"];
+    const boxes = names.map((name) => {
+      const el = document.querySelector(`[aria-label="${name}"]`);
+      const r = el.getBoundingClientRect();
+      return { name, right: r.right, bottom: r.bottom };
+    });
+    const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
+    return { boxes, doneRight: done.right, vw: innerWidth, vh: innerHeight };
+  });
+  for (const box of tools.boxes) {
+    if (box.right > tools.vw + 1 || box.bottom > tools.vh + 1) {
+      throw new Error(`tool overflow ${box.name} ${box.right},${box.bottom} in ${tools.vw}x${tools.vh}`);
+    }
+  }
+  if (tools.doneRight > tools.vw + 1) throw new Error(`done overflow ${tools.doneRight}`);
+
+  await page.getByRole("button", { name: "Fill" }).click();
+  await page.getByRole("button", { name: "Ink #E23A2B" }).click();
+  if ((await page.getByRole("button", { name: "Fill" }).getAttribute("aria-pressed")) !== "true") {
+    throw new Error("fill did not stay active after picking a color");
+  }
+  const box = await page.getByTestId("canvas").boundingBox();
+  if (!box) throw new Error("canvas missing");
+  const countRed = () =>
+    page.getByTestId("canvas").evaluate((canvas) => {
+      const ctx = canvas.getContext("2d");
+      const { width, height } = canvas;
+      const data = ctx.getImageData(0, 0, width, height).data;
+      let red = 0;
+      for (let i = 0; i < data.length; i += 16) {
+        if (data[i] > 180 && data[i + 1] < 90 && data[i + 2] < 90) red += 1;
+      }
+      return red;
+    });
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  const filled = await countRed();
+  if (filled < 80) throw new Error(`fill too small (${filled})`);
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.52);
+  const again = await countRed();
+  if (again < filled * 0.8) throw new Error(`second fill cleared the first (${filled} -> ${again})`);
+  await page.getByRole("button", { name: "Undo" }).click();
+  const undone = await countRed();
+  if (undone > 8) throw new Error(`undo left fill pixels (${undone})`);
+  await page.getByRole("button", { name: "Fill" }).click();
+  await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.45);
+  await page.getByRole("button", { name: "Thin brush" }).click();
+  if ((await page.getByRole("button", { name: "Fill" }).getAttribute("aria-pressed")) !== "false") {
+    throw new Error("brush did not leave fill mode");
+  }
+  await page.getByTestId("done").click();
+  await page.getByTestId("reveal").waitFor({ timeout: 8000 });
+  await page.waitForTimeout(400);
+  const cardRed = await page.getByTestId("card").evaluate((canvas) => {
+    const ctx = canvas.getContext("2d");
+    const { width, height } = canvas;
+    const data = ctx.getImageData(0, 0, width, height).data;
+    let red = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      if (data[i] > 180 && data[i + 1] < 100 && data[i + 2] < 100) red += 1;
+    }
+    return red;
+  });
+  if (cardRed < 30) throw new Error(`reveal card missing fill (${cardRed})`);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("download").click()]);
+  await download.path();
+  console.log(`fill ok pixels=${filled} card=${cardRed}`);
+  await context.close();
 }
 
 async function runSolo(browser) {

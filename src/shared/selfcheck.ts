@@ -13,7 +13,8 @@ import {
   rememberPrompt,
 } from "./prompts.js";
 import { botStrokes } from "./doodles.js";
-import { HALF_ASPECT, type Role, type ServerMessage, type Stroke } from "./types.js";
+import { floodFillRGBA } from "./fill.js";
+import { HALF_ASPECT, MAX_FILLS, type Role, type ServerMessage, type Stroke } from "./types.js";
 
 function coverage(strokes: Stroke[]) {
   let points = 0;
@@ -148,13 +149,24 @@ const stroke: Stroke = {
     { x: 0.8, y: 0.8 },
   ],
 };
-hub.handle(jp, { type: "strokes", strokes: [stroke] });
+const fills: Stroke[] = Array.from({ length: MAX_FILLS + 6 }, (_, index) => ({
+  id: `f${index}`,
+  kind: "fill",
+  color: "#E23A2B",
+  size: 0,
+  eraser: false,
+  points: [{ x: 0.2, y: 0.3 }],
+}));
+hub.handle(jp, { type: "strokes", strokes: [stroke, ...fills, { ...stroke, id: "s2", kind: "nope" as "fill" }] });
+hub.handle(jp, { type: "strokes", strokes: [stroke, ...fills] });
 hub.handle(jp, { type: "done" });
 hub.handle(za, { type: "done" });
 const reveal = last(japan, "reveal");
 assert.ok(reveal && reveal.type === "reveal");
 const jpSide = matchedJp.role === "left" ? reveal.left : reveal.right;
 assert.equal(jpSide.strokes[0]?.color, "#2457E6");
+assert.equal(jpSide.strokes.filter((item) => item.kind === "fill").length, MAX_FILLS);
+assert.equal(jpSide.strokes.find((item) => item.kind === "fill")?.points.length, 1);
 hub.handle(jp, { type: "react", emoji: "😂" });
 assert.equal(last(africa, "reaction")?.type, "reaction");
 
@@ -175,3 +187,26 @@ assert.ok(botSide.strokes.length > 5);
 
 hub.stop();
 console.log("matchmaking ok");
+
+const gridW = 12;
+const gridH = 8;
+const blank = () => new Uint8ClampedArray(gridW * gridH * 4);
+const red: [number, number, number] = [226, 58, 43];
+const open = blank();
+assert.equal(floodFillRGBA(open, gridW, gridH, 2, 2, red), true);
+assert.equal(open[0], 226);
+assert.equal(open[3], 255);
+assert.equal(floodFillRGBA(open, gridW, gridH, 2, 2, red), false);
+const split = blank();
+for (let y = 0; y < gridH; y++) {
+  const o = (y * gridW + 5) * 4;
+  split[o] = 0;
+  split[o + 1] = 0;
+  split[o + 2] = 0;
+  split[o + 3] = 255;
+}
+assert.equal(floodFillRGBA(split, gridW, gridH, 1, 1, red), true);
+assert.equal(split[(1 * gridW + 1) * 4], 226);
+assert.equal(split[(1 * gridW + 7) * 4 + 3], 0);
+assert.equal(HALF_ASPECT > 0, true);
+console.log("fill ok");
