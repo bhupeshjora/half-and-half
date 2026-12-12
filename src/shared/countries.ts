@@ -173,7 +173,10 @@ export function countryFromAcceptLanguage(header: string | undefined | null): st
   return null;
 }
 
+const COUNTRY_CODES = COUNTRIES.map((country) => country.code);
+
 export function randomCountry(rand: () => number, avoid?: string): string {
-  const pool = COUNTRIES.map((c) => c.code).filter((code) => code !== avoid?.toUpperCase());
+  const skip = avoid?.toUpperCase();
+  const pool = skip ? COUNTRY_CODES.filter((code) => code !== skip) : COUNTRY_CODES;
   return pool[Math.floor(rand() * pool.length)] ?? "US";
 }

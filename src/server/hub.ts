@@ -14,6 +14,8 @@ export type Socket = {
   readyState: number;
   send: (data: string) => void;
   ping?: () => void;
+  /** Bytes queued on the real `ws` socket. Fakes omit it. */
+  bufferedAmount?: number;
 };
 
 type Player = {
@@ -25,6 +27,9 @@ type Player = {
   alive: boolean;
   lastReactAt: number;
   reactCount: number;
+  /** Start of the current 1s inbound budget window. */
+  bytesAt: number;
+  bytes: number;
 };
 
 type Side = {
@@ -33,6 +38,8 @@ type Side = {
   isBot: boolean;
   strokes: Stroke[];
   done: boolean;
+  /** Latest stroke frame, parsed once at reveal instead of on every pointer move. */
+  strokeRaw?: string;
 };
 
 type Room = {
@@ -50,6 +57,13 @@ type Room = {
 };
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
+/** Coalesce presence fan-out. Landing pills update within this window. */
+const ONLINE_BROADCAST_MS = 2_500;
+const INBOUND_BUDGET_BYTES = 2_000_000;
+/** Skip presence/reaction writes once a socket is this far behind. */
+const CASUAL_BUFFER_BYTES = 64 * 1024;
+/** Still deliver match/reveal unless the socket is effectively dead. */
+const CRITICAL_BUFFER_BYTES = 2 * 1024 * 1024;
 
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
@@ -92,6 +106,10 @@ export class Hub {
   private queueTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pulse?: ReturnType<typeof setInterval>;
   private sweepTimer?: ReturnType<typeof setInterval>;
+  private onlineTimer?: ReturnType<typeof setTimeout>;
+  private onlinePayload = '{"type":"online","count":0}';
+  private payloadCount = -1;
+  private sentCount = -1;
 
   constructor(
     private readonly matchTimeoutMs: number,
@@ -106,6 +124,8 @@ export class Hub {
   stop(): void {
     if (this.pulse) clearInterval(this.pulse);
     if (this.sweepTimer) clearInterval(this.sweepTimer);
+    if (this.onlineTimer) clearTimeout(this.onlineTimer);
+    this.onlineTimer = undefined;
     for (const timer of this.queueTimers.values()) clearTimeout(timer);
     for (const room of this.rooms.values()) this.clearRoomTimers(room);
     this.queueTimers.clear();
@@ -124,6 +144,8 @@ export class Hub {
       alive: true,
       lastReactAt: 0,
       reactCount: 0,
+      bytesAt: 0,
+      bytes: 0,
     };
     this.players.set(id, player);
     this.send(player, {
@@ -133,7 +155,7 @@ export class Hub {
       country,
       serverNow: Date.now(),
     });
-    this.broadcastOnline();
+    this.scheduleOnline();
     return id;
   }
 
@@ -148,11 +170,20 @@ export class Hub {
     this.players.delete(id);
     this.dequeue(id);
     if (player.roomId) this.leaveRoom(player, true);
-    this.broadcastOnline();
+    this.scheduleOnline();
   }
 
   onMessage(id: string, raw: string): void {
     if (raw.length > 800_000) return;
+    const player = this.players.get(id);
+    if (!player) return;
+    const stroke = raw.startsWith('{"type":"strokes"');
+    if (!this.admit(player, raw.length, stroke)) return;
+    // Pointer frames are kept as text and parsed once when the round reveals.
+    if (stroke) {
+      this.holdStrokes(player, raw);
+      return;
+    }
     let msg: ClientMessage;
     try {
       msg = JSON.parse(raw) as ClientMessage;
@@ -225,12 +256,16 @@ export class Hub {
       if (player.reactCount >= 16) return;
       player.lastReactAt = now;
       player.reactCount += 1;
-      this.broadcast(room, {
-        type: "reaction",
-        emoji: msg.emoji,
-        role: side === room.left ? "left" : "right",
-        id: crypto.randomUUID(),
-      });
+      this.broadcast(
+        room,
+        {
+          type: "reaction",
+          emoji: msg.emoji,
+          role: side === room.left ? "left" : "right",
+          id: crypto.randomUUID(),
+        },
+        CASUAL_BUFFER_BYTES,
+      );
     }
   }
 
@@ -383,6 +418,8 @@ export class Hub {
 
   private reveal(room: Room): void {
     if (room.phase === "reveal") return;
+    this.takeStrokes(room.left);
+    this.takeStrokes(room.right);
     room.phase = "reveal";
     room.revealAt = Date.now();
     clearTimeout(room.timer);
@@ -401,7 +438,7 @@ export class Hub {
         const timer = setTimeout(() => {
           if (!this.rooms.has(room.id)) return;
           const emoji = REACTIONS[Math.floor(Math.random() * REACTIONS.length)] ?? "😂";
-          this.broadcast(room, { type: "reaction", emoji, role, id: crypto.randomUUID() });
+          this.broadcast(room, { type: "reaction", emoji, role, id: crypto.randomUUID() }, CASUAL_BUFFER_BYTES);
         }, delay);
         room.reactionTimers.push(timer);
       }
@@ -425,6 +462,7 @@ export class Hub {
       this.clearRoomTimers(room);
       this.rooms.delete(room.id);
     }
+    if (!alreadyRemoved) this.sendRaw(player, this.ensureOnlinePayload(), CASUAL_BUFFER_BYTES);
   }
 
   private sideFor(room: Room, id: string): Side | null {
@@ -439,28 +477,101 @@ export class Hub {
     if (player) this.send(player, msg);
   }
 
-  private broadcast(room: Room, msg: ServerMessage): void {
-    const payload = msg.type === "reveal" ? null : msg;
-    for (const side of [room.left, room.right]) {
-      if (side.isBot) continue;
-      const player = this.players.get(side.id);
-      if (!player) continue;
-      if (msg.type === "reveal") {
-        this.send(player, { ...msg, role: side === room.left ? "left" : "right" });
-      } else if (payload) {
-        this.send(player, payload);
-      }
+  private broadcast(room: Room, msg: ServerMessage, maxBuffer = CRITICAL_BUFFER_BYTES): void {
+    if (msg.type === "reveal") {
+      const left = JSON.stringify({ ...msg, role: "left" satisfies Role });
+      const right = JSON.stringify({ ...msg, role: "right" satisfies Role });
+      this.sendSideRaw(room.left, left, maxBuffer);
+      this.sendSideRaw(room.right, right, maxBuffer);
+      return;
     }
+    const payload = JSON.stringify(msg);
+    this.sendSideRaw(room.left, payload, maxBuffer);
+    this.sendSideRaw(room.right, payload, maxBuffer);
+  }
+
+  private sendSideRaw(side: Side, payload: string, maxBuffer: number): void {
+    if (side.isBot) return;
+    const player = this.players.get(side.id);
+    if (player) this.sendRaw(player, payload, maxBuffer);
   }
 
   private send(player: Player, msg: ServerMessage): void {
-    if (player.socket.readyState !== 1) return;
-    player.socket.send(JSON.stringify(msg));
+    this.sendRaw(player, JSON.stringify(msg), CRITICAL_BUFFER_BYTES);
   }
 
-  private broadcastOnline(): void {
-    const msg: ServerMessage = { type: "online", count: this.online };
-    for (const player of this.players.values()) this.send(player, msg);
+  private sendRaw(player: Player, payload: string, maxBuffer: number): void {
+    const socket = player.socket;
+    if (socket.readyState !== 1) return;
+    if ((socket.bufferedAmount ?? 0) > maxBuffer) return;
+    try {
+      socket.send(payload);
+    } catch {
+      /* socket closing */
+    }
+  }
+
+  /** At most one presence fan-out per window, and only when the count changed. */
+  private scheduleOnline(): void {
+    if (this.onlineTimer) return;
+    this.onlineTimer = setTimeout(() => {
+      this.onlineTimer = undefined;
+      this.publishOnline();
+    }, ONLINE_BROADCAST_MS);
+    this.onlineTimer.unref?.();
+  }
+
+  private publishOnline(): void {
+    const count = this.players.size;
+    if (count === this.sentCount) return;
+    this.sentCount = count;
+    const payload = this.ensureOnlinePayload();
+    for (const player of this.players.values()) {
+      if (player.roomId) continue;
+      this.sendRaw(player, payload, CASUAL_BUFFER_BYTES);
+    }
+  }
+
+  private ensureOnlinePayload(): string {
+    const count = this.players.size;
+    if (count !== this.payloadCount) {
+      this.payloadCount = count;
+      this.onlinePayload = `{"type":"online","count":${count}}`;
+    }
+    return this.onlinePayload;
+  }
+
+  private admit(player: Player, bytes: number, stroke: boolean): boolean {
+    const now = Date.now();
+    if (now - player.bytesAt >= 1000) {
+      player.bytesAt = now;
+      player.bytes = 0;
+    }
+    if (player.bytes > INBOUND_BUDGET_BYTES) return !stroke && bytes < 80;
+    player.bytes += bytes;
+    return true;
+  }
+
+  private holdStrokes(player: Player, raw: string): void {
+    const room = player.roomId ? this.rooms.get(player.roomId) : undefined;
+    if (!room || room.phase !== "draw") return;
+    const side = this.sideFor(room, player.id);
+    if (!side || side.isBot) return;
+    side.strokeRaw = raw;
+  }
+
+  private takeStrokes(side: Side): void {
+    const raw = side.strokeRaw;
+    if (!raw) return;
+    side.strokeRaw = undefined;
+    try {
+      const msg = JSON.parse(raw) as { type?: string; strokes?: unknown };
+      if (msg.type !== "strokes") return;
+      const strokes = sanitizeStrokes(msg.strokes);
+      if (strokes) side.strokes = strokes;
+    } catch {
+      /* ignore malformed frames */
+    }
   }
 
   private beat(): void {
