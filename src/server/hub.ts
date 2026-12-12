@@ -1,5 +1,6 @@
 import { randomCountry } from "../shared/countries.js";
-import { botStrokes, hashSeed, pickPrompt } from "../shared/doodles.js";
+import { botStrokes, hashSeed } from "../shared/doodles.js";
+import { emptyRecent, pickGhostPrompt, pickMatchPrompt, rememberPrompt, type RecentPrompts } from "../shared/prompts.js";
 import {
   MATCH_TIMEOUT_MS,
   REACTIONS,
@@ -23,7 +24,7 @@ type Player = {
   socket: Socket;
   country: string;
   roomId?: string;
-  lastPrompt?: string;
+  recent: RecentPrompts;
   alive: boolean;
   lastReactAt: number;
   reactCount: number;
@@ -141,6 +142,7 @@ export class Hub {
       id,
       socket,
       country,
+      recent: emptyRecent(),
       alive: true,
       lastReactAt: 0,
       reactCount: 0,
@@ -327,9 +329,9 @@ export class Hub {
       if (b && !b.roomId) this.enqueue(bId);
       return;
     }
-    const prompt = pickPrompt(Math.random, a.lastPrompt);
-    a.lastPrompt = prompt;
-    b.lastPrompt = prompt;
+    const prompt = pickMatchPrompt(Math.random, a.recent, b.recent);
+    rememberPrompt(a.recent, prompt);
+    rememberPrompt(b.recent, prompt);
     const aOnLeft = Math.random() < 0.5;
     const leftPlayer = aOnLeft ? a : b;
     const rightPlayer = aOnLeft ? b : a;
@@ -337,8 +339,8 @@ export class Hub {
   }
 
   private matchBot(player: Player): void {
-    const prompt = pickPrompt(Math.random, player.lastPrompt);
-    player.lastPrompt = prompt;
+    const prompt = pickGhostPrompt(Math.random, player.recent);
+    rememberPrompt(player.recent, prompt);
     const humanOnLeft = Math.random() < 0.5;
     const botRole: Role = humanOnLeft ? "right" : "left";
     const bot: Side = {

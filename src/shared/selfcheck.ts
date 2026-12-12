@@ -2,6 +2,15 @@ import assert from "node:assert/strict";
 import { detectCountry } from "../server/country.js";
 import { Hub, type Socket } from "../server/hub.js";
 import { PROMPTS } from "./recipes.js";
+import {
+  GHOST_PROMPTS,
+  MATCH_PROMPTS,
+  emptyRecent,
+  hasRecent,
+  pickGhostPrompt,
+  pickMatchPrompt,
+  rememberPrompt,
+} from "./prompts.js";
 import { botStrokes } from "./doodles.js";
 import { HALF_ASPECT, type Role, type ServerMessage, type Stroke } from "./types.js";
 
@@ -37,6 +46,45 @@ if (failures.length) {
   throw new Error(`${failures.length} doodle halves are too empty`);
 }
 console.log(`doodles ok (${PROMPTS.length} prompts)`);
+
+assert.ok(MATCH_PROMPTS.length >= 350, `prompt bank is ${MATCH_PROMPTS.length}`);
+assert.equal(new Set(MATCH_PROMPTS).size, MATCH_PROMPTS.length);
+for (const prompt of GHOST_PROMPTS) {
+  assert.ok((PROMPTS as readonly string[]).includes(prompt), `ghost prompt missing recipe: ${prompt}`);
+  assert.ok((MATCH_PROMPTS as readonly string[]).includes(prompt));
+}
+for (const prompt of MATCH_PROMPTS) {
+  if ((PROMPTS as readonly string[]).includes(prompt)) continue;
+  const words = prompt.trim().split(/\s+/).length;
+  assert.ok(words >= 2 && words <= 5, `prompt length ${words}: ${prompt}`);
+}
+
+const recent = emptyRecent();
+const seen = new Set<string>();
+for (let i = 0; i < 40; i++) {
+  const prompt = pickMatchPrompt(Math.random, recent);
+  assert.ok(!seen.has(prompt), `repeated ${prompt}`);
+  assert.ok(!hasRecent(recent, prompt));
+  seen.add(prompt);
+  rememberPrompt(recent, prompt);
+}
+
+const ghostRecent = emptyRecent();
+const ghostSeen = new Set<string>();
+for (let i = 0; i < 30; i++) {
+  const prompt = pickGhostPrompt(Math.random, ghostRecent);
+  assert.ok((PROMPTS as readonly string[]).includes(prompt), prompt);
+  assert.ok(!ghostSeen.has(prompt), `ghost repeated ${prompt}`);
+  ghostSeen.add(prompt);
+  rememberPrompt(ghostRecent, prompt);
+}
+
+const blocked = emptyRecent();
+rememberPrompt(blocked, MATCH_PROMPTS[0] ?? "a horse");
+for (let i = 0; i < 20; i++) {
+  assert.notEqual(pickMatchPrompt(Math.random, blocked), MATCH_PROMPTS[0]);
+}
+console.log(`prompts ok (${MATCH_PROMPTS.length} match, ${GHOST_PROMPTS.length} ghost)`);
 
 assert.equal(detectCountry({ "cf-ipcountry": "jp" }), "JP");
 assert.equal(detectCountry({ "x-vercel-ip-country": "br" }), "BR");
