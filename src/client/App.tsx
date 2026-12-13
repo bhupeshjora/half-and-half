@@ -9,7 +9,7 @@ export function App() {
       <DrawScreen
         phase={game.phase}
         remaining={game.remaining}
-        onStrokes={(strokes) => game.sendStrokes({ type: "strokes", strokes })}
+        onStrokes={(strokes) => game.sendStrokes(strokes)}
         onDone={game.finish}
         onHome={game.goHome}
       />

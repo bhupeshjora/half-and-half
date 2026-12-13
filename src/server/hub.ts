@@ -9,8 +9,8 @@ import {
   type Role,
   type ServerMessage,
   type Stroke,
-  MAX_FILLS,
 } from "../shared/types.js";
+import { decodeStrokes, packStrokes } from "../shared/wire.js";
 
 export type Socket = {
   readyState: number;
@@ -61,80 +61,17 @@ type Room = {
   revealAt?: number;
 };
 
-const HEX = /^#[0-9a-fA-F]{6}$/;
 /** Coalesce presence fan-out. Landing pills update within this window. */
-const ONLINE_BROADCAST_MS = 2_500;
+const ONLINE_BROADCAST_MS = 12_000;
 const INBOUND_BUDGET_BYTES = 2_000_000;
 /** Skip presence/reaction writes once a socket is this far behind. */
 const CASUAL_BUFFER_BYTES = 64 * 1024;
 /** Still deliver match/reveal unless the socket is effectively dead. */
 const CRITICAL_BUFFER_BYTES = 2 * 1024 * 1024;
 
-function strokeId(id: unknown): string {
-  return typeof id === "string" && id.length > 0 ? id.slice(0, 48) : crypto.randomUUID();
-}
-
 function clientFields(msg: unknown): Record<string, unknown> | null {
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) return null;
   return msg as Record<string, unknown>;
-}
-
-function clamp(n: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, n));
-}
-
-function readPoint(value: unknown): Stroke["points"][number] | null {
-  if (!value || typeof value !== "object") return null;
-  const point = value as { x?: unknown; y?: unknown };
-  if (typeof point.x !== "number" || typeof point.y !== "number") return null;
-  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
-  return { x: clamp(point.x, 0, 1), y: clamp(point.y, 0, 1) };
-}
-
-function sanitizeStrokes(input: unknown): Stroke[] | null {
-  if (!Array.isArray(input) || input.length > 400) return null;
-  const strokes: Stroke[] = [];
-  let fills = 0;
-  for (const raw of input) {
-    if (!raw || typeof raw !== "object") return null;
-    const s = raw as Partial<Stroke> & { kind?: string };
-    if (typeof s.color !== "string" || !HEX.test(s.color)) return null;
-    if (s.kind === "fill") {
-      if (fills >= MAX_FILLS) continue;
-      if (!Array.isArray(s.points) || s.points.length !== 1) return null;
-      const point = readPoint(s.points[0]);
-      if (!point) return null;
-      fills += 1;
-      strokes.push({
-        id: strokeId(s.id),
-        kind: "fill",
-        color: s.color,
-        size: 0,
-        eraser: false,
-        points: [point],
-      });
-      continue;
-    }
-    if (s.kind !== undefined && s.kind !== "stroke") return null;
-    if (typeof s.size !== "number" || !Number.isFinite(s.size) || s.size <= 0 || s.size > 0.2) return null;
-    if (typeof s.eraser !== "boolean") return null;
-    if (!Array.isArray(s.points) || s.points.length > 2500) return null;
-    const points: Stroke["points"] = [];
-    for (const p of s.points) {
-      const point = readPoint(p);
-      if (!point) return null;
-      points.push(point);
-    }
-    if (points.length === 0) continue;
-    strokes.push({
-      id: strokeId(s.id),
-      color: s.color,
-      size: s.size,
-      eraser: s.eraser,
-      points,
-    });
-  }
-  return strokes;
 }
 
 export class Hub {
@@ -307,7 +244,7 @@ export class Hub {
 
     if (type === "strokes" || type === "stroke") {
       if (room.phase !== "draw") return;
-      const strokes = sanitizeStrokes(fields.strokes);
+      const strokes = decodeStrokes(fields.strokes);
       if (!strokes) return;
       side.strokes = strokes;
       return;
@@ -618,15 +555,25 @@ export class Hub {
     clearTimeout(room.timer);
     if (room.botTimer) clearTimeout(room.botTimer);
     const humanMatch = !room.left.isBot && !room.right.isBot;
-    this.broadcast(room, {
-      type: "reveal",
-      prompt: room.prompt,
-      role: "left",
-      roomId: room.id,
-      chat: humanMatch,
-      left: { country: room.left.country, strokes: room.left.strokes },
-      right: { country: room.right.country, strokes: room.right.strokes },
-    });
+    // Each player already has their own ink. Send only the other half, packed.
+    const revealFor = (viewer: Role) =>
+      JSON.stringify({
+        type: "reveal",
+        prompt: room.prompt,
+        role: viewer,
+        roomId: room.id,
+        ...(humanMatch ? { chat: true } : {}),
+        left: {
+          country: room.left.country,
+          strokes: viewer === "left" ? [] : packStrokes(room.left.strokes),
+        },
+        right: {
+          country: room.right.country,
+          strokes: viewer === "right" ? [] : packStrokes(room.right.strokes),
+        },
+      });
+    this.sendSideRaw(room.left, revealFor("left"), CRITICAL_BUFFER_BYTES);
+    this.sendSideRaw(room.right, revealFor("right"), CRITICAL_BUFFER_BYTES);
     this.onRound?.(humanMatch ? "human" : "bot");
     if (room.left.isBot || room.right.isBot) {
       const role: Role = room.left.isBot ? "left" : "right";
@@ -749,6 +696,7 @@ export class Hub {
     return true;
   }
 
+  /** Keep the latest ink locally. The other player cannot see it until reveal. */
   private holdStrokes(player: Player, raw: string): void {
     const room = player.roomId ? this.rooms.get(player.roomId) : undefined;
     if (!room || room.phase !== "draw") return;
@@ -764,7 +712,7 @@ export class Hub {
     try {
       const msg = JSON.parse(raw) as { type?: string; strokes?: unknown };
       if (msg.type !== "strokes") return;
-      const strokes = sanitizeStrokes(msg.strokes);
+      const strokes = decodeStrokes(msg.strokes);
       if (strokes) side.strokes = strokes;
     } catch {
       /* ignore malformed frames */

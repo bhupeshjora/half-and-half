@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ClientMessage, MatchedMessage, RevealMessage, ServerMessage } from "../shared/types";
+import type { ClientMessage, MatchedMessage, RevealMessage, ServerMessage, Stroke } from "../shared/types";
+import { decodeStrokes, packStrokes } from "../shared/wire";
 
 export type Floater = { id: string; emoji: string; x: number };
 
@@ -45,6 +46,19 @@ function clearRoomQuery(): void {
 
 const STORAGE_KEY = "hh-country";
 
+function hydrateReveal(message: RevealMessage, local: Stroke[]): RevealMessage {
+  const left = decodeStrokes(message.left.strokes) ?? [];
+  const right = decodeStrokes(message.right.strokes) ?? [];
+  const reveal: RevealMessage = {
+    ...message,
+    left: { country: message.left.country, strokes: left },
+    right: { country: message.right.country, strokes: right },
+  };
+  if (reveal.role === "left" && left.length === 0 && local.length > 0) reveal.left.strokes = local;
+  if (reveal.role === "right" && right.length === 0 && local.length > 0) reveal.right.strokes = local;
+  return reveal;
+}
+
 function socketUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss" : "ws";
   return `${proto}://${window.location.host}/ws`;
@@ -61,6 +75,7 @@ export function useGame() {
   const [notice, setNotice] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const pending = useRef<ClientMessage[]>([]);
+  const localStrokes = useRef<Stroke[]>([]);
   const offset = useRef(0);
   const connectRef = useRef<() => void>(() => {});
 
@@ -130,7 +145,9 @@ export function useGame() {
           return;
         }
         if (message.type === "reveal") {
-          setPhase({ name: "reveal", reveal: message, reactions: [], comments: [], sent: 0, partnerLeft: false, rematch: "idle" });
+          const reveal = hydrateReveal(message, localStrokes.current);
+          localStrokes.current = [];
+          setPhase({ name: "reveal", reveal, reactions: [], comments: [], sent: 0, partnerLeft: false, rematch: "idle" });
           return;
         }
         if (message.type === "rematch") {
@@ -222,7 +239,13 @@ export function useGame() {
     send({ type: "queue" });
   }, [send]);
 
-  const sendStrokes = useCallback((strokes: ClientMessage & { type: "strokes" }) => send(strokes), [send]);
+  const sendStrokes = useCallback(
+    (strokes: Stroke[]) => {
+      localStrokes.current = strokes;
+      send({ type: "strokes", strokes: packStrokes(strokes) as unknown as Stroke[] });
+    },
+    [send],
+  );
 
   const finish = useCallback(() => {
     setPhase((current) => (current.name === "draw" ? { ...current, done: true } : current));

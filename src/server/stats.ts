@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import path from "node:path";
 import type { Express } from "express";
+import { sendEncoded } from "./static.js";
 
 /** Nepal has no daylight saving, so Asia/Kathmandu is a fixed UTC+5:45 offset. */
 const NEPAL_OFFSET_MS = (5 * 60 + 45) * 60 * 1000;
@@ -519,12 +520,10 @@ const STATS_HTML = `<!doctype html>
 `;
 
 export function attachStats(app: Express, stats: Stats, online: () => number): void {
-  app.get("/api/stats", (_req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.json(stats.snapshot(online()));
+  app.get("/api/stats", (req, res) => {
+    sendEncoded(req, res, JSON.stringify(stats.snapshot(online())), "application/json; charset=utf-8", "no-store");
   });
-  app.get("/stats", (_req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.type("html").send(STATS_HTML);
+  app.get("/stats", (req, res) => {
+    sendEncoded(req, res, STATS_HTML, "text/html; charset=utf-8", "no-store");
   });
 }

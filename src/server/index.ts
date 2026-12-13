@@ -7,6 +7,7 @@ import { MATCH_TIMEOUT_MS, ROUND_MS } from "../shared/types.js";
 import { detectCountry } from "./country.js";
 import { Hub } from "./hub.js";
 import { adminAuthorized, attachSponsors, SponsorBoard } from "./sponsors.js";
+import { attachClient } from "./static.js";
 import { attachStats, isHtmlVisit, Stats } from "./stats.js";
 
 const port = Number(process.env.PORT) || 3000;
@@ -116,32 +117,7 @@ wss.on("connection", (ws, req) => {
 async function attachFrontend(): Promise<void> {
   if (process.env.NODE_ENV === "production") {
     const clientDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "client");
-    app.use(
-      express.static(clientDir, {
-        index: false,
-        etag: true,
-        maxAge: "1h",
-        setHeaders(res, filePath) {
-          if (filePath.split(path.sep).includes("assets")) {
-            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-          }
-        },
-      }),
-    );
-    app.use((req, res, next) => {
-      if (
-        req.method !== "GET" ||
-        req.path.startsWith("/api") ||
-        req.path.startsWith("/ws") ||
-        req.path === "/stats" ||
-        req.path === "/sponsor" ||
-        req.path === "/sponsor-admin"
-      ) {
-        return next();
-      }
-      res.setHeader("Cache-Control", "no-cache");
-      res.sendFile(path.join(clientDir, "index.html"));
-    });
+    attachClient(app, clientDir);
     return;
   }
 

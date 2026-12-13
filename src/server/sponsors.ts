@@ -4,8 +4,9 @@ import type { IncomingMessage } from "node:http";
 import path from "node:path";
 import type { Express, Request, Response } from "express";
 import express from "express";
-import { clientAddress } from "./stats.js";
 import { ADMIN_HTML, SPONSOR_HTML } from "./sponsorPages.js";
+import { sendEncoded } from "./static.js";
+import { clientAddress } from "./stats.js";
 
 export const BID_INCREMENT_USD = 25;
 const BID_WINDOW_MS = 10 * 60 * 1000;
@@ -420,9 +421,8 @@ export function attachSponsors(app: Express, board: SponsorBoard, options?: { ad
   const json = express.json({ limit: "8kb" });
   const adminKey = options?.adminKey || undefined;
 
-  app.get("/api/sponsors", (_req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.json(board.publicSnapshot());
+  app.get("/api/sponsors", (req, res) => {
+    sendEncoded(req, res, JSON.stringify(board.publicSnapshot()), "application/json; charset=utf-8", "no-store");
   });
 
   app.post("/api/sponsors/bid", json, (req, res) => {
@@ -447,14 +447,12 @@ export function attachSponsors(app: Express, board: SponsorBoard, options?: { ad
     });
   });
 
-  app.get("/sponsor", (_req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.type("html").send(SPONSOR_HTML);
+  app.get("/sponsor", (req, res) => {
+    sendEncoded(req, res, SPONSOR_HTML, "text/html; charset=utf-8", "no-store");
   });
 
-  app.get("/sponsor-admin", (_req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.type("html").send(ADMIN_HTML);
+  app.get("/sponsor-admin", (req, res) => {
+    sendEncoded(req, res, ADMIN_HTML, "text/html; charset=utf-8", "no-store");
   });
 
   app.get("/api/admin/sponsors", (req, res) => {

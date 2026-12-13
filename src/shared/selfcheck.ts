@@ -11,6 +11,7 @@ import { detectCountry } from "../server/country.js";
 import { countryName, flagEmoji, isKnownCountry } from "./countries.js";
 import { Hub, type Socket } from "../server/hub.js";
 import { MAX_DAILY_VISITORS, Stats, attachStats, clientAddress, deviceKind, isHtmlVisit, nepalDateKey, visitorHash } from "../server/stats.js";
+import { decodeStrokes, packStrokes } from "./wire.js";
 import { BID_INCREMENT_USD, SPONSOR_SLOTS, SponsorBoard, attachSponsors, cleanUrl } from "../server/sponsors.js";
 import { ADMIN_HTML, SPONSOR_HTML } from "../server/sponsorPages.js";
 import { PROMPTS } from "./recipes.js";
@@ -174,11 +175,17 @@ hub.handle(jp, { type: "strokes", strokes: [stroke, ...fills] });
 hub.handle(jp, { type: "done" });
 hub.handle(za, { type: "done" });
 const reveal = last(japan, "reveal");
+const partnerReveal = last(africa, "reveal");
 assert.ok(reveal && reveal.type === "reveal" && reveal.chat === true);
-const jpSide = matchedJp.role === "left" ? reveal.left : reveal.right;
-assert.equal(jpSide.strokes[0]?.color, "#2457E6");
-assert.equal(jpSide.strokes.filter((item) => item.kind === "fill").length, MAX_FILLS);
-assert.equal(jpSide.strokes.find((item) => item.kind === "fill")?.points.length, 1);
+assert.ok(partnerReveal && partnerReveal.type === "reveal");
+const ownSide = matchedJp.role === "left" ? reveal.left : reveal.right;
+const partnerSide = matchedJp.role === "left" ? partnerReveal.left : partnerReveal.right;
+assert.equal(ownSide.strokes.length, 0);
+const jpInk = decodeStrokes(partnerSide.strokes);
+assert.ok(jpInk);
+assert.equal(jpInk[0]?.color, "#2457E6");
+assert.equal(jpInk.filter((item) => item.kind === "fill").length, MAX_FILLS);
+assert.equal(jpInk.find((item) => item.kind === "fill")?.points.length, 1);
 hub.handle(jp, { type: "react", emoji: "😂" });
 assert.equal(last(africa, "reaction")?.type, "reaction");
 
@@ -216,7 +223,8 @@ await new Promise((resolve) => setTimeout(resolve, 220));
 const soloReveal = last(solo, "reveal");
 assert.ok(soloReveal && soloReveal.type === "reveal" && !soloReveal.chat);
 const botSide = soloMatch.role === "left" ? soloReveal.right : soloReveal.left;
-assert.ok(botSide.strokes.length > 5);
+const botInk = decodeStrokes(botSide.strokes);
+assert.ok(botInk && botInk.length > 5);
 
 hub.stop();
 console.log("matchmaking ok");
@@ -332,11 +340,33 @@ guard.handle(attackerId, { type: "comment", text: 9 });
 guard.handle(attackerId, { type: "react", emoji: null });
 guard.handle(attackerId, { type: "done" });
 guard.handle(victimId, { type: "done" });
-const guardedReveal = last(attacker, "reveal");
+const guardedReveal = last(victim, "reveal");
 assert.ok(guardedReveal && guardedReveal.type === "reveal");
 const guardedSide = guardedMatch.role === "left" ? guardedReveal.left : guardedReveal.right;
-assert.equal(guardedSide.strokes.length, 1);
-assert.equal(guardedSide.strokes[0]?.color, "#112233");
+const guardedInk = decodeStrokes(guardedSide.strokes);
+assert.equal(guardedInk?.length, 1);
+assert.equal(guardedInk?.[0]?.color, "#112233");
+const roundStrokes = Array.from({ length: 12 }, (_, stroke) => ({
+  id: `r${stroke}`,
+  color: "#1A120B",
+  size: 0.02,
+  eraser: false,
+  points: Array.from({ length: 150 }, (_, point) => ({ x: (point % 50) / 49, y: ((point + stroke) % 40) / 39 })),
+}));
+const naiveReveal = JSON.stringify({
+  type: "reveal",
+  left: { country: "JP", strokes: roundStrokes },
+  right: { country: "ZA", strokes: roundStrokes },
+});
+const compactReveal = JSON.stringify({
+  type: "reveal",
+  left: { country: "JP", strokes: [] },
+  right: { country: "ZA", strokes: packStrokes(roundStrokes) },
+});
+const beforeRound = naiveReveal.length * 2;
+const afterRound = compactReveal.length * 2;
+assert.ok(afterRound < beforeRound * 0.35, `reveal shrink ${beforeRound} -> ${afterRound}`);
+console.log(`reveal bytes before=${beforeRound} after=${afterRound}`);
 guard.stop();
 console.log("malformed ws ok");
 

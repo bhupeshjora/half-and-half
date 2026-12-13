@@ -156,25 +156,32 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ tool,
         for (const item of events) {
           const next = pointFrom(item);
           const prev = stroke.points[stroke.points.length - 1];
+          const canvas = canvasRef.current;
+          const min = 3 / Math.max(canvas?.clientWidth || 1, 1);
           const dx = next.x - prev.x;
           const dy = next.y - prev.y;
-          if (dx * dx + dy * dy < 0.000004) continue;
+          if (dx * dx + dy * dy < min * min) continue;
           stroke.points.push(next);
         }
         paint();
         scheduleSend();
       }}
-      onPointerUp={(event) => endStroke(event.pointerId)}
-      onPointerCancel={(event) => endStroke(event.pointerId)}
+      onPointerUp={(event) => endStroke(event.pointerId, event)}
+      onPointerCancel={(event) => endStroke(event.pointerId, event)}
     />
   );
 
-  function endStroke(pointerId: number) {
+  function endStroke(pointerId: number, event: { clientX: number; clientY: number }) {
     if (pointerId !== pointerRef.current) return;
     pointerRef.current = null;
     const stroke = currentRef.current;
     currentRef.current = null;
-    if (stroke && stroke.points.length > 0) strokesRef.current = [...strokesRef.current, stroke];
+    if (stroke && stroke.points.length > 0) {
+      const next = pointFrom(event);
+      const prev = stroke.points[stroke.points.length - 1];
+      if (!prev || next.x !== prev.x || next.y !== prev.y) stroke.points.push(next);
+      strokesRef.current = [...strokesRef.current, stroke];
+    }
     paint();
     flushSend();
   }
