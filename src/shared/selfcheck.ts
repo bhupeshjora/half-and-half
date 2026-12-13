@@ -7,10 +7,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import express from "express";
+import { WebSocket, WebSocketServer } from "ws";
 import { detectCountry } from "../server/country.js";
 import { countryName, flagEmoji, isKnownCountry } from "./countries.js";
 import { Hub, type Socket } from "../server/hub.js";
-import { MAX_DAILY_VISITORS, Stats, attachStats, clientAddress, deviceKind, isHtmlVisit, nepalDateKey, visitorHash } from "../server/stats.js";
+import { MAX_DAILY_VISITORS, Stats, attachStats, clientAddress, deviceKind, isHtmlVisit, nepalDateKey, visitorCountry, visitorHash } from "../server/stats.js";
 import { decodeStrokes, packStrokes } from "./wire.js";
 import { BID_INCREMENT_USD, SPONSOR_SLOTS, SponsorBoard, attachSponsors, cleanUrl } from "../server/sponsors.js";
 import { ADMIN_HTML, SPONSOR_HTML } from "../server/sponsorPages.js";
@@ -394,10 +395,11 @@ assert.equal(split[(1 * gridW + 7) * 4 + 3], 0);
 assert.equal(HALF_ASPECT > 0, true);
 console.log("fill ok");
 
-function fakeReq(options: { xff?: string; ua?: string; remote?: string }): IncomingMessage {
+function fakeReq(options: { xff?: string; ua?: string; remote?: string; country?: string }): IncomingMessage {
   return {
     headers: {
       ...(options.xff === undefined ? {} : { "x-forwarded-for": options.xff }),
+      ...(options.country === undefined ? {} : { "cf-ipcountry": options.country }),
       "user-agent": options.ua ?? "",
     },
     socket: { remoteAddress: options.remote ?? "" },
@@ -570,6 +572,8 @@ assert.match(html, /Peak Online/);
 assert.match(html, /fetch\("\/api\/stats"/);
 assert.match(html, /setInterval\(load, 10000\)/);
 assert.match(html, /carried across a deploy/);
+assert.match(html, /Today by country/);
+assert.match(html, /topCountriesToday/);
 assert.equal(html.includes("203.0.113.5"), false);
 await new Promise<void>((resolve, reject) => statsServer.close((err) => (err ? reject(err) : resolve())));
 console.log("stats ok");
@@ -665,6 +669,282 @@ assert.equal(afterCarry.totalsSinceStart.visits, 23);
 assert.equal(afterCarry.totalsSinceStart.roundsCompleted, 4);
 assert.equal(reloaded.restore({}).ok, false);
 rmSync(statsDir, { recursive: true, force: true });
+
+assert.equal(visitorCountry({}), "unknown");
+assert.equal(visitorCountry({ "cf-ipcountry": "xx" }), "unknown");
+assert.equal(visitorCountry({ "cf-ipcountry": "T1" }), "unknown");
+assert.equal(visitorCountry({ "cf-ipcountry": "np" }), "NP");
+assert.equal(visitorCountry({ "cf-ipcountry": "US" }), "US");
+
+const geo = new Stats({ startedAt: noon });
+geo.notePage(fakeReq({ country: "NP", ua: "GeoNP", remote: "198.51.100.10" }), noon);
+geo.notePage(fakeReq({ country: "np", ua: "GeoNP", remote: "198.51.100.10" }), noon);
+geo.noteSocket(fakeReq({ country: "NP", ua: "GeoNP", remote: "198.51.100.10" }), noon);
+geo.notePage(fakeReq({ country: "US", ua: "GeoUS", remote: "198.51.100.11" }), noon);
+geo.noteSocket(fakeReq({ country: "BR", ua: "GeoBR", remote: "198.51.100.12" }), noon);
+geo.notePage(fakeReq({ ua: "GeoMissing", remote: "198.51.100.13" }), noon);
+geo.notePage(fakeReq({ country: "XX", ua: "GeoXX", remote: "198.51.100.14" }), noon);
+geo.notePage(fakeReq({ country: "T1", ua: "GeoT1", remote: "198.51.100.15" }), noon);
+geo.noteRound("human", noon, ["NP", "US"]);
+geo.noteRound("human", noon, ["BR"]);
+geo.noteRound("bot", noon, ["NP"]);
+const geoSnap = geo.snapshot(0, noon);
+assert.equal(geoSnap.today.visits, 6);
+assert.equal(geoSnap.today.dau, 6);
+assert.equal(geoSnap.today.wsSessions, 2);
+assert.equal(geoSnap.today.roundsCompleted, 3);
+assert.deepEqual(geoSnap.today.countries.NP, { visits: 2, dau: 1, rounds: 2 });
+assert.deepEqual(geoSnap.today.countries.US, { visits: 1, dau: 1, rounds: 1 });
+assert.deepEqual(geoSnap.today.countries.BR, { visits: 0, dau: 1, rounds: 1 });
+assert.deepEqual(geoSnap.today.countries.unknown, { visits: 3, dau: 3, rounds: 0 });
+assert.deepEqual(geoSnap.totalsSinceStart.countries.NP, { visits: 2, rounds: 2 });
+assert.deepEqual(geoSnap.totalsSinceStart.countries.US, { visits: 1, rounds: 1 });
+assert.deepEqual(geoSnap.totalsSinceStart.countries.BR, { visits: 0, rounds: 1 });
+assert.equal(geoSnap.totalsSinceStart.countries.BR?.visits, 0);
+assert.equal(geoSnap.totalsSinceStart.countries.BR?.rounds, 1);
+assert.equal(geoSnap.topCountriesToday[0]?.code, "unknown");
+assert.equal(geoSnap.topCountriesToday.find((row) => row.code === "NP")?.name, "Nepal");
+assert.equal(geoSnap.topCountriesToday.find((row) => row.code === "NP")?.flag, "🇳🇵");
+assert.equal(geoSnap.topCountriesToday.find((row) => row.code === "US")?.name, "United States");
+assert.equal(geoSnap.topCountriesToday.find((row) => row.code === "BR")?.name, "Brazil");
+assert.equal(geoSnap.topCountriesToday.find((row) => row.code === "unknown")?.name, "Unknown");
+assert.ok(geoSnap.topCountriesToday.length <= 20);
+assert.equal(JSON.stringify(geoSnap).includes("198.51.100"), false);
+
+const geoHub = new Hub(30, 200, (kind, countries) => geo.noteRound(kind, noon, countries));
+const npSock = new Fake();
+const usSock = new Fake();
+const npId = geoHub.connect(npSock, "JP", "NP");
+const usId = geoHub.connect(usSock, "ZA", "us");
+geoHub.handle(npId, { type: "queue" });
+geoHub.handle(usId, { type: "queue" });
+geoHub.handle(npId, { type: "done" });
+geoHub.handle(usId, { type: "done" });
+const afterMatch = geo.snapshot(2, noon);
+assert.equal(afterMatch.today.countries.NP?.rounds, 3);
+assert.equal(afterMatch.today.countries.US?.rounds, 2);
+assert.equal(afterMatch.totalsSinceStart.humanRounds, geoSnap.today.humanRounds + 1);
+geoHub.stop();
+
+const wireStats = new Stats({ startedAt: noon });
+const wireHub = new Hub(30, 200, (kind, countries) => wireStats.noteRound(kind, noon, countries));
+const wireApp = express();
+wireApp.use((req, _res, next) => {
+  if (isHtmlVisit(req.method, req.path)) wireStats.notePage(req, noon);
+  next();
+});
+wireApp.get("/", (_req, res) => {
+  res.end("ok");
+});
+wireApp.get("/api/stats", (_req, res) => {
+  res.json(wireStats.snapshot(wireHub.online, noon));
+});
+const wireServer = createServer(wireApp);
+const wireWss = new WebSocketServer({ server: wireServer, path: "/ws" });
+wireWss.on("connection", (socket, req) => {
+  wireStats.noteSocket(req, noon);
+  const id = wireHub.connect(socket, detectCountry(req.headers), visitorCountry(req.headers));
+  socket.on("message", (data) => {
+    try {
+      wireHub.onMessage(id, typeof data === "string" ? data : data.toString());
+    } catch {
+      /* malformed frames stay off the process */
+    }
+  });
+  socket.on("close", () => wireHub.disconnect(id));
+});
+await new Promise<void>((resolve) => wireServer.listen(0, "127.0.0.1", resolve));
+const wirePort = (wireServer.address() as AddressInfo).port;
+async function visit(country: string | undefined, ua: string): Promise<void> {
+  const headers: Record<string, string> = { "user-agent": ua };
+  if (country !== undefined) headers["cf-ipcountry"] = country;
+  const res = await fetch(`http://127.0.0.1:${wirePort}/`, { headers });
+  assert.equal(res.status, 200);
+}
+await visit("NP", "http-np");
+await visit("US", "http-us");
+await visit("BR", "http-br");
+await visit(undefined, "http-missing");
+await visit("XX", "http-xx");
+await visit("T1", "http-t1");
+function openPlayer(country: string, ua: string): Promise<WebSocket> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${wirePort}/ws`, {
+      headers: { "cf-ipcountry": country, "user-agent": ua },
+    });
+    const onMessage = (data: WebSocket.RawData) => {
+      if (!String(data).includes('"welcome"')) return;
+      socket.off("message", onMessage);
+      resolve(socket);
+    };
+    socket.on("message", onMessage);
+    socket.once("error", reject);
+  });
+}
+const wsNp = await openPlayer("NP", "ws-np");
+const wsUs = await openPlayer("US", "ws-us");
+const waitFor = (socket: WebSocket, needle: string) =>
+  new Promise<void>((resolve) => {
+    const onMessage = (data: WebSocket.RawData) => {
+      if (!String(data).includes(needle)) return;
+      socket.off("message", onMessage);
+      resolve();
+    };
+    socket.on("message", onMessage);
+  });
+const matched = Promise.all([waitFor(wsNp, '"type":"matched"'), waitFor(wsUs, '"type":"matched"')]);
+wsNp.send(JSON.stringify({ type: "queue" }));
+wsUs.send(JSON.stringify({ type: "queue" }));
+await matched;
+const revealed = Promise.all([waitFor(wsNp, '"type":"reveal"'), waitFor(wsUs, '"type":"reveal"')]);
+wsNp.send(JSON.stringify({ type: "done" }));
+wsUs.send(JSON.stringify({ type: "done" }));
+await revealed;
+const wireApi = (await (await fetch(`http://127.0.0.1:${wirePort}/api/stats`)).json()) as {
+  today: {
+    visits: number;
+    dau: number;
+    roundsCompleted: number;
+    countries: Record<string, { visits: number; dau: number; rounds: number }>;
+  };
+};
+assert.equal(wireApi.today.visits, 6);
+assert.equal(wireApi.today.dau, 8);
+assert.equal(wireApi.today.roundsCompleted, 1);
+assert.deepEqual(wireApi.today.countries.NP, { visits: 1, dau: 2, rounds: 1 });
+assert.deepEqual(wireApi.today.countries.US, { visits: 1, dau: 2, rounds: 1 });
+assert.deepEqual(wireApi.today.countries.BR, { visits: 1, dau: 1, rounds: 0 });
+assert.deepEqual(wireApi.today.countries.unknown, { visits: 3, dau: 3, rounds: 0 });
+assert.equal(JSON.stringify(wireApi).includes("127.0.0.1"), false);
+wsNp.close();
+wsUs.close();
+wireHub.stop();
+wireWss.close();
+await new Promise<void>((resolve, reject) => wireServer.close((err) => (err ? reject(err) : resolve())));
+
+const liveShape = {
+  startedAt: new Date(noon).toISOString(),
+  uptimeSeconds: 4,
+  online: 2,
+  peakOnlineSinceStart: 8,
+  timezone: "Asia/Kathmandu (UTC+5:45)",
+  today: {
+    date: nepalDateKey(noon),
+    dau: 4,
+    visits: 9,
+    wsSessions: 3,
+    roundsCompleted: 2,
+    humanRounds: 1,
+    botRounds: 1,
+    peakOnline: 5,
+    mobileVisits: 4,
+    desktopVisits: 5,
+  },
+  totalsSinceStart: {
+    visits: 9,
+    wsSessions: 3,
+    roundsCompleted: 2,
+    humanRounds: 1,
+    botRounds: 1,
+    mobileVisits: 4,
+    desktopVisits: 5,
+  },
+  days: [
+    {
+      date: nepalDateKey(noon),
+      dau: 4,
+      visits: 9,
+      wsSessions: 3,
+      roundsCompleted: 2,
+      humanRounds: 1,
+      botRounds: 1,
+      peakOnline: 5,
+      mobileVisits: 4,
+      desktopVisits: 5,
+    },
+  ],
+  note: "Daily counters are saved on this server and can be carried across a deploy. New visits keep counting on top.",
+};
+const restoreApp = express();
+restoreApp.use(express.json({ limit: "64kb" }));
+const restoreStats = new Stats({ startedAt: noon });
+restoreApp.post("/api/admin/stats/restore", (req, res) => {
+  const result = restoreStats.restore(req.body);
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  res.json({ ok: true, stats: restoreStats.snapshot(1, noon) });
+});
+const restoreServer = createServer(restoreApp);
+await new Promise<void>((resolve) => restoreServer.listen(0, "127.0.0.1", resolve));
+const restorePort = (restoreServer.address() as AddressInfo).port;
+const oldRestore = await fetch(`http://127.0.0.1:${restorePort}/api/admin/stats/restore`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(liveShape),
+});
+assert.equal(oldRestore.status, 200);
+const oldBody = (await oldRestore.json()) as {
+  stats: {
+    today: {
+      dau: number;
+      visits: number;
+      wsSessions: number;
+      roundsCompleted: number;
+      humanRounds: number;
+      botRounds: number;
+      mobileVisits: number;
+      desktopVisits: number;
+      countries: Record<string, { visits: number; dau: number; rounds: number }>;
+    };
+    totalsSinceStart: { visits: number; roundsCompleted: number; countries: Record<string, { visits: number; rounds: number }> };
+    peakOnlineSinceStart: number;
+  };
+};
+assert.equal(oldBody.stats.today.dau, 4);
+assert.equal(oldBody.stats.today.visits, 9);
+assert.equal(oldBody.stats.today.roundsCompleted, 2);
+assert.equal(oldBody.stats.today.wsSessions, 3);
+assert.equal(oldBody.stats.today.humanRounds, 1);
+assert.equal(oldBody.stats.today.botRounds, 1);
+assert.equal(oldBody.stats.today.mobileVisits, 4);
+assert.equal(oldBody.stats.today.desktopVisits, 5);
+assert.equal(oldBody.stats.totalsSinceStart.visits, 9);
+assert.equal(oldBody.stats.totalsSinceStart.roundsCompleted, 2);
+assert.equal(oldBody.stats.peakOnlineSinceStart, 8);
+assert.deepEqual(oldBody.stats.today.countries, {});
+assert.deepEqual(oldBody.stats.totalsSinceStart.countries, {});
+const withCountries = {
+  ...liveShape,
+  today: {
+    ...liveShape.today,
+    countries: { NP: { visits: 3, dau: 2, rounds: 1 }, US: { visits: 1, dau: 1, rounds: 4 } },
+  },
+  totalsSinceStart: {
+    ...liveShape.totalsSinceStart,
+    countries: { NP: { visits: 3, rounds: 1 }, BR: { visits: 2, rounds: 5 } },
+  },
+  days: liveShape.days,
+};
+const nextRestore = await fetch(`http://127.0.0.1:${restorePort}/api/admin/stats/restore`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(withCountries),
+});
+assert.equal(nextRestore.status, 200);
+const nextBody = (await nextRestore.json()) as typeof oldBody;
+assert.equal(nextBody.stats.today.dau, 8);
+assert.equal(nextBody.stats.today.visits, 18);
+assert.equal(nextBody.stats.today.roundsCompleted, 4);
+assert.equal(nextBody.stats.totalsSinceStart.visits, 18);
+assert.equal(nextBody.stats.totalsSinceStart.roundsCompleted, 4);
+assert.deepEqual(nextBody.stats.today.countries.NP, { visits: 3, dau: 2, rounds: 1 });
+assert.deepEqual(nextBody.stats.today.countries.US, { visits: 1, dau: 1, rounds: 4 });
+assert.deepEqual(nextBody.stats.totalsSinceStart.countries.NP, { visits: 3, rounds: 1 });
+assert.deepEqual(nextBody.stats.totalsSinceStart.countries.BR, { visits: 2, rounds: 5 });
+assert.equal(JSON.stringify(nextBody).includes("203.0.113"), false);
+await new Promise<void>((resolve, reject) => restoreServer.close((err) => (err ? reject(err) : resolve())));
 
 assert.equal(SPONSOR_SLOTS.length, 11);
 assert.equal(SPONSOR_SLOTS.filter((slot) => slot.id.startsWith("card-")).length, 6);

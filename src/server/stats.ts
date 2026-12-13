@@ -3,12 +3,15 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import path from "node:path";
 import type { Express } from "express";
+import { countryName, flagEmoji, normalizeCountry } from "../shared/countries.js";
 import { sendEncoded } from "./static.js";
 
 /** Nepal has no daylight saving, so Asia/Kathmandu is a fixed UTC+5:45 offset. */
 const NEPAL_OFFSET_MS = (5 * 60 + 45) * 60 * 1000;
 const RETAIN_DAYS = 14;
 export const MAX_DAILY_VISITORS = 500_000;
+/** ISO alpha-2 set is about 250. The cap only stops a bad snapshot from growing without bound. */
+const MAX_COUNTRIES = 300;
 const TIMEZONE = "Asia/Kathmandu (UTC+5:45)";
 const NOTE = "Daily counters are saved on this server and can be carried across a deploy. New visits keep counting on top.";
 
@@ -25,7 +28,12 @@ export type DayStats = {
   peakOnline: number;
   mobileVisits: number;
   desktopVisits: number;
+  countries: Record<string, CountryDayStats>;
 };
+
+export type CountryDayStats = { visits: number; dau: number; rounds: number };
+export type CountryTotalStats = { visits: number; rounds: number };
+export type TopCountry = { code: string; name: string; flag: string; dau: number; visits: number; rounds: number };
 
 export type StatsSnapshot = {
   startedAt: string;
@@ -42,8 +50,10 @@ export type StatsSnapshot = {
     botRounds: number;
     mobileVisits: number;
     desktopVisits: number;
+    countries: Record<string, CountryTotalStats>;
   };
   days: DayStats[];
+  topCountriesToday: TopCountry[];
   note: typeof NOTE;
 };
 
@@ -59,9 +69,10 @@ type Day = {
   peakOnline: number;
   mobileVisits: number;
   desktopVisits: number;
+  countries: Map<string, CountryDayStats>;
 };
 
-type Totals = StatsSnapshot["totalsSinceStart"];
+type Totals = Omit<StatsSnapshot["totalsSinceStart"], "countries">;
 
 function emptyDay(): Day {
   return {
@@ -75,6 +86,7 @@ function emptyDay(): Day {
     peakOnline: 0,
     mobileVisits: 0,
     desktopVisits: 0,
+    countries: new Map(),
   };
 }
 
@@ -127,6 +139,40 @@ export function visitorHash(dateKey: string, ip: string, ua: string): string {
   return createHash("sha256").update(`${dateKey}|${ip}|${ua}`).digest("hex").slice(0, 16);
 }
 
+/**
+ * Cloudflare's country header only. Missing, XX, and T1 are unknown.
+ * The raw address is never read here.
+ */
+export function visitorCountry(headers: IncomingMessage["headers"]): string {
+  const raw = headers["cf-ipcountry"];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value === "string" && value.trim().toLowerCase() === "unknown") return "unknown";
+  return normalizeCountry(value) ?? "unknown";
+}
+
+function canonicalCountry(value: string): string {
+  if (value.trim().toLowerCase() === "unknown") return "unknown";
+  return normalizeCountry(value) ?? "unknown";
+}
+
+function emptyCountryDay(): CountryDayStats {
+  return { visits: 0, dau: 0, rounds: 0 };
+}
+
+function takeCountry<T>(map: Map<string, T>, code: string, create: () => T): T {
+  const key = canonicalCountry(code);
+  const existing = map.get(key);
+  if (existing) return existing;
+  if (map.size >= MAX_COUNTRIES) {
+    const overflow = map.get("unknown");
+    if (overflow) return overflow;
+    if (key !== "unknown") return takeCountry(map, "unknown", create);
+  }
+  const created = create();
+  map.set(key, created);
+  return created;
+}
+
 type SavedDay = Omit<DayStats, "date"> & { date: string };
 
 type SavedStats = {
@@ -142,6 +188,7 @@ export class Stats {
   private readonly dir: string | null;
   private readonly days = new Map<string, Day>();
   private readonly totals = emptyTotals();
+  private readonly countryTotals = new Map<string, CountryTotalStats>();
   private peakOnlineSinceStart = 0;
   private dirty = false;
   private writing: Promise<void> = Promise.resolve();
@@ -217,6 +264,7 @@ export class Stats {
     this.totals.botRounds += input.totalsSinceStart.botRounds;
     this.totals.mobileVisits += input.totalsSinceStart.mobileVisits;
     this.totals.desktopVisits += input.totalsSinceStart.desktopVisits;
+    mergeCountryTotals(this.countryTotals, input.totalsSinceStart.countries);
     this.peakOnlineSinceStart = Math.max(this.peakOnlineSinceStart, input.peakOnlineSinceStart);
     this.dirty = true;
     return { ok: true };
@@ -233,7 +281,10 @@ export class Stats {
       day.desktopVisits += 1;
       this.totals.desktopVisits += 1;
     }
-    this.remember(day, at, req);
+    const country = visitorCountry(req.headers);
+    takeCountry(day.countries, country, emptyCountryDay).visits += 1;
+    takeCountry(this.countryTotals, country, emptyCountryTotal).visits += 1;
+    if (this.remember(day, at, req)) takeCountry(day.countries, country, emptyCountryDay).dau += 1;
     this.dirty = true;
   }
 
@@ -241,11 +292,13 @@ export class Stats {
     const day = this.bucket(at);
     day.wsSessions += 1;
     this.totals.wsSessions += 1;
-    this.remember(day, at, req);
+    if (this.remember(day, at, req)) {
+      takeCountry(day.countries, visitorCountry(req.headers), emptyCountryDay).dau += 1;
+    }
     this.dirty = true;
   }
 
-  noteRound(kind: RoundKind, at = Date.now()): void {
+  noteRound(kind: RoundKind, at = Date.now(), countries: readonly string[] = []): void {
     const day = this.bucket(at);
     day.roundsCompleted += 1;
     this.totals.roundsCompleted += 1;
@@ -255,6 +308,11 @@ export class Stats {
     } else {
       day.botRounds += 1;
       this.totals.botRounds += 1;
+    }
+    for (const code of countries) {
+      const key = canonicalCountry(code);
+      takeCountry(day.countries, key, emptyCountryDay).rounds += 1;
+      takeCountry(this.countryTotals, key, emptyCountryTotal).rounds += 1;
     }
     this.dirty = true;
   }
@@ -288,16 +346,33 @@ export class Stats {
       peakOnlineSinceStart: this.peakOnlineSinceStart,
       timezone: TIMEZONE,
       today: today ? this.publish(todayKey, today) : this.publish(todayKey, emptyDay()),
-      totalsSinceStart: { ...this.totals },
+      totalsSinceStart: this.publicTotals(),
       days,
+      topCountriesToday: rankCountries(today ?? emptyDay()),
       note: NOTE,
     };
   }
 
-  private remember(day: Day, at: number, req: IncomingMessage): void {
+  private publicTotals(): StatsSnapshot["totalsSinceStart"] {
+    return {
+      visits: this.totals.visits,
+      wsSessions: this.totals.wsSessions,
+      roundsCompleted: this.totals.roundsCompleted,
+      humanRounds: this.totals.humanRounds,
+      botRounds: this.totals.botRounds,
+      mobileVisits: this.totals.mobileVisits,
+      desktopVisits: this.totals.desktopVisits,
+      countries: publishCountryTotals(this.countryTotals),
+    };
+  }
+
+  /** True only the first time this visitor is seen today. The hash is kept; the IP is not. */
+  private remember(day: Day, at: number, req: IncomingMessage): boolean {
     const hash = visitorHash(nepalDateKey(at), clientAddress(req), headerValue(req.headers["user-agent"]));
-    if (day.visitors.size >= this.maxVisitors && !day.visitors.has(hash)) return;
+    if (day.visitors.has(hash)) return false;
+    if (day.visitors.size >= this.maxVisitors) return false;
     day.visitors.add(hash);
+    return true;
   }
 
   private bucket(at: number): Day {
@@ -325,7 +400,7 @@ export class Stats {
     return {
       startedAt: new Date(this.startedMs).toISOString(),
       peakOnlineSinceStart: this.peakOnlineSinceStart,
-      totalsSinceStart: { ...this.totals },
+      totalsSinceStart: this.publicTotals(),
       days,
     };
   }
@@ -349,8 +424,17 @@ export class Stats {
         this.totals.botRounds += totals.botRounds;
         this.totals.mobileVisits += totals.mobileVisits;
         this.totals.desktopVisits += totals.desktopVisits;
+        mergeCountryTotals(this.countryTotals, totals.countries);
       } else {
-        Object.assign(this.totals, totals);
+        this.totals.visits = totals.visits;
+        this.totals.wsSessions = totals.wsSessions;
+        this.totals.roundsCompleted = totals.roundsCompleted;
+        this.totals.humanRounds = totals.humanRounds;
+        this.totals.botRounds = totals.botRounds;
+        this.totals.mobileVisits = totals.mobileVisits;
+        this.totals.desktopVisits = totals.desktopVisits;
+        this.countryTotals.clear();
+        mergeCountryTotals(this.countryTotals, totals.countries);
       }
     }
     if (!add) this.days.clear();
@@ -370,6 +454,7 @@ export class Stats {
     day.mobileVisits += saved.mobileVisits;
     day.desktopVisits += saved.desktopVisits;
     day.peakOnline = Math.max(day.peakOnline, saved.peakOnline);
+    mergeCountryDays(day.countries, saved.countries);
     this.days.set(saved.date, day);
   }
 
@@ -385,7 +470,72 @@ export class Stats {
       peakOnline: day.peakOnline,
       mobileVisits: day.mobileVisits,
       desktopVisits: day.desktopVisits,
+      countries: publishCountryDays(day.countries),
     };
+  }
+}
+
+function emptyCountryTotal(): CountryTotalStats {
+  return { visits: 0, rounds: 0 };
+}
+
+function publishCountryDays(map: Map<string, CountryDayStats>): Record<string, CountryDayStats> {
+  const out: Record<string, CountryDayStats> = {};
+  for (const code of [...map.keys()].sort()) {
+    const row = map.get(code);
+    if (!row || (row.visits === 0 && row.dau === 0 && row.rounds === 0)) continue;
+    out[code] = { visits: row.visits, dau: row.dau, rounds: row.rounds };
+  }
+  return out;
+}
+
+function publishCountryTotals(map: Map<string, CountryTotalStats>): Record<string, CountryTotalStats> {
+  const out: Record<string, CountryTotalStats> = {};
+  for (const code of [...map.keys()].sort()) {
+    const row = map.get(code);
+    if (!row || (row.visits === 0 && row.rounds === 0)) continue;
+    out[code] = { visits: row.visits, rounds: row.rounds };
+  }
+  return out;
+}
+
+function rankCountries(day: Day): TopCountry[] {
+  return [...day.countries.entries()]
+    .filter(([, row]) => row.dau > 0 || row.visits > 0 || row.rounds > 0)
+    .map(([code, row]) => ({
+      code,
+      name: code === "unknown" ? "Unknown" : countryName(code),
+      flag: code === "unknown" ? "🏳️" : flagEmoji(code),
+      dau: row.dau,
+      visits: row.visits,
+      rounds: row.rounds,
+    }))
+    .sort((a, b) => b.dau - a.dau || b.visits - a.visits || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
+    .slice(0, 20);
+}
+
+function mergeCountryDays(into: Map<string, CountryDayStats>, raw: unknown): void {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  for (const [code, row] of Object.entries(raw as Record<string, unknown>)) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+    const item = row as Partial<CountryDayStats>;
+    if (!isCount(item.visits) || !isCount(item.dau) || !isCount(item.rounds)) continue;
+    const slot = takeCountry(into, code, emptyCountryDay);
+    slot.visits += item.visits;
+    slot.dau += item.dau;
+    slot.rounds += item.rounds;
+  }
+}
+
+function mergeCountryTotals(into: Map<string, CountryTotalStats>, raw: unknown): void {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  for (const [code, row] of Object.entries(raw as Record<string, unknown>)) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+    const item = row as Partial<CountryTotalStats>;
+    if (!isCount(item.visits) || !isCount(item.rounds)) continue;
+    const slot = takeCountry(into, code, emptyCountryTotal);
+    slot.visits += item.visits;
+    slot.rounds += item.rounds;
   }
 }
 
@@ -463,6 +613,15 @@ const STATS_HTML = `<!doctype html>
       <tbody id="days"></tbody>
     </table>
   </div>
+  <h2>Today by country</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Country</th><th>DAU</th><th>Visits</th><th>Rounds</th></tr>
+      </thead>
+      <tbody id="countries"></tbody>
+    </table>
+  </div>
   <p class="note" id="note">Daily counters are saved on this server and can be carried across a deploy. New visits keep counting on top.</p>
 </main>
 <script>
@@ -481,6 +640,30 @@ const STATS_HTML = `<!doctype html>
     const mins = Math.floor((uptime % 3600) / 60);
     text("meta", (data.timezone || "") + " · up " + hours + "h " + mins + "m · refreshes every 10s");
     text("note", data.note || "");
+    const countries = document.getElementById("countries");
+    const tops = Array.isArray(data.topCountriesToday) ? data.topCountriesToday : [];
+    countries.replaceChildren();
+    if (!tops.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 4;
+      td.textContent = "No country data yet.";
+      tr.append(td);
+      countries.append(tr);
+    } else {
+      for (const row of tops) {
+        const tr = document.createElement("tr");
+        const label = document.createElement("td");
+        label.textContent = (row.flag ? row.flag + " " : "") + (row.name || row.code || "");
+        tr.append(label);
+        for (const value of [row.dau, row.visits, row.rounds]) {
+          const td = document.createElement("td");
+          td.textContent = String(value ?? 0);
+          tr.append(td);
+        }
+        countries.append(tr);
+      }
+    }
     const body = document.getElementById("days");
     const rows = Array.isArray(data.days) ? data.days : [];
     body.replaceChildren();

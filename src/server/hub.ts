@@ -24,6 +24,8 @@ type Player = {
   id: string;
   socket: Socket;
   country: string;
+  /** Cloudflare country at connect. Separate from the flag the player picks. */
+  origin: string;
   roomId?: string;
   recent: RecentPrompts;
   alive: boolean;
@@ -38,6 +40,8 @@ type Player = {
 type Side = {
   id: string;
   country: string;
+  /** Absent for a filled-in partner. Real players keep the country from the upgrade. */
+  origin?: string;
   isBot: boolean;
   strokes: Stroke[];
   done: boolean;
@@ -91,7 +95,7 @@ export class Hub {
   constructor(
     private readonly matchTimeoutMs: number,
     private readonly roundMs: number,
-    private readonly onRound?: (kind: "human" | "bot") => void,
+    private readonly onRound?: (kind: "human" | "bot", countries: string[]) => void,
   ) {}
 
   start(): void {
@@ -115,12 +119,13 @@ export class Hub {
     return this.players.size;
   }
 
-  connect(socket: Socket, country: string): string {
+  connect(socket: Socket, country: string, originCountry?: string): string {
     const id = crypto.randomUUID();
     const player: Player = {
       id,
       socket,
       country,
+      origin: normalizeCountry(originCountry) ?? "unknown",
       recent: emptyRecent(),
       alive: true,
       lastReactAt: 0,
@@ -574,7 +579,8 @@ export class Hub {
       });
     this.sendSideRaw(room.left, revealFor("left"), CRITICAL_BUFFER_BYTES);
     this.sendSideRaw(room.right, revealFor("right"), CRITICAL_BUFFER_BYTES);
-    this.onRound?.(humanMatch ? "human" : "bot");
+    const countries = [room.left, room.right].flatMap((side) => (side.isBot ? [] : [side.origin ?? "unknown"]));
+    this.onRound?.(humanMatch ? "human" : "bot", countries);
     if (room.left.isBot || room.right.isBot) {
       const role: Role = room.left.isBot ? "left" : "right";
       const delays = [900, 1700];
@@ -765,7 +771,7 @@ export class Hub {
 }
 
 function humanSide(player: Player): Side {
-  return { id: player.id, country: player.country, isBot: false, strokes: [], done: false, comments: 0 };
+  return { id: player.id, country: player.country, origin: player.origin, isBot: false, strokes: [], done: false, comments: 0 };
 }
 
 function isReaction(emoji: string): emoji is ReactionEmoji {

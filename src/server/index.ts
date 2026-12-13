@@ -9,7 +9,7 @@ import { Hub } from "./hub.js";
 import { adminAuthorized, attachSponsors, SponsorBoard } from "./sponsors.js";
 import { attachSitePages } from "./sitePages.js";
 import { attachClient } from "./static.js";
-import { attachStats, isHtmlVisit, Stats } from "./stats.js";
+import { attachStats, isHtmlVisit, Stats, visitorCountry } from "./stats.js";
 
 const port = Number(process.env.PORT) || 3000;
 const matchTimeoutMs = Number(process.env.MATCH_TIMEOUT_MS) || MATCH_TIMEOUT_MS;
@@ -30,7 +30,7 @@ const dataDir = process.env.DATA_DIR || "/tmp/halfandhalf-data";
 const stats = new Stats({ dir: dataDir });
 await stats.load();
 stats.startAutosave();
-const hub = new Hub(matchTimeoutMs, roundMs, (kind) => stats.noteRound(kind));
+const hub = new Hub(matchTimeoutMs, roundMs, (kind, countries) => stats.noteRound(kind, Date.now(), countries));
 hub.start();
 attachStats(app, stats, () => hub.online);
 const sponsors = new SponsorBoard({ dir: dataDir });
@@ -95,7 +95,7 @@ app.use((req, _res, next) => {
 wss.on("connection", (ws, req) => {
   stats.noteSocket(req);
   const country = detectCountry(req.headers);
-  const id = hub.connect(ws, country);
+  const id = hub.connect(ws, country, visitorCountry(req.headers));
   stats.noteOnline(hub.online);
   ws.on("message", (data) => {
     try {
