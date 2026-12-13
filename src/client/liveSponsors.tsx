@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
 export type LiveSponsor = {
   slotId: string;
@@ -92,14 +92,14 @@ function SponsorLink({
   );
 }
 
-export function SponsorRibbon() {
+export function SponsorRibbon({ inset = true }: { inset?: boolean }) {
   const ad = useSponsors()["top-ribbon"];
   if (!ad) return null;
   return (
     <SponsorLink
       ad={ad}
       testId="sponsor-ribbon"
-      className="flex min-h-8 shrink-0 items-center justify-center gap-2 bg-ink px-3 pt-[env(safe-area-inset-top)] text-center text-xs font-medium text-paper"
+      className={`flex min-h-8 shrink-0 items-center justify-center gap-2 bg-ink px-3 text-center text-xs font-medium text-paper ${inset ? "pt-[env(safe-area-inset-top)]" : ""}`}
     >
       <span className="text-verm">Featured</span>
       <span className="truncate">
@@ -155,41 +155,117 @@ export function usePngSponsor(): string | null {
 
 const SPONSOR_FORM = "https://tally.so/r/rDlJ9p";
 
-function OpenSpot({
-  testId,
-  title,
-  action,
-  className,
-}: {
-  testId: string;
-  title: string;
-  action: string;
-  className: string;
-}) {
+const CARD_IDS = ["card-1", "card-2", "card-3", "card-4", "card-5", "card-6"] as const;
+
+function tallyLink(testId: string, className: string, delay: string, children: ReactNode) {
   return (
-    <a href={SPONSOR_FORM} target="_blank" rel="noopener noreferrer" data-testid={testId} className={className}>
-      <span className="inline-flex items-center gap-1.5 text-[10px] font-bold tracking-[0.14em] text-[#e85d4a]">
-        <span className="open-dot" aria-hidden="true" />
-        OPEN SPOT
-      </span>
-      <span className="font-semibold text-ink">{title}</span>
-      <span className="font-semibold text-ink/70">{action}</span>
+    <a
+      href={SPONSOR_FORM}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-testid={testId}
+      className={className}
+      style={{ "--shimmer": delay } as CSSProperties}
+    >
+      {children}
     </a>
   );
 }
 
-export function LandingOpenSpot() {
-  const ad = useSponsors()["landing-pill"];
+export function FeaturedOpenRibbon() {
+  const ad = useSponsors()["top-ribbon"];
   if (ad) return null;
   return (
-    <div className="flex shrink-0 justify-center px-4 pb-1">
-      <OpenSpot
-        testId="open-landing"
-        title="Your brand here"
-        action="Sponsor this spot ↗"
-        className="open-spot inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-full px-3 py-1.5 text-[12px] leading-tight sm:text-[13px]"
-      />
+    <div className="mt-1.5 flex shrink-0 justify-center px-3 pb-1">
+      {tallyLink(
+        "open-ribbon",
+        "open-spot open-ribbon inline-flex max-w-full items-center justify-center rounded-full px-4 py-1.5 text-center text-[13px] font-bold text-ink sm:px-5 sm:text-sm",
+        "0.2s",
+        <>
+          <span className="lg:hidden">Featured: Your Brand →</span>
+          <span className="hidden lg:inline">Featured: Your Brand — short pitch →</span>
+        </>,
+      )}
     </div>
+  );
+}
+
+export function UnderPlayOpen() {
+  const ad = useSponsors()["landing-pill"];
+  if (ad) return null;
+  return tallyLink(
+    "open-landing",
+    "open-spot open-play mt-3 flex h-11 w-full max-w-sm items-center justify-center rounded-full text-sm font-bold text-ink",
+    "0.8s",
+    "Your Brand →",
+  );
+}
+
+function Diamond() {
+  return (
+    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-[#3563b8]" aria-hidden="true">
+      <span className="block h-1.5 w-1.5 rotate-45 border border-[#3563b8]" />
+    </span>
+  );
+}
+
+function BrandCard({ slotId, delay }: { slotId: (typeof CARD_IDS)[number]; delay: string }) {
+  const ad = useSponsors()[slotId];
+  if (ad) {
+    return (
+      <a
+        href={ad.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid={`sponsor-${slotId}`}
+        className="brand-card flex min-w-0 items-center gap-2 px-2.5 py-2 text-left"
+      >
+        <Diamond />
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-bold text-ink">{ad.brandName}</span>
+          <span className="block truncate text-[11px] text-ink/55">{ad.tagline || "Sponsored →"}</span>
+        </span>
+      </a>
+    );
+  }
+  return tallyLink(
+    `open-${slotId}`,
+    "brand-card open-spot flex min-w-0 items-center gap-2 px-2.5 py-2 text-left",
+    delay,
+    <>
+      <Diamond />
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-bold text-ink">Your Brand</span>
+        <span className="block truncate text-[11px] text-ink/55">Sponsored →</span>
+      </span>
+    </>,
+  );
+}
+
+export function BrandRail({ side }: { side: "left" | "right" | "row" }) {
+  const ids = side === "left" ? CARD_IDS.slice(0, 3) : side === "right" ? CARD_IDS.slice(3) : CARD_IDS;
+  const cards = ids.map((id) => <BrandCard key={`${side}-${id}`} slotId={id} delay={`${CARD_IDS.indexOf(id) * 0.35}s`} />);
+  if (side === "row") {
+    return (
+      <div className="mt-3 w-full min-[1024px]:hidden">
+        <div className="card-rail p-2">
+          <div className="card-scroll flex gap-2">{cards}</div>
+        </div>
+        <p className="mt-1 text-center text-[11px] tracking-wide text-ink/45">swipe → 6 cards</p>
+      </div>
+    );
+  }
+  return <aside className="card-rail hidden min-h-0 flex-col justify-center gap-2 p-2 min-[1024px]:flex">{cards}</aside>;
+}
+
+export function FooterOpenCredit() {
+  const ad = useSponsors()["footer-credit"];
+  if (ad) return null;
+  return tallyLink(
+    "open-footer",
+    "open-spot open-credit inline-flex items-center justify-center rounded-full px-3 py-1 text-[12px] font-bold text-ink",
+    "1.4s",
+    "Powered by Your Brand →",
   );
 }
 
@@ -198,12 +274,19 @@ export function RevealOpenSpot() {
   if (ad) return null;
   return (
     <div className="mx-auto mt-1 w-full max-w-lg shrink-0 px-1">
-      <OpenSpot
-        testId="open-reveal"
-        title="Your brand on every reveal"
-        action="Sponsor ↗"
-        className="open-spot flex w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-2xl px-3 py-1.5 text-center text-[12px] leading-tight sm:text-[13px]"
-      />
+      {tallyLink(
+        "open-reveal",
+        "open-spot flex w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-2xl px-3 py-1.5 text-center text-[12px] leading-tight sm:text-[13px]",
+        "1s",
+        <>
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-bold tracking-[0.14em] text-[#e85d4a]">
+            <span className="open-dot" aria-hidden="true" />
+            OPEN SPOT
+          </span>
+          <span className="font-semibold text-ink">Your brand on every reveal</span>
+          <span className="font-semibold text-ink/70">Sponsor ↗</span>
+        </>,
+      )}
     </div>
   );
 }

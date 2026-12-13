@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useFooterCredit } from "./liveSponsors";
+import { FooterOpenCredit, useFooterCredit } from "./liveSponsors";
 
 /** Wallet addresses and the official token contract, copied verbatim. */
 const EVM_ADDRESS = "0x3CD9d4B445B486B3997EffE350356Eabf08B0Af6";
@@ -23,50 +23,53 @@ async function copyText(value: string): Promise<void> {
   }
 }
 
-export function QuietFooter() {
+export function QuietFooter({ showOpenCredit = false }: { showOpenCredit?: boolean }) {
   const credit = useFooterCredit();
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <footer className="flex shrink-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-1 text-[13px] text-ink/45">
-        <a
-          href="https://t.me/halfandhalfupdates"
-          target="_blank"
-          rel="noopener noreferrer"
-          data-testid="telegram"
-          className="hover:text-ink"
-        >
-          Telegram
-        </a>
-        <span aria-hidden="true">·</span>
-        <button type="button" data-testid="donate" onClick={() => setOpen(true)} className="hover:text-ink">
-          Support
-        </button>
-        <span aria-hidden="true">·</span>
-        <a
-          href="https://tally.so/r/rDlJ9p"
-          target="_blank"
-          rel="noopener noreferrer"
-          data-testid="sponsor-link"
-          className="hover:text-ink"
-        >
-          Sponsor
-        </a>
-        {credit ? (
-          <>
-            <span aria-hidden="true">·</span>
-            <a
-              href={credit.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="footer-credit"
-              className="hover:text-ink"
-            >
-              Sponsored by {credit.brandName}
-            </a>
-          </>
-        ) : null}
+      <footer className="flex shrink-0 flex-col items-center gap-1.5 px-4 pt-1 pb-[max(0.7rem,env(safe-area-inset-bottom))] text-[13px] text-ink/45 min-[1024px]:flex-row min-[1024px]:flex-wrap min-[1024px]:justify-center">
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <a
+            href="https://t.me/halfandhalfupdates"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="telegram"
+            className="hover:text-ink"
+          >
+            Telegram
+          </a>
+          <span aria-hidden="true">·</span>
+          <button type="button" data-testid="donate" onClick={() => setOpen(true)} className="hover:text-ink">
+            Support
+          </button>
+          <span aria-hidden="true">·</span>
+          <a
+            href="https://tally.so/r/rDlJ9p"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="sponsor-link"
+            className="hover:text-ink"
+          >
+            Sponsor
+          </a>
+          {credit ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <a
+                href={credit.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="footer-credit"
+                className="hover:text-ink"
+              >
+                Sponsored by {credit.brandName}
+              </a>
+            </>
+          ) : null}
+        </div>
+        {!credit && showOpenCredit ? <FooterOpenCredit /> : null}
       </footer>
       {open && <SupportDialog onClose={() => setOpen(false)} />}
     </>

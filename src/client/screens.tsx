@@ -5,7 +5,7 @@ import { CARD_H, CARD_W, FRAME_H, FRAME_Y, downloadCard, paintCard, xIntent, typ
 import { Flag, FlagSwitcher, Logo, OnlinePill } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
-import { LandingOpenSpot, LandingPill, RevealOpenSpot, RevealSponsor, SponsorRibbon, usePngSponsor } from "./liveSponsors";
+import { BrandRail, FeaturedOpenRibbon, LandingPill, RevealOpenSpot, RevealSponsor, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
 import { QuietFooter, TokenCaPill } from "./Support";
 import type { ChatLine, Floater, Phase } from "./useGame";
 
@@ -31,52 +31,58 @@ export function Landing({
   const [friendOpen, setFriendOpen] = useState(false);
   return (
     <main className="flex h-dvh flex-col overflow-hidden">
-      <SponsorRibbon />
       <TokenCaPill />
-      <header className="relative z-20 flex shrink-0 items-center justify-between gap-3 px-5 pt-2 pb-1 sm:px-8 sm:pt-3">
+      <FeaturedOpenRibbon />
+      <SponsorRibbon inset={false} />
+      <header className="relative z-20 flex shrink-0 items-center justify-between gap-3 px-4 pt-1.5 pb-1 sm:px-8 sm:pt-2">
         <Logo onHome={onHome} />
         <div className="flex items-center gap-2">
           <FlagSwitcher country={country} onChange={onCountry} align="end" />
           <OnlinePill count={online} />
         </div>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-5 text-center">
-        <h1 className="font-serif text-[clamp(2.6rem,8vw,5rem)] leading-[0.9] tracking-[-0.04em]">
-          Two strangers.
-          <br />
-          One drawing.
-        </h1>
-        <p className="mt-4 max-w-md text-base text-ink/70 sm:text-lg">
-          <span className="font-serif text-[1.15em] italic text-verm">20 seconds.</span>{" "}
-          <span className="mt-1 block sm:mt-0 sm:inline">Draw your half blind. See what you made.</span>
-        </p>
-        <SplitSketch country={country} />
-        <button
-          type="button"
-          data-testid="start"
-          onClick={onStart}
-          className="mt-6 h-14 w-full max-w-sm rounded-full bg-ink text-lg font-semibold text-paper shadow-[0_6px_0_#e23a2b] transition active:translate-y-[3px] active:shadow-[0_2px_0_#e23a2b]"
-        >
-          Draw with a Stranger
-        </button>
-        <button
-          type="button"
-          data-testid="friend"
-          onClick={() => setFriendOpen(true)}
-          className="mt-3 h-12 w-full max-w-sm rounded-full border-2 border-ink bg-white text-base font-semibold"
-        >
-          Play with a friend
-        </button>
-        {notice && (
-          <p data-testid="room-error" className="mt-4 max-w-sm text-sm font-medium text-verm">
-            {notice}
+      <div className="grid min-h-0 flex-1 grid-cols-1 items-center min-[1024px]:grid-cols-[minmax(0,210px)_minmax(0,1fr)_minmax(0,210px)] min-[1024px]:gap-4 min-[1024px]:px-5">
+        <BrandRail side="left" />
+        <div className="flex min-h-0 flex-col items-center justify-center px-4 text-center">
+          <h1 className="font-serif text-[clamp(2.05rem,7vw,4.4rem)] leading-[0.9] tracking-[-0.04em]">
+            Two strangers.
+            <br />
+            One drawing.
+          </h1>
+          <p className="mt-2 max-w-md text-sm text-ink/70 sm:mt-3 sm:text-lg">
+            <span className="font-serif text-[1.15em] italic text-verm">20 seconds.</span>{" "}
+            <span className="mt-1 block sm:mt-0 sm:inline">Draw your half blind. See what you made.</span>
           </p>
-        )}
-        <p className="mt-4 text-xs font-medium tracking-wide text-ink/45">No signup · Instant</p>
-        <LandingPill />
+          <SplitSketch country={country} />
+          <button
+            type="button"
+            data-testid="start"
+            onClick={onStart}
+            className="mt-3 h-12 w-full max-w-sm rounded-full bg-ink text-base font-semibold text-paper shadow-[0_5px_0_#e23a2b] transition active:translate-y-[2px] active:shadow-[0_2px_0_#e23a2b] sm:mt-4 sm:h-14 sm:text-lg"
+          >
+            Draw with a Stranger
+          </button>
+          <button
+            type="button"
+            data-testid="friend"
+            onClick={() => setFriendOpen(true)}
+            className="mt-2 h-11 w-full max-w-sm rounded-full border-2 border-ink bg-white text-sm font-semibold sm:mt-3 sm:h-12 sm:text-base"
+          >
+            Play with a friend
+          </button>
+          {notice && (
+            <p data-testid="room-error" className="mt-3 max-w-sm text-sm font-medium text-verm">
+              {notice}
+            </p>
+          )}
+          <p className="mt-2 text-xs font-medium tracking-wide text-ink/45 sm:mt-3">No signup · Instant</p>
+          <LandingPill />
+          <UnderPlayOpen />
+          <BrandRail side="row" />
+        </div>
+        <BrandRail side="right" />
       </div>
-      <LandingOpenSpot />
-      <QuietFooter />
+      <QuietFooter showOpenCredit />
       {friendOpen && <FriendDialog onClose={() => setFriendOpen(false)} onCreate={onFriend} onJoin={onJoin} />}
     </main>
   );
@@ -164,7 +170,7 @@ function FriendDialog({
 
 function SplitSketch({ country }: { country: string }) {
   return (
-    <div className="relative mt-5 w-[min(100%,300px)] overflow-hidden rounded-[22px] border-2 border-ink bg-card shadow-[7px_7px_0_#1a120b] aspect-[5/3] sm:mt-6 sm:w-[min(100%,340px)]">
+    <div className="relative mt-2 w-[min(100%,220px)] overflow-hidden rounded-[22px] border-2 border-ink bg-card shadow-[6px_6px_0_#1a120b] aspect-[5/3] sm:mt-3 sm:w-[min(100%,280px)] min-[1024px]:mt-4 min-[1024px]:w-[min(100%,320px)]">
       <div className="absolute inset-y-3 left-1/2 border-l-2 border-dashed border-ink/70" />
       <div className="grid h-full grid-cols-2">
         <div className="flex items-center justify-center">

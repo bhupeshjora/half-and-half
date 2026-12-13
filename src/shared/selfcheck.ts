@@ -665,8 +665,8 @@ assert.equal(afterCarry.totalsSinceStart.roundsCompleted, 4);
 assert.equal(reloaded.restore({}).ok, false);
 rmSync(statsDir, { recursive: true, force: true });
 
-assert.equal(SPONSOR_SLOTS.length, 5);
-assert.equal(SPONSOR_SLOTS.some((slot) => slot.id.startsWith("card-")), false);
+assert.equal(SPONSOR_SLOTS.length, 11);
+assert.equal(SPONSOR_SLOTS.filter((slot) => slot.id.startsWith("card-")).length, 6);
 assert.deepEqual(
   SPONSOR_SLOTS.map((slot) => [slot.id, slot.startingUsd]),
   [
@@ -674,6 +674,12 @@ assert.deepEqual(
     ["png-watermark", 250],
     ["reveal-card", 200],
     ["landing-pill", 125],
+    ["card-1", 60],
+    ["card-2", 60],
+    ["card-3", 60],
+    ["card-4", 60],
+    ["card-5", 60],
+    ["card-6", 60],
     ["footer-credit", 50],
   ],
 );
@@ -783,8 +789,8 @@ assert.equal(approvedHttp.status, 200);
 const catalog = await fetch(`http://127.0.0.1:${sponsorPort}/api/sponsors`);
 assert.equal(catalog.headers.get("cache-control"), "no-store");
 const catalogBody = (await catalog.json()) as { active: { slotId: string }[]; slots: { id: string }[] };
-assert.equal(catalogBody.slots.length, 5);
-assert.equal(catalogBody.slots.some((slot) => slot.id.startsWith("card-")), false);
+assert.equal(catalogBody.slots.length, 11);
+assert.equal(catalogBody.slots.filter((slot) => slot.id.startsWith("card-")).length, 6);
 assert.equal(catalogBody.active.some((slot) => slot.slotId === "reveal-card"), true);
 assert.equal(JSON.stringify(catalogBody).includes(secret), false);
 const page = await fetch(`http://127.0.0.1:${sponsorPort}/sponsor`);

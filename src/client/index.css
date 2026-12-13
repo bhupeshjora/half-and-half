@@ -87,7 +87,49 @@ a {
   overflow: hidden;
   border: 1.5px dashed rgba(26, 18, 11, 0.55);
   background: #fffdf8;
-  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.open-ribbon {
+  border: 1.5px dashed #b9821d;
+  background: #fbf2de;
+}
+
+.open-play {
+  border: 1.5px dashed #d65446;
+  background: #fceae7;
+}
+
+.open-credit {
+  border: 1.5px dashed #1f8a8a;
+  background: #e4f4f3;
+}
+
+.card-rail {
+  border: 1.5px dashed rgba(53, 99, 184, 0.45);
+  background: rgba(53, 99, 184, 0.04);
+  border-radius: 16px;
+}
+
+.brand-card {
+  border: 1.5px solid #3563b8;
+  background: #fff;
+  border-radius: 12px;
+}
+
+.card-scroll {
+  scroll-snap-type: x mandatory;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.card-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.card-scroll > a {
+  scroll-snap-align: start;
+  flex: 0 0 calc(50% - 0.35rem);
 }
 
 .open-spot > * {
@@ -99,16 +141,16 @@ a {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(115deg, transparent 38%, rgba(255, 253, 248, 0.95) 50%, transparent 62%);
+  background: linear-gradient(115deg, transparent 38%, rgba(255, 253, 248, 0.92) 50%, transparent 62%);
   transform: translateX(-130%);
   animation: open-shimmer 4.8s ease-in-out infinite;
+  animation-delay: var(--shimmer, 0s);
   pointer-events: none;
 }
 
 .open-spot:hover {
-  transform: translateY(-1px);
-  border-color: #1a120b;
-  background: #fff;
+  transform: translateY(-1.5px);
+  box-shadow: 0 8px 18px rgba(26, 18, 11, 0.08);
 }
 
 .open-dot {

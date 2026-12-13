@@ -43,6 +43,48 @@ export const SPONSOR_SLOTS = [
     badge: "Desktop + Mobile",
   },
   {
+    id: "card-1",
+    name: "Sponsor Card #1",
+    startingUsd: 60,
+    where: "Left rail on desktop, swipe row on mobile",
+    badge: "Desktop + Mobile",
+  },
+  {
+    id: "card-2",
+    name: "Sponsor Card #2",
+    startingUsd: 60,
+    where: "Left rail on desktop, swipe row on mobile",
+    badge: "Desktop + Mobile",
+  },
+  {
+    id: "card-3",
+    name: "Sponsor Card #3",
+    startingUsd: 60,
+    where: "Left rail on desktop, swipe row on mobile",
+    badge: "Desktop + Mobile",
+  },
+  {
+    id: "card-4",
+    name: "Sponsor Card #4",
+    startingUsd: 60,
+    where: "Right rail on desktop, swipe row on mobile",
+    badge: "Desktop + Mobile",
+  },
+  {
+    id: "card-5",
+    name: "Sponsor Card #5",
+    startingUsd: 60,
+    where: "Right rail on desktop, swipe row on mobile",
+    badge: "Desktop + Mobile",
+  },
+  {
+    id: "card-6",
+    name: "Sponsor Card #6",
+    startingUsd: 60,
+    where: "Right rail on desktop, swipe row on mobile",
+    badge: "Desktop + Mobile",
+  },
+  {
     id: "footer-credit",
     name: "Site-Wide Footer Credit",
     startingUsd: 50,
@@ -325,7 +367,7 @@ function parseBid(
 ): { ok: true; value: Omit<Bid, "id" | "createdAt" | "status"> } | { ok: false; status: number; error: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, status: 400, error: "Send a JSON bid." };
   const input = body as Record<string, unknown>;
-  if (!isSlotId(input.slotId)) return { ok: false, status: 400, error: "Pick one of the five slots." };
+  if (!isSlotId(input.slotId)) return { ok: false, status: 400, error: "Pick one of the listed slots." };
   const brandName = bounded(input.brandName, 32, true);
   if (!brandName) return { ok: false, status: 400, error: "Brand name is required (32 characters max)." };
   const tagline = bounded(input.tagline, 56, false);

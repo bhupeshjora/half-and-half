@@ -68,7 +68,7 @@ export const SPONSOR_HTML = `<!doctype html>
       <h1>Sponsor the <span>20-second</span> drawing table.</h1>
     </div>
   </header>
-  <p class="lede">Five placements, on desktop and on the phone. A day on the site goes to the highest approved bid, in $25 steps. Nothing goes live until we accept it.</p>
+  <p class="lede">Placements on desktop and on the phone. A day on the site goes to the highest approved bid, in $25 steps. Nothing goes live until we accept it.</p>
   <section class="proof" id="proof">
     <article><b id="online">–</b><em>Live online players</em></article>
     <article><b id="dau">–</b><em>Today's unique visitors</em></article>
@@ -92,7 +92,7 @@ export const SPONSOR_HTML = `<!doctype html>
       <span>Mobile landing + reveal</span>
     </button>
   </div>
-  <h2>The five slots</h2>
+  <h2>The slots</h2>
   <section class="grid" id="slots"></section>
   <form id="bid-form">
     <h2>Place a bid</h2>
