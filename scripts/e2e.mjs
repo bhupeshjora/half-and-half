@@ -29,6 +29,7 @@ try {
   await runFriends(browser);
   await runSolo(browser);
   await runDesktopLanding(browser);
+  await runLandingOverlap(browser);
   await browser.close();
   console.log("e2e ok");
 } finally {
@@ -165,8 +166,8 @@ async function runHome(browser) {
   await p1.getByTestId("home").waitFor();
   if (await p1.getByText(/ghost|bot/i).count()) throw new Error("fallback mentioned on the landing page");
   const start = await p1.getByTestId("start").boundingBox();
-  const vp = p1.viewportSize();
-  if (!start || !vp || start.y + start.height > vp.height) throw new Error("landing button is below the fold");
+  const footer = await p1.getByTestId("landing-footer").boundingBox();
+  if (!start || !footer || start.y + start.height > footer.y) throw new Error("landing button overlaps the footer");
   await Promise.all([p1.getByTestId("start").click(), p2.getByTestId("start").click()]);
   await p1.getByTestId("role").waitFor({ timeout: 1500 });
   await p2.getByTestId("role").waitFor({ timeout: 1500 });
@@ -272,12 +273,19 @@ async function runToken(browser) {
   if ((await pump.getAttribute("target")) !== "_blank") throw new Error("pump target mismatch");
   const rel = await pump.getAttribute("rel");
   if (!rel?.includes("noopener") || !rel.includes("noreferrer")) throw new Error(`pump rel mismatch: ${rel}`);
-  const fit = await page.evaluate(() => ({
-    sh: document.documentElement.scrollHeight,
-    ch: document.documentElement.clientHeight,
-    bottom: document.querySelector("[data-testid=token-ca]").getBoundingClientRect().bottom,
-  }));
-  if (fit.sh > fit.ch + 1 || fit.bottom > fit.ch) throw new Error(`token strip overflow ${JSON.stringify(fit)}`);
+  const fit = await page.evaluate(() => {
+    const pill = document.querySelector("[data-testid=token-ca]");
+    const box = pill.getBoundingClientRect();
+    return {
+      position: getComputedStyle(pill).position,
+      top: box.top,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    };
+  });
+  if (fit.position === "fixed" || fit.position === "absolute") throw new Error(`token pill out of flow ${fit.position}`);
+  if (fit.top < 0) throw new Error(`token pill clipped ${JSON.stringify(fit)}`);
+  if (fit.scrollWidth > fit.clientWidth + 1) throw new Error(`horizontal overflow ${JSON.stringify(fit)}`);
   await page.getByTestId("copy-ca").click();
   await page.getByText("Copied ✓").waitFor();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -322,8 +330,15 @@ async function runChat(browser) {
   await p1.getByTestId("home").click();
   await p2.getByTestId("partner-left").waitFor({ timeout: 3000 });
   if (await p2.getByTestId("chat-input").isEnabled()) throw new Error("input enabled after partner left");
-  const fit = await p2.evaluate(() => document.documentElement.scrollHeight <= document.documentElement.clientHeight + 1);
-  if (!fit) throw new Error("reveal chat overflowed");
+  const fit = await p2.evaluate(() => {
+    const reveal = document.querySelector("[data-testid=reveal]");
+    const chat = document.querySelector("[data-testid=chat]").getBoundingClientRect();
+    const next = document.querySelector("[data-testid=next]").getBoundingClientRect();
+    const overlap = chat.top < next.bottom - 1 && next.top < chat.bottom - 1 && chat.left < next.right - 1 && next.left < chat.right - 1;
+    return { overflowY: getComputedStyle(reveal).overflowY, overlap, chatTop: chat.top, nextBottom: next.bottom };
+  });
+  if (fit.overflowY === "hidden") throw new Error(`reveal is not scrollable ${JSON.stringify(fit)}`);
+  if (fit.overlap) throw new Error(`reveal chat overlapped controls ${JSON.stringify(fit)}`);
   console.log("chat ok");
   await left.close();
   await right.close();
@@ -433,11 +448,88 @@ async function runDesktopLanding(browser) {
   await page.goto(BASE);
   await page.getByTestId("start").waitFor();
   const start = await page.getByTestId("start").boundingBox();
-  const vp = page.viewportSize();
-  if (!start || !vp || start.y + start.height > vp.height) throw new Error("desktop landing button is below the fold");
+  const footer = await page.getByTestId("landing-footer").boundingBox();
+  if (!start || !footer || start.y + start.height > footer.y) throw new Error("desktop landing button overlaps the footer");
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${ARTIFACTS}/landing-desktop.png` });
   await context.close();
+}
+
+async function runLandingOverlap(browser) {
+  const viewports = [
+    { width: 1280, height: 680, name: "1280x680" },
+    { width: 390, height: 560, name: "390x560" },
+    { width: 390, height: 844, name: "390x844" },
+    { width: 360, height: 640, name: "360x640" },
+  ];
+  for (const vp of viewports) {
+    const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+    const page = await context.newPage();
+    await page.goto(BASE);
+    await page.getByTestId("landing").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const report = await page.evaluate(() => {
+      const landing = document.querySelector("[data-testid=landing]");
+      const style = getComputedStyle(landing);
+      const ids = ["landing-top", "landing-header", "landing-hero", "landing-footer"];
+      const sections = ids.map((id) => {
+        const rect = document.querySelector(`[data-testid=${id}]`).getBoundingClientRect();
+        return { id, top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+      });
+      const gaps = [];
+      for (let i = 0; i < sections.length - 1; i += 1) {
+        gaps.push({
+          from: sections[i].id,
+          to: sections[i + 1].id,
+          gap: sections[i + 1].top - sections[i].bottom,
+        });
+      }
+      const visible = [...landing.querySelectorAll("[data-testid]")].flatMap((el) => {
+        const computed = getComputedStyle(el);
+        if (computed.display === "none" || computed.visibility === "hidden") return [];
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) return [];
+        return [{ el, id: el.getAttribute("data-testid"), top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right }];
+      });
+      const hits = [];
+      for (let i = 0; i < visible.length; i += 1) {
+        for (let j = i + 1; j < visible.length; j += 1) {
+          const a = visible[i];
+          const b = visible[j];
+          if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+          const separated = a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5 || a.right <= b.left + 0.5 || b.right <= a.left + 0.5;
+          if (separated) continue;
+          hits.push(`${a.id} ∩ ${b.id}`);
+        }
+      }
+      const pinned = ["landing-top", "landing-header", "landing-hero", "landing-footer", "token-ca", "open-ribbon", "open-landing", "open-footer"]
+        .flatMap((id) => {
+          const el = document.querySelector(`[data-testid=${id}]`);
+          if (!el) return [];
+          const position = getComputedStyle(el).position;
+          return position === "fixed" || position === "absolute" ? [`${id}:${position}`] : [];
+        });
+      return {
+        overflowY: style.overflowY,
+        height: style.height,
+        minHeight: style.minHeight,
+        gaps,
+        hits,
+        pinned,
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    if (report.pinned.length) throw new Error(`${vp.name} pinned landing chrome: ${report.pinned.join(", ")}`);
+    if (report.overflowY === "hidden") throw new Error(`${vp.name} landing cannot scroll`);
+    if (report.overflowX > 1) throw new Error(`${vp.name} horizontal overflow ${report.overflowX}`);
+    for (const gap of report.gaps) {
+      if (gap.gap < 1) throw new Error(`${vp.name} ${gap.from} overlaps ${gap.to} by ${-gap.gap}px`);
+    }
+    if (report.hits.length) throw new Error(`${vp.name} overlapping elements: ${report.hits.join(", ")}`);
+    const gapText = report.gaps.map((gap) => `${gap.from}->${gap.to} ${gap.gap.toFixed(1)}px`).join("; ");
+    console.log(`overlap ${vp.name} ${gapText}; overflowX=${report.overflowX}`);
+    await context.close();
+  }
 }
 
 async function squiggle(page, x0, y0, x1, y1) {

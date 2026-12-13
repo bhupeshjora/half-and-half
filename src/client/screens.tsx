@@ -30,20 +30,34 @@ export function Landing({
 }) {
   const [friendOpen, setFriendOpen] = useState(false);
   return (
-    <main className="flex h-dvh flex-col overflow-hidden">
-      <TokenCaPill />
-      <FeaturedOpenRibbon />
-      <SponsorRibbon inset={false} />
-      <header className="relative z-20 flex shrink-0 items-center justify-between gap-3 px-4 pt-1.5 pb-1 sm:px-8 sm:pt-2">
+    <main
+      data-testid="landing"
+      className="flex h-auto min-h-dvh w-full flex-col gap-3 overflow-x-hidden overflow-y-auto"
+    >
+      <div
+        data-testid="landing-top"
+        className="flex shrink-0 flex-col items-center gap-2 px-3 pt-[max(12px,env(safe-area-inset-top))]"
+      >
+        <TokenCaPill />
+        <FeaturedOpenRibbon />
+        <SponsorRibbon inset={false} />
+      </div>
+      <header
+        data-testid="landing-header"
+        className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-8"
+      >
         <Logo onHome={onHome} />
         <div className="flex items-center gap-2">
           <FlagSwitcher country={country} onChange={onCountry} align="end" />
           <OnlinePill count={online} />
         </div>
       </header>
-      <div className="grid min-h-0 flex-1 grid-cols-1 items-center min-[1024px]:grid-cols-[minmax(0,210px)_minmax(0,1fr)_minmax(0,210px)] min-[1024px]:gap-4 min-[1024px]:px-5">
+      <div
+        data-testid="landing-hero"
+        className="my-auto grid w-full shrink-0 grid-cols-1 items-center gap-4 min-[1024px]:grid-cols-[minmax(0,210px)_minmax(0,1fr)_minmax(0,210px)] min-[1024px]:px-5"
+      >
         <BrandRail side="left" />
-        <div className="flex min-h-0 flex-col items-center justify-center px-4 text-center">
+        <div className="flex w-full flex-col items-center px-4 text-center">
           <h1 className="font-serif text-[clamp(2.05rem,7vw,4.4rem)] leading-[0.9] tracking-[-0.04em]">
             Two strangers.
             <br />
@@ -562,10 +576,10 @@ export function RevealScreen({
   return (
     <main
       data-testid="reveal"
-      className="flex h-dvh flex-col overflow-hidden px-4 pt-[max(0.85rem,env(safe-area-inset-top))]"
+      className="flex h-auto min-h-dvh w-full flex-col overflow-x-hidden overflow-y-auto px-4 pt-[max(12px,env(safe-area-inset-top))] pb-[max(16px,env(safe-area-inset-bottom))]"
     >
       <SponsorRibbon />
-      <div className="mx-auto flex min-h-0 w-full max-w-lg flex-1 flex-col items-center">
+      <div className="mx-auto flex w-full max-w-lg shrink-0 flex-col items-center">
         <div className="mb-4 flex w-full shrink-0">
           <Logo onHome={onHome} />
         </div>
@@ -573,10 +587,10 @@ export function RevealScreen({
           Draw: {reveal.prompt}. Left {reveal.left.country} {countryName(reveal.left.country)}. Right {reveal.right.country}{" "}
           {countryName(reveal.right.country)}. {flagEmoji(reveal.left.country)} {flagEmoji(reveal.right.country)}
         </p>
-        <div className="flex min-h-0 w-full flex-1 items-start justify-center [container-type:size]">
+        <div className="flex w-full shrink-0 justify-center">
           <div
-            className="relative"
-            style={{ width: `min(100cqw, calc(100cqh * ${CARD_W} / ${CARD_H}))` }}
+            className="relative w-full"
+            style={{ maxWidth: `min(100%, calc(62dvh * ${CARD_W} / ${CARD_H}))` }}
           >
           <canvas
             ref={canvasRef}

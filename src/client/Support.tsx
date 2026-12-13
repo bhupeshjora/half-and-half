@@ -29,7 +29,10 @@ export function QuietFooter({ showOpenCredit = false }: { showOpenCredit?: boole
 
   return (
     <>
-      <footer className="flex shrink-0 flex-col items-center gap-1.5 px-4 pt-1 pb-[max(0.7rem,env(safe-area-inset-bottom))] text-[13px] text-ink/45 min-[1024px]:flex-row min-[1024px]:flex-wrap min-[1024px]:justify-center">
+      <footer
+        data-testid={showOpenCredit ? "landing-footer" : undefined}
+        className="flex shrink-0 flex-col items-center gap-2 px-4 pt-4 pb-[max(20px,env(safe-area-inset-bottom))] text-[13px] text-ink/45 min-[1024px]:flex-row min-[1024px]:flex-wrap min-[1024px]:justify-center"
+      >
         <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <a
             href="https://t.me/halfandhalfupdates"
@@ -160,7 +163,7 @@ export function TokenCaPill() {
     return () => window.clearTimeout(timer);
   }, [copied]);
   return (
-    <div className="flex shrink-0 justify-center px-3 pt-[max(0.4rem,env(safe-area-inset-top))]">
+    <div className="flex shrink-0 justify-center">
       <div
         data-testid="token-ca"
         title={TOKEN_CA}

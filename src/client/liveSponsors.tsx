@@ -132,7 +132,7 @@ export function RevealSponsor() {
     <SponsorLink
       ad={ad}
       testId="reveal-sponsor"
-      className="mt-2 flex w-full shrink-0 items-center justify-between gap-3 rounded-2xl border border-ink/10 bg-white px-3 py-2 text-left min-[1180px]:fixed min-[1180px]:top-24 min-[1180px]:right-5 min-[1180px]:mt-0 min-[1180px]:w-60 min-[1180px]:flex-col min-[1180px]:items-start"
+      className="mt-2 flex w-full shrink-0 items-center justify-between gap-3 rounded-2xl border border-ink/10 bg-white px-3 py-2 text-left"
     >
       <span className="text-[10px] font-semibold tracking-[0.14em] text-ink/45 uppercase">Sponsor</span>
       <span className="min-w-0">
@@ -176,7 +176,7 @@ export function FeaturedOpenRibbon() {
   const ad = useSponsors()["top-ribbon"];
   if (ad) return null;
   return (
-    <div className="mt-1.5 flex shrink-0 justify-center px-3 pb-1">
+    <div className="flex shrink-0 justify-center">
       {tallyLink(
         "open-ribbon",
         "open-spot open-ribbon inline-flex max-w-full items-center justify-center rounded-full px-4 py-1.5 text-center text-[13px] font-bold text-ink sm:px-5 sm:text-sm",
