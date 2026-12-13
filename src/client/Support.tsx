@@ -44,7 +44,13 @@ export function QuietFooter() {
           Support
         </button>
         <span aria-hidden="true">·</span>
-        <a href="/sponsor" data-testid="sponsor-link" className="hover:text-ink">
+        <a
+          href="https://tally.so/r/rDlJ9p"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="sponsor-link"
+          className="hover:text-ink"
+        >
           Sponsor
         </a>
         {credit ? (
