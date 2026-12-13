@@ -267,6 +267,11 @@ async function runToken(browser) {
   if (!shown.includes("$HALF")) throw new Error(`token label missing: ${shown}`);
   const title = await page.getByTestId("token-ca").getAttribute("title");
   if (title !== ca) throw new Error(`title CA mismatch: ${title}`);
+  const pump = page.getByTestId("pump-fun");
+  if ((await pump.getAttribute("href")) !== `https://pump.fun/coin/${ca}`) throw new Error("pump url mismatch");
+  if ((await pump.getAttribute("target")) !== "_blank") throw new Error("pump target mismatch");
+  const rel = await pump.getAttribute("rel");
+  if (!rel?.includes("noopener") || !rel.includes("noreferrer")) throw new Error(`pump rel mismatch: ${rel}`);
   const fit = await page.evaluate(() => ({
     sh: document.documentElement.scrollHeight,
     ch: document.documentElement.clientHeight,

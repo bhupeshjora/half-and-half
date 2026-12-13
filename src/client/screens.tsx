@@ -32,7 +32,8 @@ export function Landing({
   return (
     <main className="flex h-dvh flex-col overflow-hidden">
       <SponsorRibbon />
-      <header className="relative z-20 flex shrink-0 items-center justify-between gap-3 px-5 pb-2 pt-[max(1.15rem,env(safe-area-inset-top))] sm:px-8">
+      <TokenCaPill />
+      <header className="relative z-20 flex shrink-0 items-center justify-between gap-3 px-5 pt-2 pb-1 sm:px-8 sm:pt-3">
         <Logo onHome={onHome} />
         <div className="flex items-center gap-2">
           <FlagSwitcher country={country} onChange={onCountry} align="end" />
@@ -74,7 +75,6 @@ export function Landing({
         <p className="mt-4 text-xs font-medium tracking-wide text-ink/45">No signup · Instant</p>
         <LandingPill />
       </div>
-      <TokenCaPill />
       <QuietFooter />
       {friendOpen && <FriendDialog onClose={() => setFriendOpen(false)} onCreate={onFriend} onJoin={onJoin} />}
     </main>

@@ -5,6 +5,7 @@ import { useFooterCredit } from "./liveSponsors";
 const EVM_ADDRESS = "0x3CD9d4B445B486B3997EffE350356Eabf08B0Af6";
 const SOL_ADDRESS = "E81vuXe3iddgBkm3eoATyKPUhKyk4VreJxeKZhiZJ2cg";
 export const TOKEN_CA = "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump";
+export const PUMP_URL = `https://pump.fun/coin/${TOKEN_CA}`;
 
 async function copyText(value: string): Promise<void> {
   try {
@@ -150,15 +151,17 @@ export function TokenCaPill() {
     return () => window.clearTimeout(timer);
   }, [copied]);
   return (
-    <div className="flex shrink-0 justify-center px-3 pt-2">
+    <div className="flex shrink-0 justify-center px-3 pt-[max(0.4rem,env(safe-area-inset-top))]">
       <div
         data-testid="token-ca"
         title={TOKEN_CA}
-        className="flex max-w-full items-center gap-1.5 rounded-full border-2 border-ink bg-white py-1 pl-1 pr-1 shadow-[3px_3px_0_#1a120b]"
+        className="flex max-w-full items-center gap-1 rounded-full border-2 border-ink bg-white py-0.5 pl-0.5 pr-0.5 shadow-[3px_3px_0_#1a120b] sm:gap-1.5 sm:py-1 sm:pl-1 sm:pr-1"
       >
-        <span className="rounded-full bg-ink px-2.5 py-1.5 text-xs font-bold tracking-wide text-[#FAF6EE]">$HALF</span>
-        <span className="text-[11px] font-bold tracking-wide text-ink sm:text-xs">CA:</span>
-        <code title={TOKEN_CA} className="min-w-0 truncate font-mono text-[12px] leading-none text-ink sm:text-[13px]">
+        <span className="rounded-full bg-ink px-2 py-1 text-[11px] font-bold tracking-wide text-[#FAF6EE] sm:px-2.5 sm:py-1.5 sm:text-xs">
+          $HALF
+        </span>
+        <span className="text-[10px] font-bold tracking-wide text-ink sm:text-xs">CA:</span>
+        <code title={TOKEN_CA} className="min-w-0 truncate font-mono text-[11px] leading-none text-ink sm:text-[13px]">
           <span className="sm:hidden">{SHORT_CA}</span>
           <span className="hidden sm:inline">{TOKEN_CA}</span>
         </code>
@@ -168,10 +171,19 @@ export function TokenCaPill() {
           onClick={() => {
             void copyText(TOKEN_CA).then(() => setCopied(true));
           }}
-          className="ml-0.5 grid h-10 min-w-[4.75rem] shrink-0 place-items-center rounded-full bg-ink px-3 text-xs font-semibold text-[#FAF6EE]"
+          className="grid h-8 shrink-0 place-items-center rounded-full bg-ink px-2.5 text-[11px] font-semibold text-[#FAF6EE] sm:h-9 sm:px-3 sm:text-xs"
         >
           {copied ? "Copied ✓" : "Copy"}
         </button>
+        <a
+          href={PUMP_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="pump-fun"
+          className="grid h-8 shrink-0 place-items-center rounded-full border border-ink/15 bg-[#FAF6EE] px-2 text-[11px] font-semibold text-ink sm:h-9 sm:px-3 sm:text-xs"
+        >
+          pump.fun ↗
+        </a>
       </div>
     </div>
   );
