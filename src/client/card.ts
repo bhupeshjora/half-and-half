@@ -20,6 +20,8 @@ export type CardData = {
   rightCountry: string;
   leftFlag: CanvasImageSource | null;
   rightFlag: CanvasImageSource | null;
+  /** Baked into the downloaded PNG only. Absent when the slot is empty. */
+  sponsor?: string;
 };
 
 const PAPER = "#F4EFE4";
@@ -91,11 +93,16 @@ export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: nu
   ctx.stroke();
 
   drawFlagRow(ctx, data, 1120);
-  ctx.textAlign = "right";
   ctx.textBaseline = "alphabetic";
   ctx.font = "500 28px Outfit, sans-serif";
   ctx.fillStyle = "rgba(26, 18, 11, 0.48)";
-  ctx.fillText("half & half", CARD_W - 88, 1228);
+  if (data.sponsor) {
+    ctx.textAlign = "center";
+    ctx.fillText(`halfandhalf.art · sponsored by ${data.sponsor}`, CARD_W / 2, 1228);
+  } else {
+    ctx.textAlign = "right";
+    ctx.fillText("half & half", CARD_W - 88, 1228);
+  }
   ctx.restore();
 }
 
@@ -224,6 +231,7 @@ export async function downloadCard(data: {
   right: Stroke[];
   leftCountry: string;
   rightCountry: string;
+  sponsor?: string;
 }): Promise<void> {
   await document.fonts.ready;
   await Promise.all([

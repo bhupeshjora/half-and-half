@@ -20,6 +20,8 @@ export type DayStats = {
   humanRounds: number;
   botRounds: number;
   peakOnline: number;
+  mobileVisits: number;
+  desktopVisits: number;
 };
 
 export type StatsSnapshot = {
@@ -35,6 +37,8 @@ export type StatsSnapshot = {
     roundsCompleted: number;
     humanRounds: number;
     botRounds: number;
+    mobileVisits: number;
+    desktopVisits: number;
   };
   days: DayStats[];
   note: typeof NOTE;
@@ -48,6 +52,8 @@ type Day = {
   humanRounds: number;
   botRounds: number;
   peakOnline: number;
+  mobileVisits: number;
+  desktopVisits: number;
 };
 
 type Totals = StatsSnapshot["totalsSinceStart"];
@@ -61,11 +67,18 @@ function emptyDay(): Day {
     humanRounds: 0,
     botRounds: 0,
     peakOnline: 0,
+    mobileVisits: 0,
+    desktopVisits: 0,
   };
 }
 
 function emptyTotals(): Totals {
-  return { visits: 0, wsSessions: 0, roundsCompleted: 0, humanRounds: 0, botRounds: 0 };
+  return { visits: 0, wsSessions: 0, roundsCompleted: 0, humanRounds: 0, botRounds: 0, mobileVisits: 0, desktopVisits: 0 };
+}
+
+/** Phone and tablet user-agents count as mobile. Everything else is desktop. */
+export function deviceKind(userAgent: string): "mobile" | "desktop" {
+  return /Android|iPhone|iPad|iPod|Mobile|IEMobile|Opera Mini|BlackBerry/i.test(userAgent) ? "mobile" : "desktop";
 }
 
 export function nepalDateKey(now: number): string {
@@ -124,6 +137,13 @@ export class Stats {
     const day = this.bucket(at);
     day.visits += 1;
     this.totals.visits += 1;
+    if (deviceKind(headerValue(req.headers["user-agent"])) === "mobile") {
+      day.mobileVisits += 1;
+      this.totals.mobileVisits += 1;
+    } else {
+      day.desktopVisits += 1;
+      this.totals.desktopVisits += 1;
+    }
     this.remember(day, at, req);
   }
 
@@ -207,6 +227,8 @@ export class Stats {
       humanRounds: day.humanRounds,
       botRounds: day.botRounds,
       peakOnline: day.peakOnline,
+      mobileVisits: day.mobileVisits,
+      desktopVisits: day.desktopVisits,
     };
   }
 }

@@ -6,6 +6,7 @@ import { WebSocketServer } from "ws";
 import { MATCH_TIMEOUT_MS, ROUND_MS } from "../shared/types.js";
 import { detectCountry } from "./country.js";
 import { Hub } from "./hub.js";
+import { attachSponsors, SponsorBoard } from "./sponsors.js";
 import { attachStats, isHtmlVisit, Stats } from "./stats.js";
 
 const port = Number(process.env.PORT) || 3000;
@@ -27,6 +28,9 @@ const stats = new Stats();
 const hub = new Hub(matchTimeoutMs, roundMs, (kind) => stats.noteRound(kind));
 hub.start();
 attachStats(app, stats, () => hub.online);
+const sponsors = new SponsorBoard({ dir: process.env.DATA_DIR || "/tmp/halfandhalf-data" });
+await sponsors.load();
+attachSponsors(app, sponsors, { adminKey: process.env.SPONSOR_ADMIN_KEY });
 
 app.get("/api/health", (_req, res) => {
   res.writeHead(200, {
@@ -84,7 +88,16 @@ async function attachFrontend(): Promise<void> {
       }),
     );
     app.use((req, res, next) => {
-      if (req.method !== "GET" || req.path.startsWith("/api") || req.path.startsWith("/ws") || req.path === "/stats") return next();
+      if (
+        req.method !== "GET" ||
+        req.path.startsWith("/api") ||
+        req.path.startsWith("/ws") ||
+        req.path === "/stats" ||
+        req.path === "/sponsor" ||
+        req.path === "/sponsor-admin"
+      ) {
+        return next();
+      }
       res.setHeader("Cache-Control", "no-cache");
       res.sendFile(path.join(clientDir, "index.html"));
     });

@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import express from "express";
 import { detectCountry } from "../server/country.js";
 import { countryName, flagEmoji, isKnownCountry } from "./countries.js";
 import { Hub, type Socket } from "../server/hub.js";
-import { MAX_DAILY_VISITORS, Stats, attachStats, clientAddress, isHtmlVisit, nepalDateKey, visitorHash } from "../server/stats.js";
+import { MAX_DAILY_VISITORS, Stats, attachStats, clientAddress, deviceKind, isHtmlVisit, nepalDateKey, visitorHash } from "../server/stats.js";
+import { BID_INCREMENT_USD, SPONSOR_SLOTS, SponsorBoard, attachSponsors, cleanUrl } from "../server/sponsors.js";
+import { ADMIN_HTML, SPONSOR_HTML } from "../server/sponsorPages.js";
 import { PROMPTS } from "./recipes.js";
 import {
   GHOST_PROMPTS,
@@ -536,3 +541,162 @@ assert.match(html, /In-memory counters reset on server restart\/deploy\./);
 assert.equal(html.includes("203.0.113.5"), false);
 await new Promise<void>((resolve, reject) => statsServer.close((err) => (err ? reject(err) : resolve())));
 console.log("stats ok");
+
+assert.equal(deviceKind("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"), "mobile");
+assert.equal(deviceKind("Mozilla/5.0 (Linux; Android 14; Pixel)"), "mobile");
+assert.equal(deviceKind("Mozilla/5.0 (Windows NT 10.0; Win64; x64)"), "desktop");
+const deviceStats = new Stats({ startedAt: noon });
+deviceStats.notePage(fakeReq({ ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", remote: "1.1.1.1" }), noon);
+deviceStats.notePage(fakeReq({ ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", remote: "2.2.2.2" }), noon);
+deviceStats.notePage(fakeReq({ ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", remote: "3.3.3.3" }), noon);
+const splitSnap = deviceStats.snapshot(0, noon);
+assert.equal(splitSnap.today.mobileVisits, 1);
+assert.equal(splitSnap.today.desktopVisits, 2);
+assert.equal(splitSnap.today.visits, 3);
+assert.equal(splitSnap.totalsSinceStart.mobileVisits, 1);
+assert.equal(splitSnap.totalsSinceStart.desktopVisits, 2);
+
+assert.equal(SPONSOR_SLOTS.length, 11);
+assert.deepEqual(
+  SPONSOR_SLOTS.map((slot) => [slot.id, slot.startingUsd]),
+  [
+    ["top-ribbon", 250],
+    ["png-watermark", 250],
+    ["reveal-card", 200],
+    ["landing-pill", 125],
+    ["card-1", 60],
+    ["card-2", 60],
+    ["card-3", 60],
+    ["card-4", 60],
+    ["card-5", 60],
+    ["card-6", 60],
+    ["footer-credit", 50],
+  ],
+);
+assert.equal(BID_INCREMENT_USD, 25);
+assert.equal(cleanUrl("javascript:alert(1)"), null);
+assert.equal(cleanUrl("data:text/html,hi"), null);
+assert.equal(cleanUrl("https://halfandhalf.art/sponsor")?.startsWith("https://halfandhalf.art/"), true);
+assert.equal(cleanUrl("http://example.com/studio"), "http://example.com/studio");
+
+let sponsorNow = Date.UTC(2026, 5, 1, 12);
+const sponsorDir = mkdtempSync(path.join(tmpdir(), "hh-sponsors-"));
+const book = new SponsorBoard({ dir: sponsorDir, now: () => sponsorNow });
+const secret = "secret@studio.test";
+function sponsorBid(slotId: string, amountUsd: number, brandName = "Acme") {
+  return {
+    slotId,
+    brandName,
+    tagline: "Draw the other half",
+    url: "https://acme.test/studio",
+    amountUsd,
+    paymentMethod: "crypto" as const,
+    contact: secret,
+  };
+}
+const tooLow = book.placeBid("203.0.113.4", sponsorBid("footer-credit", 49), sponsorNow);
+assert.equal(tooLow.ok, false);
+const first = book.placeBid("203.0.113.4", sponsorBid("footer-credit", 50), sponsorNow);
+assert.equal(first.ok, true);
+const shortStep = book.placeBid("203.0.113.4", sponsorBid("footer-credit", 74, "Other"), sponsorNow);
+assert.equal(shortStep.ok, false);
+if (!shortStep.ok) assert.match(shortStep.error, /\$75/);
+const raised = book.placeBid("203.0.113.8", sponsorBid("footer-credit", 75, "Other"), sponsorNow);
+assert.equal(raised.ok, true);
+const messy = book.placeBid("203.0.113.4", { ...sponsorBid("landing-pill", 125, "<b>Hi</b>"), url: "javascript:alert(1)" }, sponsorNow);
+assert.equal(messy.ok, false);
+const safeBrand = book.placeBid("203.0.113.4", sponsorBid("landing-pill", 125, "<b>Hi</b>"), sponsorNow);
+assert.equal(safeBrand.ok, true);
+if (safeBrand.ok) assert.equal(safeBrand.bid.brandName.includes("<"), false);
+const publicBody = JSON.stringify(book.publicSnapshot(sponsorNow));
+assert.equal(publicBody.includes(secret), false);
+assert.equal(publicBody.includes("javascript:"), false);
+assert.match(publicBody, /Open|highestUsd/);
+const approved = book.approve(first.ok ? first.bid.id : "", 24, sponsorNow);
+assert.equal(approved.ok, true);
+const live = book.publicSnapshot(sponsorNow);
+assert.equal(live.active.length, 1);
+assert.equal(live.active[0]?.slotId, "footer-credit");
+assert.equal(Date.parse(live.active[0]?.expiresAt ?? "") - sponsorNow, 24 * 60 * 60 * 1000);
+sponsorNow += 24 * 60 * 60 * 1000;
+assert.equal(book.publicSnapshot(sponsorNow).active.length, 0);
+sponsorNow = Date.UTC(2026, 5, 2, 12);
+const again = book.placeBid("203.0.113.7", sponsorBid("png-watermark", 250, "Ink Co"), sponsorNow);
+assert.equal(again.ok, true);
+if (again.ok) book.approve(again.bid.id, 24, sponsorNow);
+assert.equal(book.clearSlot("png-watermark", sponsorNow).ok, true);
+assert.equal(book.publicSnapshot(sponsorNow).active.some((slot) => slot.slotId === "png-watermark"), false);
+for (let i = 0; i < 10; i++) {
+  const result = book.placeBid("198.51.100.20", sponsorBid("card-1", 60 + i * 25, `Card ${i}`), sponsorNow);
+  assert.equal(result.ok, true);
+}
+const limited = book.placeBid("198.51.100.20", sponsorBid("card-1", 60 + 10 * 25, "Card 10"), sponsorNow);
+assert.equal(limited.ok, false);
+if (!limited.ok) assert.equal(limited.status, 429);
+await book.flushed();
+const restored = new SponsorBoard({ dir: sponsorDir, now: () => sponsorNow });
+await restored.load();
+assert.equal(restored.adminSnapshot(sponsorNow).bids.some((bid) => bid.contact === secret), true);
+assert.equal(JSON.stringify(restored.publicSnapshot(sponsorNow)).includes(secret), false);
+rmSync(sponsorDir, { recursive: true, force: true });
+
+const sponsorApp = express();
+const httpBook = new SponsorBoard({ now: () => sponsorNow });
+attachSponsors(sponsorApp, httpBook, { adminKey: "test-admin-key" });
+const openApp = express();
+attachSponsors(openApp, new SponsorBoard({ now: () => sponsorNow }));
+const sponsorServer = createServer(sponsorApp);
+const openServer = createServer(openApp);
+await new Promise<void>((resolve) => sponsorServer.listen(0, "127.0.0.1", resolve));
+await new Promise<void>((resolve) => openServer.listen(0, "127.0.0.1", resolve));
+const sponsorPort = (sponsorServer.address() as AddressInfo).port;
+const openPort = (openServer.address() as AddressInfo).port;
+const placed = await fetch(`http://127.0.0.1:${sponsorPort}/api/sponsors/bid`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(sponsorBid("reveal-card", 200, "Reveal Co")),
+});
+assert.equal(placed.status, 201);
+const placedBody = (await placed.json()) as { bid: { id: string; contact?: string } };
+assert.equal(placedBody.bid.contact, undefined);
+assert.equal(JSON.stringify(placedBody).includes(secret), false);
+const locked = await fetch(`http://127.0.0.1:${openPort}/api/admin/sponsors`);
+assert.equal(locked.status, 503);
+const denied = await fetch(`http://127.0.0.1:${sponsorPort}/api/admin/sponsors`, { headers: { "x-admin-key": "nope" } });
+assert.equal(denied.status, 401);
+const allowed = await fetch(`http://127.0.0.1:${sponsorPort}/api/admin/sponsors`, {
+  headers: { authorization: "Bearer test-admin-key" },
+});
+assert.equal(allowed.status, 200);
+const adminBody = (await allowed.json()) as { bids: { contact: string; id: string }[] };
+assert.equal(adminBody.bids.some((bid) => bid.contact === secret), true);
+const approvedHttp = await fetch(`http://127.0.0.1:${sponsorPort}/api/admin/sponsors/${placedBody.bid.id}/approve`, {
+  method: "POST",
+  headers: { "content-type": "application/json", authorization: "Bearer test-admin-key" },
+  body: JSON.stringify({ durationHours: 24 }),
+});
+assert.equal(approvedHttp.status, 200);
+const catalog = await fetch(`http://127.0.0.1:${sponsorPort}/api/sponsors`);
+assert.equal(catalog.headers.get("cache-control"), "no-store");
+const catalogBody = (await catalog.json()) as { active: { slotId: string }[]; slots: { id: string }[] };
+assert.equal(catalogBody.slots.length, 11);
+assert.equal(catalogBody.active.some((slot) => slot.slotId === "reveal-card"), true);
+assert.equal(JSON.stringify(catalogBody).includes(secret), false);
+const page = await fetch(`http://127.0.0.1:${sponsorPort}/sponsor`);
+const sponsorHtml = await page.text();
+assert.equal(page.headers.get("cache-control"), "no-store");
+assert.match(sponsorHtml, /E81vuXe3iddgBkm3eoATyKPUhKyk4VreJxeKZhiZJ2cg/);
+assert.match(sponsorHtml, /0x3CD9d4B445B486B3997EffE350356Eabf08B0Af6/);
+assert.match(sponsorHtml, /Pay only after your bid is accepted/);
+assert.match(sponsorHtml, /setInterval\(loadStats, 15000\)/);
+assert.match(sponsorHtml, /Open — be first!/);
+assert.equal(SPONSOR_HTML.includes(secret), false);
+const adminPage = await fetch(`http://127.0.0.1:${sponsorPort}/sponsor-admin`);
+const adminHtml = await adminPage.text();
+assert.equal(adminPage.headers.get("cache-control"), "no-store");
+assert.match(adminHtml, /noindex, nofollow/);
+assert.match(adminHtml, /Approve &amp; Go Live \(24h\)|Approve & Go Live \(24h\)/);
+assert.match(ADMIN_HTML, /sessionStorage/);
+await new Promise<void>((resolve, reject) => sponsorServer.close((err) => (err ? reject(err) : resolve())));
+await new Promise<void>((resolve, reject) => openServer.close((err) => (err ? reject(err) : resolve())));
+console.log("sponsors ok");

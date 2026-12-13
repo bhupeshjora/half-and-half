@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useFooterCredit } from "./liveSponsors";
 
 /** Wallet addresses and the official token contract, copied verbatim. */
 const EVM_ADDRESS = "0x3CD9d4B445B486B3997EffE350356Eabf08B0Af6";
@@ -22,6 +23,7 @@ async function copyText(value: string): Promise<void> {
 }
 
 export function QuietFooter() {
+  const credit = useFooterCredit();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -47,6 +49,24 @@ export function QuietFooter() {
         <button type="button" data-testid="donate" onClick={() => setOpen(true)} className="hover:text-ink">
           Support
         </button>
+        <span aria-hidden="true">·</span>
+        <a href="/sponsor" data-testid="sponsor-link" className="hover:text-ink">
+          Sponsor
+        </a>
+        {credit ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <a
+              href={credit.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="footer-credit"
+              className="hover:text-ink"
+            >
+              Sponsored by {credit.brandName}
+            </a>
+          </>
+        ) : null}
         <span aria-hidden="true">·</span>
         <button
           type="button"

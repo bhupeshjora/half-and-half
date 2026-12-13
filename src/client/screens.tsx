@@ -5,6 +5,7 @@ import { CARD_H, CARD_W, FRAME_H, FRAME_Y, downloadCard, paintCard, xIntent, typ
 import { Flag, FlagSwitcher, Logo, OnlinePill } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
+import { LandingPill, LandingRails, RevealSponsor, SponsorRibbon, usePngSponsor } from "./liveSponsors";
 import { QuietFooter } from "./Support";
 import type { ChatLine, Floater, Phase } from "./useGame";
 
@@ -30,6 +31,7 @@ export function Landing({
   const [friendOpen, setFriendOpen] = useState(false);
   return (
     <main className="flex h-dvh flex-col overflow-hidden">
+      <SponsorRibbon />
       <header className="relative z-20 flex shrink-0 items-center justify-between gap-3 px-5 pb-2 pt-[max(1.15rem,env(safe-area-inset-top))] sm:px-8">
         <Logo onHome={onHome} />
         <div className="flex items-center gap-2">
@@ -70,7 +72,9 @@ export function Landing({
           </p>
         )}
         <p className="mt-4 text-xs font-medium tracking-wide text-ink/45">No signup · Instant</p>
+        <LandingPill />
       </div>
+      <LandingRails />
       <QuietFooter />
       {friendOpen && <FriendDialog onClose={() => setFriendOpen(false)} onCreate={onFriend} onJoin={onJoin} />}
     </main>
@@ -546,12 +550,14 @@ export function RevealScreen({
   }, [reveal, flags, gap]);
 
   const href = xIntent(reveal.prompt, reveal.left.country, reveal.right.country);
+  const pngSponsor = usePngSponsor();
 
   return (
     <main
       data-testid="reveal"
       className="flex h-dvh flex-col overflow-hidden px-4 pt-[max(0.85rem,env(safe-area-inset-top))]"
     >
+      <SponsorRibbon />
       <div className="mx-auto flex min-h-0 w-full max-w-lg flex-1 flex-col items-center">
         <div className="mb-4 flex w-full shrink-0">
           <Logo onHome={onHome} />
@@ -589,6 +595,8 @@ export function RevealScreen({
           </div>
           </div>
         </div>
+
+        <RevealSponsor />
 
         <div className="mt-3 flex shrink-0 gap-2 sm:gap-3">
           {REACTIONS.map((emoji) => (
@@ -642,6 +650,7 @@ export function RevealScreen({
                 right: reveal.right.strokes,
                 leftCountry: reveal.left.country,
                 rightCountry: reveal.right.country,
+                sponsor: pngSponsor ?? undefined,
               });
             }}
             className="h-10 font-medium hover:text-ink"
@@ -753,6 +762,7 @@ export function InviteScreen({ code, onCancel, onHome }: { code: string; onCance
   }, [copied]);
   return (
     <main className="flex h-dvh flex-col overflow-hidden px-5 pt-[max(1rem,env(safe-area-inset-top))]">
+      <SponsorRibbon />
       <Logo onHome={onHome} />
       <div className="flex flex-1 flex-col items-center justify-center text-center">
         <h1 className="font-serif text-4xl leading-none tracking-tight sm:text-5xl">Play with a friend</h1>
@@ -797,6 +807,7 @@ export function InviteScreen({ code, onCancel, onHome }: { code: string; onCance
 export function LostScreen({ onHome }: { onHome: () => void }) {
   return (
     <main className="flex h-dvh flex-col overflow-hidden px-6 pt-[max(1.25rem,env(safe-area-inset-top))]">
+      <SponsorRibbon />
       <Logo onHome={onHome} />
       <div className="grid flex-1 place-items-center text-center">
         <div>
