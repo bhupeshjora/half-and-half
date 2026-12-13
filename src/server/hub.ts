@@ -154,6 +154,7 @@ export class Hub {
   constructor(
     private readonly matchTimeoutMs: number,
     private readonly roundMs: number,
+    private readonly onRound?: (kind: "human" | "bot") => void,
   ) {}
 
   start(): void {
@@ -626,6 +627,7 @@ export class Hub {
       left: { country: room.left.country, strokes: room.left.strokes },
       right: { country: room.right.country, strokes: room.right.strokes },
     });
+    this.onRound?.(humanMatch ? "human" : "bot");
     if (room.left.isBot || room.right.isBot) {
       const role: Role = room.left.isBot ? "left" : "right";
       const delays = [900, 1700];

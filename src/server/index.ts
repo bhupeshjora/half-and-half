@@ -6,6 +6,7 @@ import { WebSocketServer } from "ws";
 import { MATCH_TIMEOUT_MS, ROUND_MS } from "../shared/types.js";
 import { detectCountry } from "./country.js";
 import { Hub } from "./hub.js";
+import { attachStats, isHtmlVisit, Stats } from "./stats.js";
 
 const port = Number(process.env.PORT) || 3000;
 const matchTimeoutMs = Number(process.env.MATCH_TIMEOUT_MS) || MATCH_TIMEOUT_MS;
@@ -22,8 +23,10 @@ const wss = new WebSocketServer({
   perMessageDeflate: false,
   clientTracking: false,
 });
-const hub = new Hub(matchTimeoutMs, roundMs);
+const stats = new Stats();
+const hub = new Hub(matchTimeoutMs, roundMs, (kind) => stats.noteRound(kind));
 hub.start();
+attachStats(app, stats, () => hub.online);
 
 app.get("/api/health", (_req, res) => {
   res.writeHead(200, {
@@ -37,9 +40,16 @@ app.get("/api/country", (req, res) => {
   res.json({ country: detectCountry(req.headers) });
 });
 
+app.use((req, _res, next) => {
+  if (isHtmlVisit(req.method, req.path)) stats.notePage(req);
+  next();
+});
+
 wss.on("connection", (ws, req) => {
+  stats.noteSocket(req);
   const country = detectCountry(req.headers);
   const id = hub.connect(ws, country);
+  stats.noteOnline(hub.online);
   ws.on("message", (data) => {
     try {
       hub.onMessage(id, typeof data === "string" ? data : data.toString());
@@ -47,9 +57,15 @@ wss.on("connection", (ws, req) => {
       // onMessage isolates client frames; this keeps a listener throw off the process.
     }
   });
-  ws.on("close", () => hub.disconnect(id));
+  ws.on("close", () => {
+    hub.disconnect(id);
+    stats.noteOnline(hub.online);
+  });
   ws.on("pong", () => hub.touch(id));
-  ws.on("error", () => hub.disconnect(id));
+  ws.on("error", () => {
+    hub.disconnect(id);
+    stats.noteOnline(hub.online);
+  });
 });
 
 async function attachFrontend(): Promise<void> {
@@ -68,7 +84,7 @@ async function attachFrontend(): Promise<void> {
       }),
     );
     app.use((req, res, next) => {
-      if (req.method !== "GET" || req.path.startsWith("/api") || req.path.startsWith("/ws")) return next();
+      if (req.method !== "GET" || req.path.startsWith("/api") || req.path.startsWith("/ws") || req.path === "/stats") return next();
       res.setHeader("Cache-Control", "no-cache");
       res.sendFile(path.join(clientDir, "index.html"));
     });

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@source not "../server";
 
 @theme {
   --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createServer, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
+import express from "express";
 import { detectCountry } from "../server/country.js";
 import { countryName, flagEmoji, isKnownCountry } from "./countries.js";
 import { Hub, type Socket } from "../server/hub.js";
+import { MAX_DAILY_VISITORS, Stats, attachStats, clientAddress, isHtmlVisit, nepalDateKey, visitorHash } from "../server/stats.js";
 import { PROMPTS } from "./recipes.js";
 import {
   GHOST_PROMPTS,
@@ -351,3 +356,183 @@ assert.equal(split[(1 * gridW + 1) * 4], 226);
 assert.equal(split[(1 * gridW + 7) * 4 + 3], 0);
 assert.equal(HALF_ASPECT > 0, true);
 console.log("fill ok");
+
+function fakeReq(options: { xff?: string; ua?: string; remote?: string }): IncomingMessage {
+  return {
+    headers: {
+      ...(options.xff === undefined ? {} : { "x-forwarded-for": options.xff }),
+      "user-agent": options.ua ?? "",
+    },
+    socket: { remoteAddress: options.remote ?? "" },
+  } as IncomingMessage;
+}
+
+assert.equal(isHtmlVisit("GET", "/"), true);
+assert.equal(isHtmlVisit("HEAD", "/"), false);
+assert.equal(isHtmlVisit("GET", "/api/health"), false);
+assert.equal(isHtmlVisit("GET", "/api/stats"), false);
+assert.equal(isHtmlVisit("GET", "/stats"), false);
+assert.equal(isHtmlVisit("GET", "/assets/index.js"), false);
+assert.equal(nepalDateKey(Date.UTC(2026, 0, 1, 18, 14, 59)), "2026-01-01");
+assert.equal(nepalDateKey(Date.UTC(2026, 0, 1, 18, 15, 0)), "2026-01-02");
+
+const noon = Date.UTC(2026, 5, 15, 8, 0, 0);
+const dateKey = nepalDateKey(noon);
+const digest = visitorHash(dateKey, "203.0.113.5", "HalfTest");
+assert.equal(digest.length, 16);
+assert.equal(digest, createHash("sha256").update(`${dateKey}|203.0.113.5|HalfTest`).digest("hex").slice(0, 16));
+
+const stats = new Stats({ startedAt: noon - 5_000 });
+const pageLoad = fakeReq({ xff: "203.0.113.5, 10.0.0.8", ua: "HalfTest" });
+const socketOpen = fakeReq({ xff: "203.0.113.5", ua: "HalfTest", remote: "10.9.9.9" });
+assert.equal(clientAddress(pageLoad), "203.0.113.5");
+assert.equal(clientAddress(socketOpen), "203.0.113.5");
+stats.notePage(pageLoad, noon);
+stats.noteSocket(socketOpen, noon);
+let snap = stats.snapshot(3, noon);
+assert.equal(snap.today.dau, 1);
+assert.equal(snap.today.visits, 1);
+assert.equal(snap.today.wsSessions, 1);
+assert.equal(JSON.stringify(snap).includes("203.0.113.5"), false);
+assert.equal(JSON.stringify(snap).includes("HalfTest"), false);
+
+stats.notePage(fakeReq({ xff: "198.51.100.7", ua: "HalfTest" }), noon);
+stats.noteSocket(fakeReq({ remote: "203.0.113.5", ua: "OtherAgent" }), noon);
+stats.noteRound("human", noon);
+stats.noteRound("human", noon);
+stats.noteRound("bot", noon);
+stats.noteOnline(2, noon);
+stats.noteOnline(6, noon);
+stats.noteOnline(4, noon);
+snap = stats.snapshot(4, noon + 2_500);
+assert.equal(snap.today.dau, 3);
+assert.equal(snap.today.visits, 2);
+assert.equal(snap.today.wsSessions, 2);
+assert.equal(snap.today.roundsCompleted, 3);
+assert.equal(snap.today.humanRounds, 2);
+assert.equal(snap.today.botRounds, 1);
+assert.equal(snap.today.peakOnline, 6);
+assert.equal(snap.peakOnlineSinceStart, 6);
+assert.equal(snap.online, 4);
+assert.equal(snap.totalsSinceStart.roundsCompleted, 3);
+assert.equal(snap.totalsSinceStart.humanRounds, 2);
+assert.equal(snap.totalsSinceStart.botRounds, 1);
+assert.equal(snap.uptimeSeconds, 7);
+assert.equal(snap.timezone, "Asia/Kathmandu (UTC+5:45)");
+assert.equal(snap.note, "In-memory counters reset on server restart/deploy.");
+
+const capped = new Stats({ maxVisitors: 2, startedAt: noon });
+capped.notePage(fakeReq({ remote: "1", ua: "a" }), noon);
+capped.notePage(fakeReq({ remote: "2", ua: "a" }), noon);
+capped.noteSocket(fakeReq({ remote: "1", ua: "a" }), noon);
+capped.notePage(fakeReq({ remote: "3", ua: "a" }), noon);
+const capSnap = capped.snapshot(0, noon);
+assert.equal(capSnap.today.dau, 2);
+assert.equal(capSnap.today.visits, 3);
+assert.equal(capSnap.today.wsSessions, 1);
+assert.equal(MAX_DAILY_VISITORS, 500_000);
+
+const history = new Stats({ startedAt: Date.UTC(2026, 0, 1) });
+for (let day = 1; day <= 20; day++) {
+  history.notePage(fakeReq({ remote: `10.0.0.${day}`, ua: "hist" }), Date.UTC(2026, 0, day, 8, 0, 0));
+}
+history.noteOnline(11, Date.UTC(2026, 0, 20, 8, 0, 0));
+const hist = history.snapshot(11, Date.UTC(2026, 0, 20, 8, 0, 0));
+assert.equal(hist.days.length, 14);
+assert.equal(hist.days[0]?.date, "2026-01-20");
+assert.equal(hist.days[13]?.date, "2026-01-07");
+assert.equal(hist.today.dau, 1);
+assert.equal(hist.today.peakOnline, 11);
+assert.equal(hist.totalsSinceStart.visits, 20);
+assert.equal(hist.days.some((day) => day.date === "2026-01-06"), false);
+
+const boundary = new Stats();
+const person = fakeReq({ remote: "203.0.113.8", ua: "Same" });
+const beforeMidnight = Date.UTC(2026, 0, 1, 18, 14, 0);
+const afterMidnight = Date.UTC(2026, 0, 1, 18, 16, 0);
+boundary.notePage(person, beforeMidnight);
+boundary.noteSocket(person, afterMidnight);
+const nextDay = boundary.snapshot(0, afterMidnight);
+assert.equal(nextDay.days[0]?.date, "2026-01-02");
+assert.equal(nextDay.days[1]?.date, "2026-01-01");
+assert.equal(nextDay.days[0]?.dau, 1);
+assert.equal(nextDay.days[0]?.wsSessions, 1);
+assert.equal(nextDay.days[1]?.dau, 1);
+assert.equal(nextDay.days[1]?.visits, 1);
+
+const roundStats = new Stats();
+const roundHub = new Hub(30, 200, (kind) => roundStats.noteRound(kind));
+const leftSock = new Fake();
+const rightSock = new Fake();
+const leftId = roundHub.connect(leftSock, "JP");
+const rightId = roundHub.connect(rightSock, "ZA");
+roundHub.handle(leftId, { type: "queue" });
+roundHub.handle(rightId, { type: "queue" });
+roundHub.handle(leftId, { type: "done" });
+roundHub.handle(rightId, { type: "done" });
+assert.equal(roundStats.snapshot(2).totalsSinceStart.humanRounds, 1);
+assert.equal(roundStats.snapshot(2).totalsSinceStart.botRounds, 0);
+roundHub.handle(leftId, { type: "leave" });
+roundHub.handle(rightId, { type: "leave" });
+const ghostSock = new Fake();
+const ghostId = roundHub.connect(ghostSock, "US");
+roundHub.handle(ghostId, { type: "queue" });
+await new Promise((resolve) => setTimeout(resolve, 80));
+assert.ok(last(ghostSock, "matched"));
+roundHub.handle(ghostId, { type: "done" });
+await new Promise((resolve) => setTimeout(resolve, 200));
+assert.equal(roundStats.snapshot(1).totalsSinceStart.botRounds, 1);
+assert.equal(roundStats.snapshot(1).totalsSinceStart.roundsCompleted, 2);
+assert.equal(last(ghostSock, "reveal")?.type, "reveal");
+roundHub.stop();
+
+const httpStats = new Stats();
+httpStats.notePage(fakeReq({ xff: "203.0.113.5, 10.0.0.1", ua: "Browser" }));
+httpStats.noteSocket(fakeReq({ xff: "203.0.113.5", ua: "Browser" }));
+httpStats.noteRound("human");
+httpStats.noteOnline(4);
+const statsApp = express();
+attachStats(statsApp, httpStats, () => 4);
+const statsServer = createServer(statsApp);
+await new Promise<void>((resolve) => statsServer.listen(0, "127.0.0.1", resolve));
+const statsPort = (statsServer.address() as AddressInfo).port;
+const api = await fetch(`http://127.0.0.1:${statsPort}/api/stats`);
+assert.equal(api.status, 200);
+assert.equal(api.headers.get("cache-control"), "no-store");
+const apiBody = (await api.json()) as {
+  online: number;
+  timezone: string;
+  note: string;
+  today: { dau: number; visits: number; wsSessions: number; humanRounds: number; date: string };
+  days: { date: string }[];
+  totalsSinceStart: { visits: number; roundsCompleted: number };
+};
+assert.equal(apiBody.online, 4);
+assert.equal(apiBody.today.dau, 1);
+assert.equal(apiBody.today.visits, 1);
+assert.equal(apiBody.today.wsSessions, 1);
+assert.equal(apiBody.today.humanRounds, 1);
+assert.equal(apiBody.totalsSinceStart.visits, 1);
+assert.equal(apiBody.totalsSinceStart.roundsCompleted, 1);
+assert.equal(apiBody.timezone, "Asia/Kathmandu (UTC+5:45)");
+assert.equal(apiBody.note, "In-memory counters reset on server restart/deploy.");
+assert.equal(apiBody.days[0]?.date, apiBody.today.date);
+assert.equal(JSON.stringify(apiBody).includes("203.0.113.5"), false);
+assert.equal(JSON.stringify(apiBody).includes("Browser"), false);
+const statsPage = await fetch(`http://127.0.0.1:${statsPort}/stats`);
+assert.equal(statsPage.status, 200);
+assert.match(statsPage.headers.get("content-type") ?? "", /text\/html/);
+assert.equal(statsPage.headers.get("cache-control"), "no-store");
+const html = await statsPage.text();
+assert.match(html, /name="robots" content="noindex, nofollow"/);
+assert.match(html, /Live Online/);
+assert.match(html, /Today's DAU/);
+assert.match(html, /Today's Site Visits/);
+assert.match(html, /Today's Rounds/);
+assert.match(html, /Peak Online/);
+assert.match(html, /fetch\("\/api\/stats"/);
+assert.match(html, /setInterval\(load, 10000\)/);
+assert.match(html, /In-memory counters reset on server restart\/deploy\./);
+assert.equal(html.includes("203.0.113.5"), false);
+await new Promise<void>((resolve, reject) => statsServer.close((err) => (err ? reject(err) : resolve())));
+console.log("stats ok");
