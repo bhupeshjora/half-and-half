@@ -81,3 +81,74 @@ a {
 .spin-slow {
   animation: spin-slow 8s linear infinite;
 }
+
+.open-spot {
+  position: relative;
+  overflow: hidden;
+  border: 1.5px dashed rgba(26, 18, 11, 0.55);
+  background: #fffdf8;
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.open-spot > * {
+  position: relative;
+  z-index: 1;
+}
+
+.open-spot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 38%, rgba(255, 253, 248, 0.95) 50%, transparent 62%);
+  transform: translateX(-130%);
+  animation: open-shimmer 4.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.open-spot:hover {
+  transform: translateY(-1px);
+  border-color: #1a120b;
+  background: #fff;
+}
+
+.open-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #e85d4a;
+  box-shadow: 0 0 0 3px rgba(232, 93, 74, 0.18);
+  animation: open-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes open-shimmer {
+  0%,
+  58% {
+    transform: translateX(-130%);
+  }
+  100% {
+    transform: translateX(130%);
+  }
+}
+
+@keyframes open-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.86);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .open-spot::after,
+  .open-dot {
+    animation: none;
+  }
+
+  .open-spot:hover {
+    transform: none;
+  }
+}

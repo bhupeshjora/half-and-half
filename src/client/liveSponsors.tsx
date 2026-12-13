@@ -152,3 +152,58 @@ export function useFooterCredit(): { brandName: string; url: string } | null {
 export function usePngSponsor(): string | null {
   return useSponsors()["png-watermark"]?.brandName ?? null;
 }
+
+const SPONSOR_FORM = "https://tally.so/r/rDlJ9p";
+
+function OpenSpot({
+  testId,
+  title,
+  action,
+  className,
+}: {
+  testId: string;
+  title: string;
+  action: string;
+  className: string;
+}) {
+  return (
+    <a href={SPONSOR_FORM} target="_blank" rel="noopener noreferrer" data-testid={testId} className={className}>
+      <span className="inline-flex items-center gap-1.5 text-[10px] font-bold tracking-[0.14em] text-[#e85d4a]">
+        <span className="open-dot" aria-hidden="true" />
+        OPEN SPOT
+      </span>
+      <span className="font-semibold text-ink">{title}</span>
+      <span className="font-semibold text-ink/70">{action}</span>
+    </a>
+  );
+}
+
+export function LandingOpenSpot() {
+  const ad = useSponsors()["landing-pill"];
+  if (ad) return null;
+  return (
+    <div className="flex shrink-0 justify-center px-4 pb-1">
+      <OpenSpot
+        testId="open-landing"
+        title="Your brand here"
+        action="Sponsor this spot ↗"
+        className="open-spot inline-flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-full px-3 py-1.5 text-[12px] leading-tight sm:text-[13px]"
+      />
+    </div>
+  );
+}
+
+export function RevealOpenSpot() {
+  const ad = useSponsors()["reveal-card"];
+  if (ad) return null;
+  return (
+    <div className="mx-auto mt-1 w-full max-w-lg shrink-0 px-1">
+      <OpenSpot
+        testId="open-reveal"
+        title="Your brand on every reveal"
+        action="Sponsor ↗"
+        className="open-spot flex w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-2xl px-3 py-1.5 text-center text-[12px] leading-tight sm:text-[13px]"
+      />
+    </div>
+  );
+}
