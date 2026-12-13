@@ -253,6 +253,82 @@ assert.ok(friendLeft && friendLeft.type === "partner_left");
 friends.stop();
 console.log("friends ok");
 
+const guard = new Hub(40, 250);
+const attacker = new Fake();
+const victim = new Fake();
+const attackerId = guard.connect(attacker, "US");
+const victimId = guard.connect(victim, "GB");
+guard.handle(victimId, { type: "host" });
+const openInvite = last(victim, "invite");
+assert.ok(openInvite && openInvite.type === "invite");
+const malformed: unknown[] = [
+  { type: "join_invite" },
+  { type: "join" },
+  { type: "join", code: 123 },
+  { type: "join", code: null },
+  { type: "join_invite", code: 123 },
+  { type: "join_invite", code: null },
+  { type: "join", code: { trim() { throw new Error("trim"); } } },
+  { type: "comment" },
+  { type: "comment", text: 5 },
+  { type: "comment", text: null },
+  { type: "react" },
+  { type: "react", emoji: 123 },
+  { type: "react", emoji: null },
+  { type: "reaction", emoji: { trim() { return "😂"; } } },
+  { type: "strokes" },
+  { type: "strokes", strokes: null },
+  { type: "strokes", strokes: "nope" },
+  { type: "stroke", strokes: [{ color: 1, size: "big", eraser: "yes", points: "none" }] },
+  {
+    type: "strokes",
+    strokes: [{ id: Symbol("x"), color: "#112233", size: Number.POSITIVE_INFINITY, eraser: false, points: [{ x: 0, y: 0 }] }],
+  },
+  { type: "hello", country: 12 },
+  { type: "flag" },
+  { type: "rematch", roomId: 1 },
+  { type: "create_invite", code: null },
+  null,
+  [],
+  "join",
+];
+for (const msg of malformed) guard.handle(attackerId, msg);
+const raws = [
+  "{",
+  "null",
+  "[]",
+  "123",
+  '{"type":"join_invite"}',
+  '{"type":"join","code":123}',
+  '{"type":"join","code":null}',
+  '{"type":"comment","text":{"trim":1}}',
+  '{"type":"react","emoji":{"length":1}}',
+  '{"type":"strokes","strokes":[{"color":"#112233","size":1e999,"eraser":false,"points":[{"x":0,"y":0}]}]}',
+  '{"type":"strokes","strokes":[{"color":"#112233","size":0.02,"eraser":false,"points":[{"x":"0","y":0}]}]}',
+];
+for (const raw of raws) guard.onMessage(attackerId, raw);
+assert.ok(attacker.sent.some((msg) => msg.type === "room_error"));
+assert.equal(last(victim, "matched"), undefined);
+guard.onMessage(attackerId, JSON.stringify({ type: "join", code: openInvite.code }));
+const guardedMatch = last(attacker, "matched");
+assert.ok(guardedMatch && guardedMatch.type === "matched");
+guard.handle(attackerId, { type: "strokes", strokes: [{ color: "#112233", points: [{ x: Number.NaN, y: 0 }] }] });
+guard.handle(attackerId, {
+  type: "strokes",
+  strokes: [{ id: Symbol("x"), color: "#112233", size: 0.02, eraser: false, points: [{ x: 0.2, y: 0.2 }] }],
+});
+guard.handle(attackerId, { type: "comment", text: 9 });
+guard.handle(attackerId, { type: "react", emoji: null });
+guard.handle(attackerId, { type: "done" });
+guard.handle(victimId, { type: "done" });
+const guardedReveal = last(attacker, "reveal");
+assert.ok(guardedReveal && guardedReveal.type === "reveal");
+const guardedSide = guardedMatch.role === "left" ? guardedReveal.left : guardedReveal.right;
+assert.equal(guardedSide.strokes.length, 1);
+assert.equal(guardedSide.strokes[0]?.color, "#112233");
+guard.stop();
+console.log("malformed ws ok");
+
 const gridW = 12;
 const gridH = 8;
 const blank = () => new Uint8ClampedArray(gridW * gridH * 4);

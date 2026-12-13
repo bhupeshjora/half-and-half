@@ -40,7 +40,13 @@ app.get("/api/country", (req, res) => {
 wss.on("connection", (ws, req) => {
   const country = detectCountry(req.headers);
   const id = hub.connect(ws, country);
-  ws.on("message", (data) => hub.onMessage(id, data.toString()));
+  ws.on("message", (data) => {
+    try {
+      hub.onMessage(id, typeof data === "string" ? data : data.toString());
+    } catch {
+      // onMessage isolates client frames; this keeps a listener throw off the process.
+    }
+  });
   ws.on("close", () => hub.disconnect(id));
   ws.on("pong", () => hub.touch(id));
   ws.on("error", () => hub.disconnect(id));

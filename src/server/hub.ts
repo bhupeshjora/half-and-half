@@ -5,7 +5,6 @@ import { emptyRecent, pickGhostPrompt, pickMatchPrompt, rememberPrompt, type Rec
 import {
   MATCH_TIMEOUT_MS,
   REACTIONS,
-  type ClientMessage,
   type ReactionEmoji,
   type Role,
   type ServerMessage,
@@ -71,6 +70,15 @@ const CASUAL_BUFFER_BYTES = 64 * 1024;
 /** Still deliver match/reveal unless the socket is effectively dead. */
 const CRITICAL_BUFFER_BYTES = 2 * 1024 * 1024;
 
+function strokeId(id: unknown): string {
+  return typeof id === "string" && id.length > 0 ? id.slice(0, 48) : crypto.randomUUID();
+}
+
+function clientFields(msg: unknown): Record<string, unknown> | null {
+  if (!msg || typeof msg !== "object" || Array.isArray(msg)) return null;
+  return msg as Record<string, unknown>;
+}
+
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
 }
@@ -98,7 +106,7 @@ function sanitizeStrokes(input: unknown): Stroke[] | null {
       if (!point) return null;
       fills += 1;
       strokes.push({
-        id: String(s.id ?? "").slice(0, 48) || crypto.randomUUID(),
+        id: strokeId(s.id),
         kind: "fill",
         color: s.color,
         size: 0,
@@ -119,7 +127,7 @@ function sanitizeStrokes(input: unknown): Stroke[] | null {
     }
     if (points.length === 0) continue;
     strokes.push({
-      id: String(s.id ?? "").slice(0, 48) || crypto.randomUUID(),
+      id: strokeId(s.id),
       color: s.color,
       size: s.size,
       eraser: s.eraser,
@@ -141,6 +149,7 @@ export class Hub {
   private onlinePayload = '{"type":"online","count":0}';
   private payloadCount = -1;
   private sentCount = -1;
+  private badMessageLogAt = 0;
 
   constructor(
     private readonly matchTimeoutMs: number,
@@ -209,31 +218,46 @@ export class Hub {
   }
 
   onMessage(id: string, raw: string): void {
-    if (raw.length > 800_000) return;
-    const player = this.players.get(id);
-    if (!player) return;
-    const stroke = raw.startsWith('{"type":"strokes"');
-    if (!this.admit(player, raw.length, stroke)) return;
-    // Pointer frames are kept as text and parsed once when the round reveals.
-    if (stroke) {
-      this.holdStrokes(player, raw);
-      return;
-    }
-    let msg: ClientMessage;
     try {
-      msg = JSON.parse(raw) as ClientMessage;
-    } catch {
-      return;
+      if (typeof raw !== "string" || raw.length > 800_000) return;
+      const player = this.players.get(id);
+      if (!player) return;
+      const stroke = raw.startsWith('{"type":"strokes"');
+      if (!this.admit(player, raw.length, stroke)) return;
+      // Pointer frames are kept as text and parsed once when the round reveals.
+      if (stroke) {
+        this.holdStrokes(player, raw);
+        return;
+      }
+      let msg: unknown;
+      try {
+        msg = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      this.handle(id, msg);
+    } catch (err) {
+      this.noteBadMessage(err);
     }
-    this.handle(id, msg);
   }
 
-  handle(id: string, msg: ClientMessage): void {
-    const player = this.players.get(id);
-    if (!player || !msg || typeof msg !== "object" || !("type" in msg)) return;
+  handle(id: string, msg: unknown): void {
+    try {
+      this.dispatch(id, msg);
+    } catch (err) {
+      this.noteBadMessage(err);
+    }
+  }
 
-    if (msg.type === "hello") {
-      const code = normalizeCountry(typeof msg.country === "string" ? msg.country : "");
+  /** Every field below is read from untrusted JSON, so types are checked at runtime. */
+  private dispatch(id: string, msg: unknown): void {
+    const player = this.players.get(id);
+    const fields = clientFields(msg);
+    if (!player || !fields || typeof fields.type !== "string") return;
+    const type = fields.type;
+
+    if (type === "hello" || type === "flag") {
+      const code = normalizeCountry(typeof fields.country === "string" ? fields.country : "");
       if (code && isKnownCountry(code) && !player.roomId) {
         player.country = code;
         this.send(player, { type: "country", country: code });
@@ -241,13 +265,13 @@ export class Hub {
       return;
     }
 
-    if (msg.type === "queue") {
+    if (type === "queue") {
       this.dropInviteFor(id);
       this.enqueue(id);
       return;
     }
 
-    if (msg.type === "host") {
+    if (type === "host" || type === "create_invite") {
       if (player.roomId) return;
       this.dequeue(id);
       const code = this.createInvite(id);
@@ -255,12 +279,12 @@ export class Hub {
       return;
     }
 
-    if (msg.type === "join") {
-      this.joinInvite(player, msg.code);
+    if (type === "join" || type === "join_invite") {
+      this.joinInvite(player, fields.code);
       return;
     }
 
-    if (msg.type === "cancel") {
+    if (type === "cancel") {
       this.dropInviteFor(id);
       if (!player.roomId) {
         this.dequeue(id);
@@ -269,7 +293,7 @@ export class Hub {
       return;
     }
 
-    if (msg.type === "leave") {
+    if (type === "leave") {
       this.dequeue(id);
       if (player.roomId) this.leaveRoom(player, false);
       return;
@@ -280,15 +304,15 @@ export class Hub {
     const side = this.sideFor(room, id);
     if (!side || side.isBot) return;
 
-    if (msg.type === "strokes") {
+    if (type === "strokes" || type === "stroke") {
       if (room.phase !== "draw") return;
-      const strokes = sanitizeStrokes(msg.strokes);
+      const strokes = sanitizeStrokes(fields.strokes);
       if (!strokes) return;
       side.strokes = strokes;
       return;
     }
 
-    if (msg.type === "done") {
+    if (type === "done") {
       if (room.phase !== "draw" || side.done) return;
       side.done = true;
       this.emitPartnerDone(room, side);
@@ -297,16 +321,16 @@ export class Hub {
       return;
     }
 
-    if (msg.type === "rematch") {
+    if (type === "rematch") {
       this.requestRematch(player, room, side);
       return;
     }
 
-    if (msg.type === "comment") {
+    if (type === "comment") {
       if (room.phase !== "reveal") return;
       if (room.left.isBot || room.right.isBot) return;
       if (side.comments >= 3) return;
-      const text = cleanComment(msg.text);
+      const text = cleanComment(fields.text);
       if (!text) return;
       side.comments += 1;
       const role: Role = side === room.left ? "left" : "right";
@@ -318,9 +342,9 @@ export class Hub {
       return;
     }
 
-    if (msg.type === "react") {
+    if (type === "react" || type === "reaction") {
       if (room.phase !== "reveal") return;
-      if (!isReaction(msg.emoji)) return;
+      if (typeof fields.emoji !== "string" || !isReaction(fields.emoji)) return;
       const now = Date.now();
       if (now - player.lastReactAt < 160) return;
       if (player.reactCount >= 16) return;
@@ -330,13 +354,21 @@ export class Hub {
         room,
         {
           type: "reaction",
-          emoji: msg.emoji,
+          emoji: fields.emoji,
           role: side === room.left ? "left" : "right",
           id: crypto.randomUUID(),
         },
         CASUAL_BUFFER_BYTES,
       );
     }
+  }
+
+  private noteBadMessage(err: unknown): void {
+    const now = Date.now();
+    if (now - this.badMessageLogAt < 5_000) return;
+    this.badMessageLogAt = now;
+    const message = err instanceof Error ? err.message : "unknown error";
+    console.error(`ws message dropped: ${message.slice(0, 200)}`);
   }
 
   private enqueue(id: string): void {
@@ -430,7 +462,11 @@ export class Hub {
     return code;
   }
 
-  private joinInvite(player: Player, raw: string): void {
+  private joinInvite(player: Player, raw: unknown): void {
+    if (typeof raw !== "string") {
+      this.send(player, { type: "room_error" });
+      return;
+    }
     const code = raw.trim().toUpperCase();
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     if (code.length !== 6 || [...code].some((ch) => !alphabet.includes(ch))) {
