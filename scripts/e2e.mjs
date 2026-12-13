@@ -274,7 +274,7 @@ async function runToken(browser) {
   }));
   if (fit.sh > fit.ch + 1 || fit.bottom > fit.ch) throw new Error(`token strip overflow ${JSON.stringify(fit)}`);
   await page.getByTestId("copy-ca").click();
-  await page.getByText("Copied!").waitFor();
+  await page.getByText("Copied ✓").waitFor();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   if (copied !== ca) throw new Error(`copied ${copied}`);
   await page.getByTestId("start").click();
@@ -282,18 +282,7 @@ async function runToken(browser) {
   if (await page.getByTestId("token-ca").count()) throw new Error("token strip visible while drawing");
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
-  const reveal = await page.getByTestId("token-ca").innerText();
-  if (!reveal.includes("$HALF")) throw new Error(`reveal CA missing: ${reveal}`);
-  const revealTitle = await page.getByTestId("token-ca").getAttribute("title");
-  if (revealTitle !== ca) throw new Error(`reveal title CA mismatch: ${revealTitle}`);
-  const revealFit = await page.evaluate(() => ({
-    sh: document.documentElement.scrollHeight,
-    ch: document.documentElement.clientHeight,
-    bottom: document.querySelector("[data-testid=token-ca]").getBoundingClientRect().bottom,
-  }));
-  if (revealFit.sh > revealFit.ch + 1 || revealFit.bottom > revealFit.ch) {
-    throw new Error(`reveal token overflow ${JSON.stringify(revealFit)}`);
-  }
+  if (await page.getByTestId("token-ca").count()) throw new Error("token pill visible on reveal");
   console.log("token ca ok");
   await context.close();
 }

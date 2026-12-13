@@ -6,7 +6,7 @@ import { Flag, FlagSwitcher, Logo, OnlinePill } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
 import { LandingPill, RevealSponsor, SponsorRibbon, usePngSponsor } from "./liveSponsors";
-import { QuietFooter } from "./Support";
+import { QuietFooter, TokenCaPill } from "./Support";
 import type { ChatLine, Floater, Phase } from "./useGame";
 
 export function Landing({
@@ -74,6 +74,7 @@ export function Landing({
         <p className="mt-4 text-xs font-medium tracking-wide text-ink/45">No signup · Instant</p>
         <LandingPill />
       </div>
+      <TokenCaPill />
       <QuietFooter />
       {friendOpen && <FriendDialog onClose={() => setFriendOpen(false)} onCreate={onFriend} onJoin={onJoin} />}
     </main>

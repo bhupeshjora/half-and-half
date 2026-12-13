@@ -45,7 +45,7 @@ export const SPONSOR_SLOTS = [
     id: "footer-credit",
     name: "Site-Wide Footer Credit",
     startingUsd: 50,
-    where: "Quiet link in the footer beside Telegram, Support, and $HALF",
+    where: "Quiet link in the footer beside Telegram, Support, and Sponsor",
     badge: "Desktop + Mobile",
   },
 ] as const;
