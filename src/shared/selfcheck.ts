@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -424,7 +425,7 @@ assert.equal(snap.totalsSinceStart.humanRounds, 2);
 assert.equal(snap.totalsSinceStart.botRounds, 1);
 assert.equal(snap.uptimeSeconds, 7);
 assert.equal(snap.timezone, "Asia/Kathmandu (UTC+5:45)");
-assert.equal(snap.note, "In-memory counters reset on server restart/deploy.");
+assert.equal(snap.note, "Daily counters are saved on this server and can be carried across a deploy. New visits keep counting on top.");
 
 const capped = new Stats({ maxVisitors: 2, startedAt: noon });
 capped.notePage(fakeReq({ remote: "1", ua: "a" }), noon);
@@ -520,7 +521,7 @@ assert.equal(apiBody.today.humanRounds, 1);
 assert.equal(apiBody.totalsSinceStart.visits, 1);
 assert.equal(apiBody.totalsSinceStart.roundsCompleted, 1);
 assert.equal(apiBody.timezone, "Asia/Kathmandu (UTC+5:45)");
-assert.equal(apiBody.note, "In-memory counters reset on server restart/deploy.");
+assert.equal(apiBody.note, "Daily counters are saved on this server and can be carried across a deploy. New visits keep counting on top.");
 assert.equal(apiBody.days[0]?.date, apiBody.today.date);
 assert.equal(JSON.stringify(apiBody).includes("203.0.113.5"), false);
 assert.equal(JSON.stringify(apiBody).includes("Browser"), false);
@@ -537,7 +538,7 @@ assert.match(html, /Today's Rounds/);
 assert.match(html, /Peak Online/);
 assert.match(html, /fetch\("\/api\/stats"/);
 assert.match(html, /setInterval\(load, 10000\)/);
-assert.match(html, /In-memory counters reset on server restart\/deploy\./);
+assert.match(html, /carried across a deploy/);
 assert.equal(html.includes("203.0.113.5"), false);
 await new Promise<void>((resolve, reject) => statsServer.close((err) => (err ? reject(err) : resolve())));
 console.log("stats ok");
@@ -556,7 +557,86 @@ assert.equal(splitSnap.today.visits, 3);
 assert.equal(splitSnap.totalsSinceStart.mobileVisits, 1);
 assert.equal(splitSnap.totalsSinceStart.desktopVisits, 2);
 
-assert.equal(SPONSOR_SLOTS.length, 11);
+const statsDir = mkdtempSync(path.join(tmpdir(), "hh-stats-"));
+const savedStats = new Stats({ dir: statsDir, startedAt: noon - 5_000 });
+savedStats.notePage(fakeReq({ ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", remote: "203.0.113.50" }), noon);
+savedStats.notePage(fakeReq({ ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", remote: "203.0.113.51" }), noon);
+savedStats.noteRound("human", noon);
+savedStats.noteOnline(4, noon);
+await savedStats.flush();
+const statsFile = await readFile(path.join(statsDir, "stats.json"), "utf8");
+assert.equal(statsFile.includes("203.0.113"), false);
+assert.equal(statsFile.includes("iPhone"), false);
+const reloaded = new Stats({ dir: statsDir });
+await reloaded.load();
+const reloadedSnap = reloaded.snapshot(1, noon);
+assert.equal(reloadedSnap.today.dau, 2);
+assert.equal(reloadedSnap.today.visits, 2);
+assert.equal(reloadedSnap.today.mobileVisits, 1);
+assert.equal(reloadedSnap.today.desktopVisits, 1);
+assert.equal(reloadedSnap.today.humanRounds, 1);
+assert.equal(reloadedSnap.today.peakOnline, 4);
+assert.equal(reloadedSnap.peakOnlineSinceStart, 4);
+assert.equal(reloadedSnap.totalsSinceStart.visits, 2);
+assert.equal(reloadedSnap.startedAt, new Date(noon - 5_000).toISOString());
+reloaded.notePage(fakeReq({ ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", remote: "203.0.113.52" }), noon);
+const carried = reloaded.restore({
+  today: {
+    date: nepalDateKey(noon),
+    dau: 10,
+    visits: 20,
+    wsSessions: 7,
+    roundsCompleted: 3,
+    humanRounds: 2,
+    botRounds: 1,
+    peakOnline: 6,
+    mobileVisits: 11,
+    desktopVisits: 9,
+  },
+  peakOnlineSinceStart: 12,
+  totalsSinceStart: {
+    visits: 20,
+    wsSessions: 7,
+    roundsCompleted: 3,
+    humanRounds: 2,
+    botRounds: 1,
+    mobileVisits: 11,
+    desktopVisits: 9,
+  },
+  days: [
+    {
+      date: nepalDateKey(noon),
+      dau: 99,
+      visits: 99,
+      wsSessions: 99,
+      roundsCompleted: 99,
+      humanRounds: 99,
+      botRounds: 99,
+      peakOnline: 99,
+      mobileVisits: 99,
+      desktopVisits: 99,
+    },
+  ],
+});
+assert.equal(carried.ok, true);
+const afterCarry = reloaded.snapshot(2, noon);
+assert.equal(afterCarry.today.dau, 13);
+assert.equal(afterCarry.today.visits, 23);
+assert.equal(afterCarry.today.wsSessions, 7);
+assert.equal(afterCarry.today.roundsCompleted, 4);
+assert.equal(afterCarry.today.humanRounds, 3);
+assert.equal(afterCarry.today.botRounds, 1);
+assert.equal(afterCarry.today.peakOnline, 6);
+assert.equal(afterCarry.today.mobileVisits, 12);
+assert.equal(afterCarry.today.desktopVisits, 11);
+assert.equal(afterCarry.peakOnlineSinceStart, 12);
+assert.equal(afterCarry.totalsSinceStart.visits, 23);
+assert.equal(afterCarry.totalsSinceStart.roundsCompleted, 4);
+assert.equal(reloaded.restore({}).ok, false);
+rmSync(statsDir, { recursive: true, force: true });
+
+assert.equal(SPONSOR_SLOTS.length, 5);
+assert.equal(SPONSOR_SLOTS.some((slot) => slot.id.startsWith("card-")), false);
 assert.deepEqual(
   SPONSOR_SLOTS.map((slot) => [slot.id, slot.startingUsd]),
   [
@@ -564,12 +644,6 @@ assert.deepEqual(
     ["png-watermark", 250],
     ["reveal-card", 200],
     ["landing-pill", 125],
-    ["card-1", 60],
-    ["card-2", 60],
-    ["card-3", 60],
-    ["card-4", 60],
-    ["card-5", 60],
-    ["card-6", 60],
     ["footer-credit", 50],
   ],
 );
@@ -627,10 +701,10 @@ if (again.ok) book.approve(again.bid.id, 24, sponsorNow);
 assert.equal(book.clearSlot("png-watermark", sponsorNow).ok, true);
 assert.equal(book.publicSnapshot(sponsorNow).active.some((slot) => slot.slotId === "png-watermark"), false);
 for (let i = 0; i < 10; i++) {
-  const result = book.placeBid("198.51.100.20", sponsorBid("card-1", 60 + i * 25, `Card ${i}`), sponsorNow);
+  const result = book.placeBid("198.51.100.20", sponsorBid("top-ribbon", 250 + i * 25, `Ribbon ${i}`), sponsorNow);
   assert.equal(result.ok, true);
 }
-const limited = book.placeBid("198.51.100.20", sponsorBid("card-1", 60 + 10 * 25, "Card 10"), sponsorNow);
+const limited = book.placeBid("198.51.100.20", sponsorBid("top-ribbon", 250 + 10 * 25, "Ribbon 10"), sponsorNow);
 assert.equal(limited.ok, false);
 if (!limited.ok) assert.equal(limited.status, 429);
 await book.flushed();
@@ -679,7 +753,8 @@ assert.equal(approvedHttp.status, 200);
 const catalog = await fetch(`http://127.0.0.1:${sponsorPort}/api/sponsors`);
 assert.equal(catalog.headers.get("cache-control"), "no-store");
 const catalogBody = (await catalog.json()) as { active: { slotId: string }[]; slots: { id: string }[] };
-assert.equal(catalogBody.slots.length, 11);
+assert.equal(catalogBody.slots.length, 5);
+assert.equal(catalogBody.slots.some((slot) => slot.id.startsWith("card-")), false);
 assert.equal(catalogBody.active.some((slot) => slot.slotId === "reveal-card"), true);
 assert.equal(JSON.stringify(catalogBody).includes(secret), false);
 const page = await fetch(`http://127.0.0.1:${sponsorPort}/sponsor`);
@@ -690,6 +765,10 @@ assert.match(sponsorHtml, /0x3CD9d4B445B486B3997EffE350356Eabf08B0Af6/);
 assert.match(sponsorHtml, /Pay only after your bid is accepted/);
 assert.match(sponsorHtml, /setInterval\(loadStats, 15000\)/);
 assert.match(sponsorHtml, /Open — be first!/);
+assert.match(sponsorHtml, /Where your ad appears/);
+assert.match(sponsorHtml, /sponsor-previews\/landing-web\.png/);
+assert.match(sponsorHtml, /sponsor-previews\/reveal-web\.png/);
+assert.match(sponsorHtml, /sponsor-previews\/mobile-web\.png/);
 assert.equal(SPONSOR_HTML.includes(secret), false);
 const adminPage = await fetch(`http://127.0.0.1:${sponsorPort}/sponsor-admin`);
 const adminHtml = await adminPage.text();

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
+import path from "node:path";
 import type { Express } from "express";
 
 /** Nepal has no daylight saving, so Asia/Kathmandu is a fixed UTC+5:45 offset. */
@@ -7,7 +9,7 @@ const NEPAL_OFFSET_MS = (5 * 60 + 45) * 60 * 1000;
 const RETAIN_DAYS = 14;
 export const MAX_DAILY_VISITORS = 500_000;
 const TIMEZONE = "Asia/Kathmandu (UTC+5:45)";
-const NOTE = "In-memory counters reset on server restart/deploy.";
+const NOTE = "Daily counters are saved on this server and can be carried across a deploy. New visits keep counting on top.";
 
 export type RoundKind = "human" | "bot";
 
@@ -46,6 +48,8 @@ export type StatsSnapshot = {
 
 type Day = {
   visitors: Set<string>;
+  /** Unique visitors already counted before this process, without storing their hashes. */
+  baseDau: number;
   visits: number;
   wsSessions: number;
   roundsCompleted: number;
@@ -61,6 +65,7 @@ type Totals = StatsSnapshot["totalsSinceStart"];
 function emptyDay(): Day {
   return {
     visitors: new Set(),
+    baseDau: 0,
     visits: 0,
     wsSessions: 0,
     roundsCompleted: 0,
@@ -121,16 +126,99 @@ export function visitorHash(dateKey: string, ip: string, ua: string): string {
   return createHash("sha256").update(`${dateKey}|${ip}|${ua}`).digest("hex").slice(0, 16);
 }
 
+type SavedDay = Omit<DayStats, "date"> & { date: string };
+
+type SavedStats = {
+  startedAt: string;
+  peakOnlineSinceStart: number;
+  totalsSinceStart: StatsSnapshot["totalsSinceStart"];
+  days: SavedDay[];
+};
+
 export class Stats {
-  private readonly startedMs: number;
+  private startedMs: number;
   private readonly maxVisitors: number;
+  private readonly dir: string | null;
   private readonly days = new Map<string, Day>();
   private readonly totals = emptyTotals();
   private peakOnlineSinceStart = 0;
+  private dirty = false;
+  private writing: Promise<void> = Promise.resolve();
+  private autosave?: ReturnType<typeof setInterval>;
 
-  constructor(options?: { maxVisitors?: number; startedAt?: number }) {
+  constructor(options?: { maxVisitors?: number; startedAt?: number; dir?: string | null }) {
     this.startedMs = options?.startedAt ?? Date.now();
     this.maxVisitors = options?.maxVisitors ?? MAX_DAILY_VISITORS;
+    this.dir = options?.dir ?? null;
+  }
+
+  async load(): Promise<void> {
+    if (!this.dir) return;
+    try {
+      const raw = await readFile(path.join(this.dir, "stats.json"), "utf8");
+      const saved = JSON.parse(raw) as Partial<SavedStats>;
+      this.applySaved(saved, false);
+      this.dirty = false;
+    } catch {
+      /* missing file or unreadable disk */
+    }
+  }
+
+  startAutosave(): void {
+    if (this.autosave || !this.dir) return;
+    this.autosave = setInterval(() => {
+      void this.flush();
+    }, 30_000);
+    this.autosave.unref?.();
+  }
+
+  flush(): Promise<void> {
+    if (!this.dir || !this.dirty) return this.writing;
+    this.dirty = false;
+    const payload = JSON.stringify(this.saved());
+    const dir = this.dir;
+    this.writing = this.writing.then(async () => {
+      try {
+        await mkdir(dir, { recursive: true });
+        const file = path.join(dir, "stats.json");
+        const tmp = path.join(dir, `stats.${process.pid}.${Date.now()}.tmp`);
+        await writeFile(tmp, payload);
+        await rename(tmp, file);
+      } catch {
+        this.dirty = true;
+      }
+    });
+    return this.writing;
+  }
+
+  restore(body: unknown): { ok: true } | { ok: false; error: string } {
+    if (!body || typeof body !== "object") return { ok: false, error: "Send a JSON stats snapshot." };
+    const input = body as Partial<SavedStats> & { today?: SavedDay };
+    if (!isSavedDay(input.today)) return { ok: false, error: "Snapshot is missing today's counters." };
+    if (!isTotals(input.totalsSinceStart) || !isCount(input.peakOnlineSinceStart)) {
+      return { ok: false, error: "Snapshot is missing totals." };
+    }
+    const days = new Map<string, SavedDay>();
+    if (input.days != null) {
+      if (!Array.isArray(input.days)) return { ok: false, error: "Days must be a list." };
+      for (const day of input.days) {
+        if (!isSavedDay(day)) return { ok: false, error: "A day in the snapshot is invalid." };
+        if (day.date === input.today.date) continue;
+        days.set(day.date, day);
+      }
+    }
+    for (const day of days.values()) this.addSavedDay(day);
+    this.addSavedDay(input.today);
+    this.totals.visits += input.totalsSinceStart.visits;
+    this.totals.wsSessions += input.totalsSinceStart.wsSessions;
+    this.totals.roundsCompleted += input.totalsSinceStart.roundsCompleted;
+    this.totals.humanRounds += input.totalsSinceStart.humanRounds;
+    this.totals.botRounds += input.totalsSinceStart.botRounds;
+    this.totals.mobileVisits += input.totalsSinceStart.mobileVisits;
+    this.totals.desktopVisits += input.totalsSinceStart.desktopVisits;
+    this.peakOnlineSinceStart = Math.max(this.peakOnlineSinceStart, input.peakOnlineSinceStart);
+    this.dirty = true;
+    return { ok: true };
   }
 
   notePage(req: IncomingMessage, at = Date.now()): void {
@@ -145,6 +233,7 @@ export class Stats {
       this.totals.desktopVisits += 1;
     }
     this.remember(day, at, req);
+    this.dirty = true;
   }
 
   noteSocket(req: IncomingMessage, at = Date.now()): void {
@@ -152,6 +241,7 @@ export class Stats {
     day.wsSessions += 1;
     this.totals.wsSessions += 1;
     this.remember(day, at, req);
+    this.dirty = true;
   }
 
   noteRound(kind: RoundKind, at = Date.now()): void {
@@ -165,12 +255,21 @@ export class Stats {
       day.botRounds += 1;
       this.totals.botRounds += 1;
     }
+    this.dirty = true;
   }
 
   noteOnline(count: number, at = Date.now()): void {
-    if (count > this.peakOnlineSinceStart) this.peakOnlineSinceStart = count;
+    let changed = false;
+    if (count > this.peakOnlineSinceStart) {
+      this.peakOnlineSinceStart = count;
+      changed = true;
+    }
     const day = this.bucket(at);
-    if (count > day.peakOnline) day.peakOnline = count;
+    if (count > day.peakOnline) {
+      day.peakOnline = count;
+      changed = true;
+    }
+    if (changed) this.dirty = true;
   }
 
   snapshot(online: number, at = Date.now()): StatsSnapshot {
@@ -217,10 +316,66 @@ export class Stats {
     }
   }
 
+  private saved(): SavedStats {
+    const days = [...this.days.keys()]
+      .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+      .slice(0, RETAIN_DAYS)
+      .map((key) => this.publish(key, this.days.get(key) ?? emptyDay()));
+    return {
+      startedAt: new Date(this.startedMs).toISOString(),
+      peakOnlineSinceStart: this.peakOnlineSinceStart,
+      totalsSinceStart: { ...this.totals },
+      days,
+    };
+  }
+
+  private applySaved(saved: Partial<SavedStats>, add: boolean): void {
+    if (!add && typeof saved.startedAt === "string" && !Number.isNaN(Date.parse(saved.startedAt))) {
+      this.startedMs = Date.parse(saved.startedAt);
+    }
+    if (isCount(saved.peakOnlineSinceStart)) {
+      this.peakOnlineSinceStart = add
+        ? Math.max(this.peakOnlineSinceStart, saved.peakOnlineSinceStart)
+        : saved.peakOnlineSinceStart;
+    }
+    if (isTotals(saved.totalsSinceStart)) {
+      const totals = saved.totalsSinceStart;
+      if (add) {
+        this.totals.visits += totals.visits;
+        this.totals.wsSessions += totals.wsSessions;
+        this.totals.roundsCompleted += totals.roundsCompleted;
+        this.totals.humanRounds += totals.humanRounds;
+        this.totals.botRounds += totals.botRounds;
+        this.totals.mobileVisits += totals.mobileVisits;
+        this.totals.desktopVisits += totals.desktopVisits;
+      } else {
+        Object.assign(this.totals, totals);
+      }
+    }
+    if (!add) this.days.clear();
+    for (const day of saved.days ?? []) {
+      if (isSavedDay(day)) this.addSavedDay(day);
+    }
+  }
+
+  private addSavedDay(saved: SavedDay): void {
+    const day = this.days.get(saved.date) ?? emptyDay();
+    day.baseDau += saved.dau;
+    day.visits += saved.visits;
+    day.wsSessions += saved.wsSessions;
+    day.roundsCompleted += saved.roundsCompleted;
+    day.humanRounds += saved.humanRounds;
+    day.botRounds += saved.botRounds;
+    day.mobileVisits += saved.mobileVisits;
+    day.desktopVisits += saved.desktopVisits;
+    day.peakOnline = Math.max(day.peakOnline, saved.peakOnline);
+    this.days.set(saved.date, day);
+  }
+
   private publish(date: string, day: Day): DayStats {
     return {
       date,
-      dau: day.visitors.size,
+      dau: day.baseDau + day.visitors.size,
       visits: day.visits,
       wsSessions: day.wsSessions,
       roundsCompleted: day.roundsCompleted,
@@ -231,6 +386,30 @@ export class Stats {
       desktopVisits: day.desktopVisits,
     };
   }
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < 1_000_000_000;
+}
+
+function isTotals(value: unknown): value is StatsSnapshot["totalsSinceStart"] {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Record<string, unknown>;
+  return ["visits", "wsSessions", "roundsCompleted", "humanRounds", "botRounds", "mobileVisits", "desktopVisits"].every((key) =>
+    isCount(row[key]),
+  );
+}
+
+function isSavedDay(value: unknown): value is SavedDay {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.date === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(row.date) &&
+    ["dau", "visits", "wsSessions", "roundsCompleted", "humanRounds", "botRounds", "peakOnline", "mobileVisits", "desktopVisits"].every(
+      (key) => isCount(row[key]),
+    )
+  );
 }
 
 const STATS_HTML = `<!doctype html>
@@ -283,7 +462,7 @@ const STATS_HTML = `<!doctype html>
       <tbody id="days"></tbody>
     </table>
   </div>
-  <p class="note" id="note">In-memory counters reset on server restart/deploy.</p>
+  <p class="note" id="note">Daily counters are saved on this server and can be carried across a deploy. New visits keep counting on top.</p>
 </main>
 <script>
   const text = (id, value) => { const node = document.getElementById(id); if (node) node.textContent = value; };

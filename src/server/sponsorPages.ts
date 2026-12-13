@@ -22,8 +22,18 @@ export const SPONSOR_HTML = `<!doctype html>
   .proof article { padding: 14px 14px 12px; }
   .proof b { display: block; font: 700 1.7rem/1 ui-serif, Georgia, serif; letter-spacing: -.03em; }
   .proof em, .slot .where, .hint { font-style: normal; color: var(--muted); font-size: .78rem; }
-  .split { margin: 0 0 28px; color: var(--muted); font-size: .85rem; }
+  .split { margin: 0 0 22px; color: var(--muted); font-size: .85rem; }
   h2 { margin: 8px 0 12px; font: 650 1.35rem/1.2 ui-serif, Georgia, serif; }
+  .showcase { display: grid; grid-template-columns: 1.15fr 1.15fr .85fr; gap: 12px; margin: 0 0 28px; }
+  .shot { display: block; width: 100%; padding: 0; overflow: hidden; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 18px; cursor: zoom-in; }
+  .shot img { display: block; width: 100%; height: 220px; object-fit: cover; object-position: top center; background: #f4efe4; }
+  .shot span { display: block; padding: 10px 12px 12px; font-size: .85rem; font-weight: 650; }
+  .badge { display: inline-flex; align-self: flex-start; margin: 0; padding: 3px 8px; border-radius: 999px; background: #f4efe4; color: var(--ink); font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; }
+  .see { background: transparent; color: var(--ink); border: 1px solid var(--line); padding: 8px 12px; }
+  #lightbox { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; background: rgba(26,18,11,.72); }
+  #lightbox[hidden] { display: none; }
+  #lightbox img { max-width: min(1100px, 100%); max-height: 86vh; border-radius: 12px; background: #f4efe4; }
+  #lightbox-close { position: absolute; top: 16px; right: 16px; background: #fffdf8; color: var(--ink); padding: 8px 12px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
   .slot { padding: 16px; display: flex; flex-direction: column; gap: 8px; }
   .slot h3 { margin: 0; font: 650 1.05rem/1.25 ui-serif, Georgia, serif; }
@@ -31,7 +41,8 @@ export const SPONSOR_HTML = `<!doctype html>
   .open { color: var(--verm); }
   .live { color: #1f7a45; font-size: .85rem; }
   button, .ghost { border: 0; border-radius: 999px; cursor: pointer; font: 650 .9rem/1 ui-sans-serif, system-ui, sans-serif; }
-  .bid { margin-top: auto; align-self: flex-start; background: var(--ink); color: var(--paper); padding: 10px 14px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+  .bid { align-self: flex-start; background: var(--ink); color: var(--paper); padding: 10px 14px; }
   form { margin-top: 22px; padding: 18px; display: grid; gap: 12px; }
   label { display: grid; gap: 6px; font-size: .85rem; font-weight: 650; }
   input, select { width: 100%; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); padding: 0 12px; font: 16px/1.2 ui-sans-serif, system-ui, sans-serif; color: var(--ink); }
@@ -46,7 +57,7 @@ export const SPONSOR_HTML = `<!doctype html>
   .submit { height: 48px; background: var(--verm); color: white; }
   .note { color: var(--muted); font-size: .82rem; }
   #toast { min-height: 1.2em; font-weight: 650; }
-  @media (max-width: 700px) { .row { grid-template-columns: 1fr; } header { display: block; } }
+  @media (max-width: 800px) { .row, .showcase { grid-template-columns: 1fr; } header { display: block; } .shot img { height: auto; max-height: 420px; } }
 </style>
 </head>
 <body>
@@ -57,7 +68,7 @@ export const SPONSOR_HTML = `<!doctype html>
       <h1>Sponsor the <span>20-second</span> drawing table.</h1>
     </div>
   </header>
-  <p class="lede">Eleven placements. A day on the site goes to the highest approved bid, in $25 steps. Nothing goes live until we accept it.</p>
+  <p class="lede">Five placements, on desktop and on the phone. A day on the site goes to the highest approved bid, in $25 steps. Nothing goes live until we accept it.</p>
   <section class="proof" id="proof">
     <article><b id="online">–</b><em>Live online players</em></article>
     <article><b id="dau">–</b><em>Today's unique visitors</em></article>
@@ -65,7 +76,23 @@ export const SPONSOR_HTML = `<!doctype html>
     <article><b id="rounds">–</b><em>Today's completed rounds</em></article>
   </section>
   <p class="split" id="split">Mobile and desktop split loads with the traffic.</p>
-  <h2>The 11 slots</h2>
+  <h2>Where your ad appears</h2>
+  <p class="hint">Real screens from Half &amp; Half, with sample sponsors in place. Click a picture to open it full size.</p>
+  <div class="showcase">
+    <button type="button" class="shot" data-full="/sponsor-previews/landing-web.png">
+      <img src="/sponsor-previews/landing-web.png" alt="Desktop landing with the top ribbon, landing pill, and footer credit marked">
+      <span>Desktop landing</span>
+    </button>
+    <button type="button" class="shot" data-full="/sponsor-previews/reveal-web.png">
+      <img src="/sponsor-previews/reveal-web.png" alt="Desktop reveal with the top ribbon, reveal card, and PNG watermark marked">
+      <span>Desktop reveal</span>
+    </button>
+    <button type="button" class="shot" data-full="/sponsor-previews/mobile-web.png">
+      <img src="/sponsor-previews/mobile-web.png" alt="Mobile landing and mobile reveal side by side, with the same five slots marked">
+      <span>Mobile landing + reveal</span>
+    </button>
+  </div>
+  <h2>The five slots</h2>
   <section class="grid" id="slots"></section>
   <form id="bid-form">
     <h2>Place a bid</h2>
@@ -110,6 +137,10 @@ export const SPONSOR_HTML = `<!doctype html>
     <p id="toast" class="note"></p>
   </form>
 </main>
+<div id="lightbox" hidden>
+  <button type="button" id="lightbox-close">Close</button>
+  <img id="lightbox-img" alt="">
+</div>
 <script>
   var slots = [];
   function text(id, value) {
@@ -147,7 +178,7 @@ export const SPONSOR_HTML = `<!doctype html>
     }
     where.textContent = slot.name + " · " + slot.where;
     if (slot.id === "png-watermark") ribbon.textContent = "halfandhalf.art · sponsored by " + brand;
-    else if (slot.id === "landing-pill" || slot.id.indexOf("card-") === 0) ribbon.textContent = brand + (tagline ? " — " + tagline : "");
+    else if (slot.id === "landing-pill") ribbon.textContent = brand + (tagline ? " — " + tagline : "");
     else if (slot.id === "footer-credit") ribbon.textContent = "Sponsored by " + brand;
     else ribbon.textContent = "Featured · " + brand + (tagline ? " — " + tagline : "") + " →";
   }
@@ -167,6 +198,7 @@ export const SPONSOR_HTML = `<!doctype html>
     select.replaceChildren();
     slots.forEach(function (slot) {
       var card = el("article", "slot");
+      card.append(el("p", "badge", slot.badge || "Desktop + Mobile"));
       card.append(el("h3", "", slot.name));
       card.append(el("p", "where", slot.where));
       card.append(el("p", "price", "Starts at " + money(slot.startingUsd)));
@@ -180,7 +212,13 @@ export const SPONSOR_HTML = `<!doctype html>
         paintPreview();
         document.getElementById("bid-form").scrollIntoView({ behavior: "smooth", block: "start" });
       });
-      card.append(button);
+      var see = el("button", "see", "See placement");
+      see.type = "button";
+      var shot = slot.id === "reveal-card" || slot.id === "png-watermark" ? "/sponsor-previews/reveal-web.png" : "/sponsor-previews/landing-web.png";
+      see.addEventListener("click", function () { openShot(shot, slot.name); });
+      var actions = el("div", "actions");
+      actions.append(button, see);
+      card.append(actions);
       root.append(card);
       select.append(el("option", "", slot.name + " · from " + money(slot.minimumUsd)));
       select.lastChild.value = slot.id;
@@ -261,6 +299,23 @@ export const SPONSOR_HTML = `<!doctype html>
       document.getElementById("tagline").value = "";
       loadSponsors();
     }).catch(function () { toast.textContent = "Network error. Try again."; });
+  });
+  function openShot(src, alt) {
+    var box = document.getElementById("lightbox");
+    var image = document.getElementById("lightbox-img");
+    image.src = src;
+    image.alt = alt || "";
+    box.hidden = false;
+  }
+  document.querySelectorAll(".shot").forEach(function (button) {
+    button.addEventListener("click", function () { openShot(button.getAttribute("data-full"), button.querySelector("span").textContent); });
+  });
+  document.getElementById("lightbox-close").addEventListener("click", function () { document.getElementById("lightbox").hidden = true; });
+  document.getElementById("lightbox").addEventListener("click", function (event) {
+    if (event.target === this) this.hidden = true;
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") document.getElementById("lightbox").hidden = true;
   });
   loadSponsors();
   loadStats();

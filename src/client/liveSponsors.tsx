@@ -8,8 +8,6 @@ export type LiveSponsor = {
   expiresAt: string;
 };
 
-const RAIL = ["card-1", "card-2", "card-3", "card-4", "card-5", "card-6"] as const;
-
 let cache: Record<string, LiveSponsor> | null = null;
 let pending: Promise<Record<string, LiveSponsor>> | null = null;
 
@@ -124,48 +122,6 @@ export function LandingPill() {
       <span className="font-semibold text-ink">{ad.brandName}</span>
       {ad.tagline ? <span className="truncate">{ad.tagline}</span> : null}
     </SponsorLink>
-  );
-}
-
-function CardFace({ ad }: { ad: LiveSponsor }) {
-  return (
-    <SponsorLink ad={ad} testId={`sponsor-${ad.slotId}`} className="block rounded-2xl border border-ink/10 bg-white px-3 py-2 text-left">
-      <span className="block truncate text-sm font-semibold">{ad.brandName}</span>
-      {ad.tagline ? <span className="block truncate text-xs text-ink/55">{ad.tagline}</span> : null}
-    </SponsorLink>
-  );
-}
-
-export function LandingRails() {
-  const map = useSponsors();
-  const ads = RAIL.map((id) => map[id]).filter((ad): ad is LiveSponsor => Boolean(ad));
-  if (ads.length === 0) return null;
-  const left = ads.filter((ad) => ad.slotId === "card-1" || ad.slotId === "card-2" || ad.slotId === "card-3");
-  const right = ads.filter((ad) => ad.slotId === "card-4" || ad.slotId === "card-5" || ad.slotId === "card-6");
-  return (
-    <>
-      {left.length > 0 && (
-        <div className="fixed top-28 left-4 z-10 hidden w-44 flex-col gap-2 min-[1180px]:flex">
-          {left.map((ad) => (
-            <CardFace key={ad.slotId} ad={ad} />
-          ))}
-        </div>
-      )}
-      {right.length > 0 && (
-        <div className="fixed top-28 right-4 z-10 hidden w-44 flex-col gap-2 min-[1180px]:flex">
-          {right.map((ad) => (
-            <CardFace key={ad.slotId} ad={ad} />
-          ))}
-        </div>
-      )}
-      <div className="flex w-full shrink-0 gap-2 overflow-x-auto px-4 pb-1 min-[1180px]:hidden">
-        {ads.map((ad) => (
-          <div key={ad.slotId} className="w-44 shrink-0">
-            <CardFace ad={ad} />
-          </div>
-        ))}
-      </div>
-    </>
   );
 }
 

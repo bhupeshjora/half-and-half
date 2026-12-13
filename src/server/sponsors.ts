@@ -17,67 +17,36 @@ export const SPONSOR_SLOTS = [
     id: "top-ribbon",
     name: "Top Announcement Ribbon",
     startingUsd: 250,
-    where: "Slim one-line bar at the very top, desktop and mobile",
+    where: "Slim one-line bar at the very top of every screen",
+    badge: "Desktop + Mobile",
   },
   {
     id: "png-watermark",
     name: "PNG Share Card Watermark",
     startingUsd: 250,
     where: "halfandhalf.art · sponsored by your brand, on every downloaded PNG",
+    badge: "Desktop + Mobile",
   },
   {
     id: "reveal-card",
     name: "Reveal Screen Sponsor Card",
     startingUsd: 200,
-    where: "Right of the finished drawing on desktop, one row under it on mobile. Never during the 20s round",
+    where: "Right of the finished drawing on desktop, one row under it on mobile. Never during the 20-second round",
+    badge: "Desktop + Mobile",
   },
   {
     id: "landing-pill",
     name: "Landing Sponsor Pill",
     startingUsd: 125,
-    where: "Compact pill under “No signup · Instant”, desktop and mobile",
-  },
-  {
-    id: "card-1",
-    name: "Sponsor Card #1",
-    startingUsd: 60,
-    where: "Left side rail on desktop, swipe row on mobile",
-  },
-  {
-    id: "card-2",
-    name: "Sponsor Card #2",
-    startingUsd: 60,
-    where: "Left side rail on desktop, swipe row on mobile",
-  },
-  {
-    id: "card-3",
-    name: "Sponsor Card #3",
-    startingUsd: 60,
-    where: "Left side rail on desktop, swipe row on mobile",
-  },
-  {
-    id: "card-4",
-    name: "Sponsor Card #4",
-    startingUsd: 60,
-    where: "Right side rail on desktop, swipe row on mobile",
-  },
-  {
-    id: "card-5",
-    name: "Sponsor Card #5",
-    startingUsd: 60,
-    where: "Right side rail on desktop, swipe row on mobile",
-  },
-  {
-    id: "card-6",
-    name: "Sponsor Card #6",
-    startingUsd: 60,
-    where: "Right side rail on desktop, swipe row on mobile",
+    where: "Compact pill directly under “No signup · Instant”",
+    badge: "Desktop + Mobile",
   },
   {
     id: "footer-credit",
     name: "Site-Wide Footer Credit",
     startingUsd: 50,
     where: "Quiet link in the footer beside Telegram, Support, and $HALF",
+    badge: "Desktop + Mobile",
   },
 ] as const;
 
@@ -271,6 +240,7 @@ export class SponsorBoard {
           name: slot.name,
           startingUsd: slot.startingUsd,
           where: slot.where,
+          badge: slot.badge,
           minimumUsd: this.minimumUsd(slot.id, now),
           highestUsd: top ? top.amountUsd : null,
           highestBrand: top ? top.brandName : null,
@@ -354,7 +324,7 @@ function parseBid(
 ): { ok: true; value: Omit<Bid, "id" | "createdAt" | "status"> } | { ok: false; status: number; error: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, status: 400, error: "Send a JSON bid." };
   const input = body as Record<string, unknown>;
-  if (!isSlotId(input.slotId)) return { ok: false, status: 400, error: "Pick one of the 11 slots." };
+  if (!isSlotId(input.slotId)) return { ok: false, status: 400, error: "Pick one of the five slots." };
   const brandName = bounded(input.brandName, 32, true);
   if (!brandName) return { ok: false, status: 400, error: "Brand name is required (32 characters max)." };
   const tagline = bounded(input.tagline, 56, false);
