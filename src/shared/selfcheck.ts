@@ -14,6 +14,7 @@ import { MAX_DAILY_VISITORS, Stats, attachStats, clientAddress, deviceKind, isHt
 import { decodeStrokes, packStrokes } from "./wire.js";
 import { BID_INCREMENT_USD, SPONSOR_SLOTS, SponsorBoard, attachSponsors, cleanUrl } from "../server/sponsors.js";
 import { ADMIN_HTML, SPONSOR_HTML } from "../server/sponsorPages.js";
+import { ABOUT_HTML, ADS_TXT, ADSENSE_SCRIPT, PRIVACY_HTML, TERMS_HTML, attachSitePages } from "../server/sitePages.js";
 import { PROMPTS } from "./recipes.js";
 import {
   GHOST_PROMPTS,
@@ -815,3 +816,41 @@ assert.match(ADMIN_HTML, /sessionStorage/);
 await new Promise<void>((resolve, reject) => sponsorServer.close((err) => (err ? reject(err) : resolve())));
 await new Promise<void>((resolve, reject) => openServer.close((err) => (err ? reject(err) : resolve())));
 console.log("sponsors ok");
+
+const indexHtml = await readFile(path.resolve("index.html"), "utf8");
+const indexHead = indexHtml.slice(0, indexHtml.toLowerCase().indexOf("</head>"));
+assert.ok(indexHead.includes(ADSENSE_SCRIPT), "AdSense script missing from index.html head");
+const adsFile = await readFile(path.resolve("public/ads.txt"), "utf8");
+assert.equal(adsFile, ADS_TXT);
+assert.equal(ADS_TXT.trim(), "google.com, pub-7906239180061611, DIRECT, f08c47fec0942fa0");
+for (const html of [ABOUT_HTML, PRIVACY_HTML, TERMS_HTML]) {
+  const head = html.slice(0, html.toLowerCase().indexOf("</head>"));
+  assert.ok(head.includes(ADSENSE_SCRIPT), "AdSense script missing from a site page");
+  assert.match(html, /← Back to Half &amp; Half/);
+  assert.equal(html.includes("Content-Security-Policy"), false);
+}
+assert.match(ABOUT_HTML, new RegExp(`${MATCH_PROMPTS.length} drawing prompts`));
+assert.match(ABOUT_HTML, /https:\/\/t\.me\/halfandhalfupdates/);
+assert.match(ABOUT_HTML, /https:\/\/tally\.so\/r\/rDlJ9p/);
+assert.match(PRIVACY_HTML, /https:\/\/adssettings\.google\.com\//);
+assert.match(PRIVACY_HTML, /https:\/\/policies\.google\.com\/technologies\/ads/);
+assert.match(PRIVACY_HTML, /raw IP address is not stored/);
+assert.match(TERMS_HTML, /Acceptable use/);
+assert.match(TERMS_HTML, /sexual content involving minors/);
+
+const siteApp = express();
+attachSitePages(siteApp);
+const siteServer = createServer(siteApp);
+await new Promise<void>((resolve) => siteServer.listen(0, "127.0.0.1", resolve));
+const sitePort = (siteServer.address() as AddressInfo).port;
+const adsRes = await fetch(`http://127.0.0.1:${sitePort}/ads.txt`);
+assert.equal(adsRes.status, 200);
+assert.equal(adsRes.headers.get("content-type"), "text/plain; charset=utf-8");
+assert.equal(await adsRes.text(), ADS_TXT);
+assert.equal(adsRes.headers.get("content-security-policy"), null);
+const aboutRes = await fetch(`http://127.0.0.1:${sitePort}/about`);
+assert.equal(aboutRes.status, 200);
+assert.equal(aboutRes.headers.get("content-type"), "text/html; charset=utf-8");
+assert.match(await aboutRes.text(), /About <span>Half &amp; Half<\/span>/);
+await new Promise<void>((resolve, reject) => siteServer.close((err) => (err ? reject(err) : resolve())));
+console.log("site pages ok");

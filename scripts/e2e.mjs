@@ -30,6 +30,7 @@ try {
   await runSolo(browser);
   await runDesktopLanding(browser);
   await runLandingOverlap(browser);
+  await runSitePages(browser);
   await browser.close();
   console.log("e2e ok");
 } finally {
@@ -529,6 +530,76 @@ async function runLandingOverlap(browser) {
     const gapText = report.gaps.map((gap) => `${gap.from}->${gap.to} ${gap.gap.toFixed(1)}px`).join("; ");
     console.log(`overlap ${vp.name} ${gapText}; overflowX=${report.overflowX}`);
     await context.close();
+  }
+}
+
+async function runSitePages(browser) {
+  const adsense = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7906239180061611";
+  const line = "google.com, pub-7906239180061611, DIRECT, f08c47fec0942fa0";
+  const ads = await fetch(`${BASE}/ads.txt`);
+  const adsBody = await ads.text();
+  if (ads.status !== 200) throw new Error(`ads.txt status ${ads.status}`);
+  if (ads.headers.get("content-type") !== "text/plain; charset=utf-8") {
+    throw new Error(`ads.txt type ${ads.headers.get("content-type")}`);
+  }
+  if (adsBody.trim() !== line) throw new Error(`ads.txt body ${JSON.stringify(adsBody)}`);
+  if (ads.headers.get("content-security-policy")) throw new Error("unexpected CSP on ads.txt");
+
+  const home = await fetch(`${BASE}/`);
+  const homeHtml = await home.text();
+  assertAdsenseHead(home, homeHtml, adsense, "/");
+
+  const expect = {
+    "/about": ["drawing prompts", "https://t.me/halfandhalfupdates", "https://tally.so/r/rDlJ9p", "Back to Half"],
+    "/privacy": ["https://adssettings.google.com/", "https://policies.google.com/technologies/ads", "raw IP address is not stored"],
+    "/terms": ["Acceptable use", "sexual content involving minors", "third parties"],
+  };
+  for (const [path, needles] of Object.entries(expect)) {
+    const res = await fetch(`${BASE}${path}`);
+    const html = await res.text();
+    if (res.status !== 200) throw new Error(`${path} status ${res.status}`);
+    if (res.headers.get("content-type") !== "text/html; charset=utf-8") {
+      throw new Error(`${path} type ${res.headers.get("content-type")}`);
+    }
+    assertAdsenseHead(res, html, adsense, path);
+    for (const needle of needles) {
+      if (!html.includes(needle)) throw new Error(`${path} missing ${needle}`);
+    }
+  }
+
+  const context = await browser.newContext({ viewport: { width: 360, height: 640 } });
+  const page = await context.newPage();
+  await page.goto(BASE);
+  await page.getByTestId("about-link").waitFor();
+  const hrefs = await page.evaluate(() => ({
+    about: document.querySelector("[data-testid=about-link]")?.getAttribute("href"),
+    privacy: document.querySelector("[data-testid=privacy-link]")?.getAttribute("href"),
+    terms: document.querySelector("[data-testid=terms-link]")?.getAttribute("href"),
+    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  }));
+  if (hrefs.about !== "/about" || hrefs.privacy !== "/privacy" || hrefs.terms !== "/terms") {
+    throw new Error(`footer hrefs ${JSON.stringify(hrefs)}`);
+  }
+  if (hrefs.overflowX > 1) throw new Error(`footer horizontal overflow ${hrefs.overflowX}`);
+  await page.getByTestId("about-link").click();
+  await page.getByRole("link", { name: "← Back to Half & Half" }).waitFor();
+  await page.getByRole("heading", { name: "About Half & Half" }).waitFor();
+  const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  if (pageOverflow > 1) throw new Error(`about page horizontal overflow ${pageOverflow}`);
+  await page.goto(`${BASE}/privacy`);
+  await page.getByRole("heading", { name: "Privacy policy" }).waitFor();
+  await page.goto(`${BASE}/terms`);
+  await page.getByRole("heading", { name: "Terms of use" }).waitFor();
+  console.log("ads.txt and site pages ok");
+  await context.close();
+}
+
+function assertAdsenseHead(res, html, src, path) {
+  const csp = res.headers.get("content-security-policy");
+  if (csp && !/pagead2\.googlesyndication\.com/.test(csp)) throw new Error(`${path} CSP blocks AdSense: ${csp}`);
+  const head = html.slice(0, html.toLowerCase().indexOf("</head>"));
+  if (!head.includes(src) || !head.includes('crossorigin="anonymous"')) {
+    throw new Error(`${path} missing AdSense head script`);
   }
 }
 

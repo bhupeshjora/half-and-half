@@ -57,6 +57,18 @@ export function QuietFooter({ showOpenCredit = false }: { showOpenCredit?: boole
           >
             Sponsor
           </a>
+          <span aria-hidden="true">·</span>
+          <a href="/about" data-testid="about-link" className="whitespace-nowrap hover:text-ink">
+            About
+          </a>
+          <span aria-hidden="true">·</span>
+          <a href="/privacy" data-testid="privacy-link" className="whitespace-nowrap hover:text-ink">
+            Privacy
+          </a>
+          <span aria-hidden="true">·</span>
+          <a href="/terms" data-testid="terms-link" className="whitespace-nowrap hover:text-ink">
+            Terms
+          </a>
           {credit ? (
             <>
               <span aria-hidden="true">·</span>
