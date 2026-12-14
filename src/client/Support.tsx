@@ -165,8 +165,6 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-const SHORT_CA = `${TOKEN_CA.slice(0, 8)}…${TOKEN_CA.slice(-8)}`;
-
 /** Footer line baked into the downloaded card. Full address, every character. */
 export const CONTRACT_FOOTER = `$HALF CA: ${TOKEN_CA}`;
 
@@ -178,41 +176,45 @@ export function TokenCaPill({ compact = false }: { compact?: boolean }) {
     return () => window.clearTimeout(timer);
   }, [copied]);
   return (
-    <div className="flex shrink-0 justify-center">
+    <div className="flex w-full shrink-0 justify-center">
       <div
         data-testid="token-ca"
         title={TOKEN_CA}
-        className="flex max-w-full items-center gap-1 rounded-full border-2 border-ink bg-white py-0.5 pl-0.5 pr-0.5 shadow-[3px_3px_0_#1a120b] sm:gap-1.5 sm:py-1 sm:pl-1 sm:pr-1"
+        className="flex w-full max-w-full flex-col gap-1 rounded-2xl border-2 border-ink bg-white px-1.5 py-1 shadow-[3px_3px_0_#1a120b] sm:w-auto sm:flex-row sm:items-center sm:gap-1.5 sm:rounded-full sm:py-1 sm:pr-1 sm:pl-1"
       >
-        <span className="rounded-full bg-ink px-2 py-1 text-[11px] font-bold tracking-wide text-[#FAF6EE] sm:px-2.5 sm:py-1.5 sm:text-xs">
-          $HALF
-        </span>
-        <span className="text-[10px] font-bold tracking-wide text-ink sm:text-xs">CA:</span>
-        <code title={TOKEN_CA} className="min-w-0 truncate font-mono text-[11px] leading-none text-ink sm:text-[13px]">
-          <span className="sm:hidden">{SHORT_CA}</span>
-          <span className="hidden sm:inline">{TOKEN_CA}</span>
-        </code>
-        <button
-          type="button"
-          data-testid="copy-ca"
-          onClick={() => {
-            void copyText(TOKEN_CA).then(() => setCopied(true));
-          }}
-          className="grid h-8 shrink-0 place-items-center rounded-full bg-ink px-2.5 text-[11px] font-semibold text-[#FAF6EE] sm:h-9 sm:px-3 sm:text-xs"
-        >
-          {copied ? "Copied ✓" : "Copy"}
-        </button>
-        {compact ? null : (
-          <a
-            href={PUMP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="pump-fun"
-            className="grid h-8 shrink-0 place-items-center rounded-full border border-ink/15 bg-[#FAF6EE] px-2 text-[11px] font-semibold text-ink sm:h-9 sm:px-3 sm:text-xs"
+        <div className="flex items-center gap-1 sm:contents">
+          <span className="rounded-full bg-ink px-2 py-1 text-[11px] font-bold tracking-wide text-[#FAF6EE] sm:px-2.5 sm:py-1.5 sm:text-xs">
+            $HALF
+          </span>
+          <span className="text-[10px] font-bold tracking-wide text-ink sm:text-xs">CA:</span>
+          <button
+            type="button"
+            data-testid="copy-ca"
+            onClick={() => {
+              void copyText(TOKEN_CA).then(() => setCopied(true));
+            }}
+            className="ml-auto grid h-7 shrink-0 place-items-center rounded-full bg-ink px-2.5 text-[11px] font-semibold text-[#FAF6EE] sm:order-4 sm:ml-0 sm:h-9 sm:px-3 sm:text-xs"
           >
-            pump.fun ↗
-          </a>
-        )}
+            {copied ? "Copied ✓" : "Copy"}
+          </button>
+          {compact ? null : (
+            <a
+              href={PUMP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="pump-fun"
+              className="grid h-7 shrink-0 place-items-center rounded-full border border-ink/15 bg-[#FAF6EE] px-2 text-[11px] font-semibold text-ink sm:order-5 sm:h-9 sm:px-3 sm:text-xs"
+            >
+              pump.fun ↗
+            </a>
+          )}
+        </div>
+        <code
+          data-testid="token-ca-address"
+          className="block w-full text-center font-mono text-[10px] leading-none tracking-[-0.04em] whitespace-nowrap text-ink min-[360px]:text-[11px] min-[360px]:tracking-[-0.02em] sm:order-3 sm:w-auto sm:text-[13px] sm:tracking-normal"
+        >
+          {TOKEN_CA}
+        </code>
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { copyFile, mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
 const PORT = 3099;
@@ -294,13 +294,17 @@ async function runToken(browser) {
   if (copied !== ca) throw new Error(`copied ${copied}`);
   await page.getByTestId("start").click();
   await page.getByTestId("canvas").waitFor({ timeout: 2500 });
-  const shortCa = "7rBnpL5R\u2026qSNypump";
   const drawFit = await page.evaluate(() => {
     const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
+    const address = document.querySelector("[data-testid=token-ca-address]");
     const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
     const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
+    const you = document.querySelector("[data-testid=you-label]").getBoundingClientRect();
+    const partner = document.querySelector("[data-testid=partner-status]").getBoundingClientRect();
+    const separated = you.bottom <= partner.top + 0.5 || partner.bottom <= you.top + 0.5 || you.right <= partner.left + 0.5 || partner.right <= you.left + 0.5;
     return {
-      text: document.querySelector("[data-testid=token-ca]").innerText,
+      address: address.textContent,
+      clipped: address.scrollWidth > address.clientWidth + 1,
       title: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
       pillBottom: pill.bottom,
       boardTop: board.top,
@@ -308,10 +312,14 @@ async function runToken(browser) {
       vw: innerWidth,
       vh: innerHeight,
       pillRight: pill.right,
+      separated,
+      you: document.querySelector("[data-testid=you-label]").textContent,
     };
   });
-  if (!drawFit.text.includes("$HALF") || !drawFit.text.includes(shortCa)) throw new Error(`draw CA missing ${drawFit.text}`);
+  if (drawFit.address !== ca || drawFit.clipped) throw new Error(`draw CA not fully visible ${JSON.stringify(drawFit)}`);
   if (drawFit.title !== ca) throw new Error(`draw CA title ${drawFit.title}`);
+  if (!drawFit.you.includes("half")) throw new Error(`half label missing ${drawFit.you}`);
+  if (!drawFit.separated) throw new Error(`player row overlaps ${JSON.stringify(drawFit)}`);
   if (drawFit.pillBottom > drawFit.boardTop - 1) throw new Error(`CA covers the canvas ${JSON.stringify(drawFit)}`);
   if (drawFit.doneBottom > drawFit.vh + 1) throw new Error(`done clipped by CA strip ${JSON.stringify(drawFit)}`);
   if (drawFit.pillRight > drawFit.vw + 1) throw new Error(`CA strip wider than the phone ${JSON.stringify(drawFit)}`);
@@ -319,15 +327,17 @@ async function runToken(browser) {
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
   const revealFit = await page.evaluate(() => {
     const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
+    const address = document.querySelector("[data-testid=token-ca-address]");
     const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
     return {
-      text: document.querySelector("[data-testid=token-ca]").innerText,
+      address: address.textContent,
+      clipped: address.scrollWidth > address.clientWidth + 1,
       title: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
       pillBottom: pill.bottom,
       cardTop: card.top,
     };
   });
-  if (!revealFit.text.includes(shortCa)) throw new Error(`reveal CA missing ${revealFit.text}`);
+  if (revealFit.address !== ca || revealFit.clipped) throw new Error(`reveal CA not fully visible ${JSON.stringify(revealFit)}`);
   if (revealFit.title !== ca) throw new Error(`reveal CA title ${revealFit.title}`);
   if (revealFit.pillBottom > revealFit.cardTop - 1) throw new Error(`reveal CA overlaps the card ${JSON.stringify(revealFit)}`);
   console.log("token ca ok");
@@ -636,35 +646,89 @@ function assertAdsenseHead(res, html, src, path) {
   }
 }
 
+async function assertFullAddress(page, where) {
+  const fit = await page.evaluate(() => {
+    const address = document.querySelector("[data-testid=token-ca-address]");
+    const rect = address.getBoundingClientRect();
+    const style = getComputedStyle(address);
+    return {
+      text: address.textContent,
+      clipped: address.scrollWidth > address.clientWidth + 1,
+      lines: address.getClientRects().length,
+      whiteSpace: style.whiteSpace,
+      right: rect.right,
+      vw: innerWidth,
+    };
+  });
+  if (fit.text !== "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump") throw new Error(`${where} CA text ${fit.text}`);
+  if (fit.clipped || fit.lines !== 1) throw new Error(`${where} CA not one full line ${JSON.stringify(fit)}`);
+  if (fit.right > fit.vw + 1) throw new Error(`${where} CA past the viewport ${JSON.stringify(fit)}`);
+}
+
 async function runContractShots(browser) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const ca = "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump";
+  const widths = [
+    { width: 320, height: 568 },
+    { width: 360, height: 640 },
+    { width: 375, height: 667 },
+    { width: 390, height: 664 },
+    { width: 430, height: 800 },
+  ];
+  const context = await browser.newContext({ viewport: widths[0], deviceScaleFactor: 2 });
   const page = await context.newPage();
   await page.goto(BASE);
+  for (const size of widths) {
+    await page.setViewportSize(size);
+    await page.getByTestId("token-ca-address").waitFor();
+    await assertFullAddress(page, `landing ${size.width}`);
+  }
+  await page.setViewportSize({ width: 390, height: 664 });
   const started = Date.now();
   await page.getByTestId("start").click();
   await page.getByTestId("canvas").waitFor({ timeout: 2500 });
   const wait = Date.now() - started;
   if (wait < 250 || wait > 1200) throw new Error(`contract shot match took ${wait}ms`);
-  await page.waitForTimeout(200);
-  const fit = await page.evaluate(() => {
-    const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
-    const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
-    const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
-    return {
-      gap: board.top - pill.bottom,
-      doneBottom: done.bottom,
-      vh: innerHeight,
-      pillRight: pill.right,
-      vw: innerWidth,
-    };
-  });
-  if (fit.gap < 1) throw new Error(`390 CA covers the canvas ${JSON.stringify(fit)}`);
-  if (fit.doneBottom > fit.vh + 1) throw new Error(`390 tools clipped ${JSON.stringify(fit)}`);
-  if (fit.pillRight > fit.vw + 1) throw new Error(`390 CA wider than the phone ${JSON.stringify(fit)}`);
-  await page.screenshot({ path: `${ARTIFACTS}/draw-mobile.png` });
+  for (const size of widths) {
+    await page.setViewportSize(size);
+    await page.waitForTimeout(100);
+    const fit = await page.evaluate(() => {
+      const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
+      const address = document.querySelector("[data-testid=token-ca-address]");
+      const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
+      const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
+      const you = document.querySelector("[data-testid=you-label]").getBoundingClientRect();
+      const partner = document.querySelector("[data-testid=partner-status]").getBoundingClientRect();
+      const separated =
+        you.bottom <= partner.top + 0.5 ||
+        partner.bottom <= you.top + 0.5 ||
+        you.right <= partner.left - 1 ||
+        partner.right <= you.left - 1;
+      return {
+        address: address.textContent,
+        clipped: address.scrollWidth > address.clientWidth + 1,
+        lines: address.getClientRects().length,
+        gap: board.top - pill.bottom,
+        doneBottom: done.bottom,
+        vh: innerHeight,
+        pillRight: pill.right,
+        vw: innerWidth,
+        separated,
+        you: document.querySelector("[data-testid=you-label]").innerText,
+      };
+    });
+    if (fit.address !== ca || fit.clipped || fit.lines !== 1) throw new Error(`${size.width} draw CA ${JSON.stringify(fit)}`);
+    if (fit.gap < 1) throw new Error(`${size.width} CA covers the canvas ${JSON.stringify(fit)}`);
+    if (fit.doneBottom > fit.vh + 1) throw new Error(`${size.width} tools clipped ${JSON.stringify(fit)}`);
+    if (fit.pillRight > fit.vw + 1) throw new Error(`${size.width} CA wider than the phone ${JSON.stringify(fit)}`);
+    if (!fit.separated || !fit.you.includes("half")) throw new Error(`${size.width} player row ${JSON.stringify(fit)}`);
+    if (size.width === 320) await page.screenshot({ path: `${ARTIFACTS}/draw-320.png` });
+    if (size.width === 375) await page.screenshot({ path: `${ARTIFACTS}/draw-375.png` });
+  }
+  await page.setViewportSize({ width: 390, height: 664 });
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(400);
+  await assertFullAddress(page, "reveal 390");
   const reveal = await page.evaluate(() => {
     const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
     const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
@@ -672,11 +736,8 @@ async function runContractShots(browser) {
   });
   if (reveal.gap < 1) throw new Error(`390 reveal CA overlaps the card ${JSON.stringify(reveal)}`);
   if (reveal.pillTop < 0 || reveal.pillTop > reveal.vh) throw new Error(`390 CA not in the screenshot ${JSON.stringify(reveal)}`);
-  await page.screenshot({ path: `${ARTIFACTS}/reveal-mobile.png` });
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("download").click()]);
-  const pngPath = await download.path();
-  await copyFile(pngPath, `${ARTIFACTS}/half-ca-card.png`);
-  console.log(`contract shots drawGap=${fit.gap.toFixed(1)} revealGap=${reveal.gap.toFixed(1)}`);
+  await page.screenshot({ path: `${ARTIFACTS}/reveal-390.png` });
+  console.log("contract address visible at 320–430");
   await context.close();
 }
 

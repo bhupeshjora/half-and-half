@@ -250,31 +250,33 @@ export function DrawScreen({
   const seamRadius = role === "left" ? "26px 0 0 26px" : "0 26px 26px 0";
 
   return (
-    <main className="flex h-dvh items-start justify-center overflow-hidden px-3 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.4rem,env(safe-area-inset-bottom))] sm:items-center sm:px-5 sm:pt-[max(1.15rem,env(safe-area-inset-top))] sm:pb-[max(0.7rem,env(safe-area-inset-bottom))]">
+    <main className="flex h-dvh flex-col items-center overflow-hidden px-3 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.4rem,env(safe-area-inset-bottom))] sm:px-5 sm:pt-[max(1.15rem,env(safe-area-inset-top))] sm:pb-[max(0.7rem,env(safe-area-inset-bottom))]">
+      <div className="mb-1.5 w-full max-w-3xl shrink-0">
+        <TokenCaPill compact />
+      </div>
+      <div className="flex min-h-0 w-full flex-1 justify-center">
       <div
         data-testid="draw-column"
         className="flex max-h-full w-full flex-col [container-type:inline-size]"
-        style={{ width: `min(100%, 42rem, calc((100dvh - 20.75rem) * ${HALF_ASPECT}))` }}
+        style={{ width: `min(100%, 42rem, calc((100dvh - 22.25rem) * ${HALF_ASPECT}))` }}
       >
-        <div className="mb-1.5 shrink-0">
-          <TokenCaPill compact />
-        </div>
         <div className="mb-2 flex shrink-0 items-center sm:mb-3">
           <Logo onHome={onHome} />
         </div>
         <header className="mb-2 shrink-0 sm:mb-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
+          <div data-testid="match-bar" className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <div className="flex shrink-0 items-center gap-1.5">
               <Timer seconds={seconds} progress={remaining / total} urgent={urgent} />
-              <p className="flex items-center gap-1.5 text-sm text-ink/70">
-                <Flag code={match.you.country} className="h-3.5 w-5" />
-                <span data-testid="role">{role}</span>
-                <span>half</span>
+              <p className="flex items-center gap-1 text-[13px] text-ink/70">
+                <Flag code={match.you.country} className="h-3.5 w-5 shrink-0" />
+                <span data-testid="you-label" className="whitespace-nowrap">
+                  <span data-testid="role">{role}</span> half
+                </span>
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Flag code={match.partner.country} className="h-4 w-6 sm:h-6 sm:w-9" />
-              <p className={`text-[10px] font-semibold uppercase tracking-[0.12em] sm:text-[11px] sm:tracking-[0.14em] ${partnerLeft ? "text-verm" : "text-ink/55"}`}>
+            <div data-testid="partner-status" className="flex shrink-0 items-center gap-1">
+              <Flag code={match.partner.country} className="h-4 w-6 shrink-0 sm:h-6 sm:w-9" />
+              <p className={`whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.08em] sm:text-[11px] sm:tracking-[0.14em] ${partnerLeft ? "text-verm" : "text-ink/55"}`}>
                 {partnerLeft ? "left" : partnerDone ? "done" : "drawing"}
               </p>
             </div>
@@ -390,6 +392,7 @@ export function DrawScreen({
             </button>
           </div>
         </div>
+      </div>
       </div>
     </main>
   );
