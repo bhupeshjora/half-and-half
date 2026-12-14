@@ -94,7 +94,7 @@ function SponsorLink({
 
 export function SponsorRibbon({ inset = true }: { inset?: boolean }) {
   const ad = useSponsors()["top-ribbon"];
-  if (!ad) return null;
+  if (placementsHidden() || !ad) return null;
   return (
     <SponsorLink
       ad={ad}
@@ -112,7 +112,7 @@ export function SponsorRibbon({ inset = true }: { inset?: boolean }) {
 
 export function LandingPill() {
   const ad = useSponsors()["landing-pill"];
-  if (!ad) return null;
+  if (placementsHidden() || !ad) return null;
   return (
     <SponsorLink
       ad={ad}
@@ -127,7 +127,7 @@ export function LandingPill() {
 
 export function RevealSponsor() {
   const ad = useSponsors()["reveal-card"];
-  if (!ad) return null;
+  if (placementsHidden() || !ad) return null;
   return (
     <SponsorLink
       ad={ad}
@@ -145,15 +145,24 @@ export function RevealSponsor() {
 
 export function useFooterCredit(): { brandName: string; url: string } | null {
   const ad = useSponsors()["footer-credit"];
-  if (!ad) return null;
+  if (placementsHidden() || !ad) return null;
   return { brandName: ad.brandName, url: ad.url };
 }
 
 export function usePngSponsor(): string | null {
-  return useSponsors()["png-watermark"]?.brandName ?? null;
+  const ad = useSponsors()["png-watermark"];
+  if (placementsHidden() || !ad) return null;
+  return ad.brandName;
 }
 
 const SPONSOR_FORM = "https://tally.so/r/rDlJ9p";
+
+/** Flip to true to bring the full set of placements back. */
+export const SHOW_SPONSOR_PLACEMENTS = false;
+
+function placementsHidden(): boolean {
+  return !SHOW_SPONSOR_PLACEMENTS;
+}
 
 const CARD_IDS = ["card-1", "card-2", "card-3", "card-4", "card-5", "card-6"] as const;
 
@@ -174,7 +183,7 @@ function tallyLink(testId: string, className: string, delay: string, children: R
 
 export function FeaturedOpenRibbon() {
   const ad = useSponsors()["top-ribbon"];
-  if (ad) return null;
+  if (placementsHidden() || ad) return null;
   return (
     <div className="flex shrink-0 justify-center">
       {tallyLink(
@@ -192,7 +201,7 @@ export function FeaturedOpenRibbon() {
 
 export function UnderPlayOpen() {
   const ad = useSponsors()["landing-pill"];
-  if (ad) return null;
+  if (placementsHidden() || ad) return null;
   return tallyLink(
     "open-landing",
     "open-spot open-play mt-3 flex h-11 w-full max-w-sm items-center justify-center rounded-full text-sm font-bold text-ink",
@@ -243,6 +252,7 @@ function BrandCard({ slotId, delay }: { slotId: (typeof CARD_IDS)[number]; delay
 }
 
 export function BrandRail({ side }: { side: "left" | "right" | "row" }) {
+  if (placementsHidden()) return null;
   const ids = side === "left" ? CARD_IDS.slice(0, 3) : side === "right" ? CARD_IDS.slice(3) : CARD_IDS;
   const cards = ids.map((id) => <BrandCard key={`${side}-${id}`} slotId={id} delay={`${CARD_IDS.indexOf(id) * 0.35}s`} />);
   if (side === "row") {
@@ -260,7 +270,7 @@ export function BrandRail({ side }: { side: "left" | "right" | "row" }) {
 
 export function FooterOpenCredit() {
   const ad = useSponsors()["footer-credit"];
-  if (ad) return null;
+  if (placementsHidden() || ad) return null;
   return tallyLink(
     "open-footer",
     "open-spot open-credit inline-flex items-center justify-center rounded-full px-3 py-1 text-[12px] font-bold text-ink",
@@ -269,9 +279,23 @@ export function FooterOpenCredit() {
   );
 }
 
+/** The one vacant slot kept on the landing page while other placements are hidden. */
+export function LandingSponsorSlot() {
+  if (SHOW_SPONSOR_PLACEMENTS) return null;
+  return (
+    <a
+      href="/sponsor"
+      data-testid="sponsor-slot"
+      className="mx-auto mb-1 inline-flex items-center justify-center rounded-full border border-dashed border-ink/25 px-3 py-1 text-[12px] font-medium text-ink/45 hover:text-ink"
+    >
+      Your brand here →
+    </a>
+  );
+}
+
 export function RevealOpenSpot() {
   const ad = useSponsors()["reveal-card"];
-  if (ad) return null;
+  if (placementsHidden() || ad) return null;
   return (
     <div className="mx-auto mt-1 w-full max-w-lg shrink-0 px-1">
       {tallyLink(

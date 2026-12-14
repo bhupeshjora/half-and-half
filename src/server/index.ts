@@ -4,7 +4,6 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { WebSocketServer } from "ws";
 import { MATCH_TIMEOUT_MS, ROUND_MS } from "../shared/types.js";
-import { detectCountry } from "./country.js";
 import { Hub } from "./hub.js";
 import { adminAuthorized, attachSponsors, SponsorBoard } from "./sponsors.js";
 import { attachLeaderboard } from "./leaderboard.js";
@@ -47,7 +46,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.get("/api/country", (req, res) => {
-  res.json({ country: detectCountry(req.headers) });
+  res.json({ country: visitorCountry(req.headers) });
 });
 
 app.post("/api/admin/stats/restore", express.json({ limit: "64kb" }), (req, res) => {
@@ -95,8 +94,8 @@ app.use((req, _res, next) => {
 
 wss.on("connection", (ws, req) => {
   stats.noteSocket(req);
-  const country = detectCountry(req.headers);
-  const id = hub.connect(ws, country, visitorCountry(req.headers));
+  const country = visitorCountry(req.headers);
+  const id = hub.connect(ws, country, country);
   stats.noteOnline(hub.online);
   ws.on("message", (data) => {
     try {

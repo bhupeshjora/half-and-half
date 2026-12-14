@@ -45,13 +45,13 @@ async function runHumanMatch(browser) {
   const left = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
+    extraHTTPHeaders: { "cf-ipcountry": "JP" },
   });
   const right = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
+    extraHTTPHeaders: { "cf-ipcountry": "ZA" },
   });
-  await left.addInitScript(() => localStorage.setItem("hh-country", "JP"));
-  await right.addInitScript(() => localStorage.setItem("hh-country", "ZA"));
   const p1 = await left.newPage();
   const p2 = await right.newPage();
   await Promise.all([p1.goto(BASE), p2.goto(BASE)]);
@@ -443,7 +443,6 @@ async function runFriends(browser) {
 
 async function runSolo(browser) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
-  await context.addInitScript(() => localStorage.setItem("hh-country", "FR"));
   const page = await context.newPage();
   await page.goto(BASE);
   const soloAt = Date.now();
@@ -756,6 +755,13 @@ async function runLeaderboardAndLang(browser) {
   await page.goto(BASE);
   const href = await page.getByTestId("leaderboard-link").getAttribute("href");
   if (href !== "/leaderboard") throw new Error(`landing leaderboard href ${href}`);
+  if (await page.getByTestId("flag-button").count()) throw new Error("country picker is still on the landing page");
+  const slot = await page.getByTestId("sponsor-slot").getAttribute("href");
+  if (slot !== "/sponsor") throw new Error(`sponsor slot href ${slot}`);
+  const placements = await page.evaluate(() => document.body.innerText);
+  if (placements.includes("Your Brand") || placements.includes("Featured:") || placements.includes("Sponsored")) {
+    throw new Error("sponsor placements still visible");
+  }
   await page.getByTestId("start").click();
   await page.getByTestId("canvas").waitFor({ timeout: 2500 });
   if (await page.getByTestId("leaderboard-link").count()) throw new Error("leaderboard link on the drawing screen");
@@ -814,10 +820,21 @@ async function runLeaderboardAndLang(browser) {
   };
   await pair("NP", "JP");
   await pair("NP", "BR");
+  await page.goto(BASE);
+  await page.getByTestId("friend").waitFor();
+  await page.waitForFunction(() => document.body.innerText.includes("Nepal") || document.body.innerText.includes("नेपाल"));
+  const fold = await page.evaluate(() => {
+    const friend = document.querySelector("[data-testid=friend]");
+    return { bottom: friend ? friend.getBoundingClientRect().bottom : 9999, vh: window.innerHeight };
+  });
+  if (fold.bottom > fold.vh) throw new Error(`friend button below the fold ${JSON.stringify(fold)}`);
+  await page.screenshot({ path: `${ARTIFACTS}/landing-390.png`, fullPage: true });
   await boardPage.goto(`${BASE}/leaderboard`);
   await boardPage.getByRole("heading", { name: "Country leaderboard" }).waitFor();
   await boardPage.waitForFunction(() => document.body.innerText.includes("Nepal") || document.body.innerText.includes("नेपाल"));
-  await boardPage.screenshot({ path: `${ARTIFACTS}/leaderboard-today.png` });
+  const boardText = await boardPage.locator("body").innerText();
+  if (/\b1 players\b/.test(boardText)) throw new Error("leaderboard says 1 players");
+  await boardPage.screenshot({ path: `${ARTIFACTS}/leaderboard-today.png`, fullPage: true });
   console.log("leaderboard and language shots ok");
   await board.close();
   await context.close();

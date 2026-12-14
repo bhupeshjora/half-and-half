@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { COUNTRIES, countryName } from "../shared/countries";
+import { isKnownCountry } from "../shared/countries";
 import { flagSrc } from "./flags";
 
 export function Logo({ onHome }: { onHome?: () => void }) {
@@ -25,11 +24,11 @@ export function Logo({ onHome }: { onHome?: () => void }) {
 }
 
 export function Flag({ code, className = "" }: { code: string; className?: string }) {
-  const src = flagSrc(code);
+  const src = isKnownCountry(code) ? flagSrc(code) : null;
   if (!src) {
     return (
-      <span className={`inline-grid place-items-center rounded-[3px] border border-ink/20 bg-white text-[10px] font-semibold ${className}`}>
-        {code}
+      <span title="Unknown country" aria-label="Unknown country" className={`inline-grid place-items-center text-[1.05em] leading-none ${className}`}>
+        🌐
       </span>
     );
   }
@@ -40,87 +39,6 @@ export function Flag({ code, className = "" }: { code: string; className?: strin
       draggable={false}
       className={`inline-block rounded-[3px] border border-ink/15 object-cover ${className}`}
     />
-  );
-}
-
-export function FlagSwitcher({
-  country,
-  onChange,
-  align = "start",
-}: {
-  country: string;
-  onChange: (code: string) => void;
-  align?: "start" | "end";
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (open) inputRef.current?.focus();
-  }, [open]);
-
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return COUNTRIES;
-    return COUNTRIES.filter((item) => {
-      const name = item.name.toLowerCase();
-      return name.includes(q) || item.code.toLowerCase().includes(q) || (name.length >= 4 && q.startsWith(name));
-    });
-  }, [query]);
-
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        data-testid="flag-button"
-        aria-expanded={open}
-        aria-haspopup="listbox"
-        onClick={() => setOpen((value) => !value)}
-        className="inline-flex items-center gap-2 rounded-full border border-ink/15 bg-white/80 py-1.5 pl-1.5 pr-2 text-sm font-medium shadow-sm sm:pr-3"
-      >
-        <Flag code={country} className="h-5 w-7" />
-        <span className="hidden sm:inline">{countryName(country)}</span>
-      </button>
-      {open && (
-        <>
-          <button type="button" aria-label="Close country list" className="fixed inset-0 z-20 cursor-default" onClick={() => setOpen(false)} />
-          <div className={`absolute z-30 mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border-2 border-ink bg-card shadow-[6px_6px_0_#1a120b] ${align === "end" ? "right-0" : "left-0"}`}>
-            <div className="border-b border-ink/10 p-2">
-              <input
-                ref={inputRef}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search countries"
-                className="w-full rounded-xl bg-paper px-3 py-2 text-sm outline-none"
-              />
-            </div>
-            <ul role="listbox" className="max-h-72 overflow-auto py-1">
-              {results.map((item) => (
-                <li key={item.code}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={item.code === country}
-                    onClick={() => {
-                      onChange(item.code);
-                      setOpen(false);
-                      setQuery("");
-                    }}
-                    className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-paper"
-                  >
-                    <Flag code={item.code} className="h-5 w-7" />
-                    <span className="flex-1">{item.name}</span>
-                    <span className="text-ink/40">{item.code}</span>
-                  </button>
-                </li>
-              ))}
-              {results.length === 0 && <li className="px-3 py-6 text-center text-sm text-ink/50">No match</li>}
-            </ul>
-          </div>
-        </>
-      )}
-    </div>
   );
 }
 

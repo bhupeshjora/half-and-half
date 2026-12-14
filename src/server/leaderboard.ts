@@ -178,11 +178,11 @@ ${SITE_HEAD}
   <p class="sub" id="sub">Drawings finished today. A drawing is one completed round.</p>
   <div class="tabs">
     <button type="button" id="tab-today" aria-pressed="true">Today</button>
-    <button type="button" id="tab-all" aria-pressed="false">All-time</button>
+    <button type="button" id="tab-all" aria-pressed="false" title="Players are the sum of each day's unique players">All-time</button>
   </div>
   <p class="you" id="you" hidden></p>
   <div id="board"></div>
-  <footer>Refreshes every 20 seconds. Times use Asia/Kathmandu.</footer>
+  <footer>Refreshes every 20 seconds. All-time players are the sum of each day's unique players. Times use Asia/Kathmandu.</footer>
 </main>
 <script>
   var CA = ${JSON.stringify(CA)};
@@ -209,7 +209,7 @@ ${SITE_HEAD}
     document.getElementById("tab-all").setAttribute("aria-pressed", range === "all" ? "true" : "false");
     document.getElementById("sub").textContent = range === "today"
       ? "Drawings finished today. A drawing is one completed round."
-      : "Drawings finished since this board started counting.";
+      : "All-time drawings. Players are the sum of each day's unique players.";
     paint();
   }
   document.getElementById("tab-today").onclick = function () { setTab("today"); };

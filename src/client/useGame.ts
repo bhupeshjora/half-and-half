@@ -44,8 +44,6 @@ function clearRoomQuery(): void {
   window.history.replaceState({}, "", next);
 }
 
-const STORAGE_KEY = "hh-country";
-
 function hydrateReveal(message: RevealMessage, local: Stroke[]): RevealMessage {
   const left = decodeStrokes(message.left.strokes) ?? [];
   const right = decodeStrokes(message.right.strokes) ?? [];
@@ -69,7 +67,7 @@ export function useGame() {
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const [online, setOnline] = useState<number | null>(null);
-  const [country, setCountry] = useState(() => localStorage.getItem(STORAGE_KEY) || "");
+  const [country, setCountry] = useState("");
   const [connected, setConnected] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [notice, setNotice] = useState<string | null>(null);
@@ -96,8 +94,6 @@ export function useGame() {
       socket.onopen = () => {
         if (stopped) return;
         setConnected(true);
-        const stored = localStorage.getItem(STORAGE_KEY);
-        if (stored) socket.send(JSON.stringify({ type: "hello", country: stored } satisfies ClientMessage));
         for (const message of pending.current) socket.send(JSON.stringify(message));
         pending.current = [];
       };
@@ -111,7 +107,7 @@ export function useGame() {
         if (message.type === "welcome") {
           offset.current = message.serverNow - Date.now();
           setOnline(message.online);
-          if (!localStorage.getItem(STORAGE_KEY)) setCountry(message.country);
+          setCountry(message.country);
           const code = roomFromUrl();
           if (code) socket.send(JSON.stringify({ type: "join", code } satisfies ClientMessage));
           return;
@@ -276,15 +272,6 @@ export function useGame() {
     send({ type: "rematch" });
   }, [send]);
 
-  const setPlayerCountry = useCallback(
-    (code: string) => {
-      localStorage.setItem(STORAGE_KEY, code);
-      setCountry(code);
-      send({ type: "hello", country: code });
-    },
-    [send],
-  );
-
   const goHome = useCallback(() => {
     if (phaseRef.current.name === "lost") {
       setPhase({ name: "landing" });
@@ -304,7 +291,7 @@ export function useGame() {
   return {
     phase,
     online,
-    country: country || "US",
+    country,
     connected,
     remaining,
     start,
@@ -317,7 +304,6 @@ export function useGame() {
     joinFriend,
     askRematch,
     notice,
-    setPlayerCountry,
     goHome,
   };
 }

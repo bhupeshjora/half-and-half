@@ -43,7 +43,6 @@ export function App() {
       online={game.online}
       country={game.country}
       notice={game.notice}
-      onCountry={game.setPlayerCountry}
       onStart={game.start}
       onFriend={game.hostFriend}
       onJoin={game.joinFriend}

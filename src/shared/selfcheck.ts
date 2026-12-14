@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -136,15 +136,12 @@ const solo = new Fake();
 const jp = hub.connect(japan, "JP");
 const za = hub.connect(africa, "ZA");
 assert.equal(hub.online, 2);
+const welcomed = last(japan, "welcome");
+assert.ok(welcomed && welcomed.type === "welcome" && welcomed.country === "JP");
 hub.handle(jp, { type: "hello", country: "ps" });
-const chosen = last(japan, "country");
-assert.ok(chosen && chosen.type === "country" && chosen.country === "PS");
-hub.handle(jp, { type: "hello", country: "UK" });
-const gb = last(japan, "country");
-assert.ok(gb && gb.type === "country" && gb.country === "GB");
+hub.handle(jp, { type: "flag", country: "GB" });
 hub.handle(jp, { type: "hello", country: "ZZ" });
-assert.equal(japan.sent.filter((msg) => msg.type === "country").length, 2);
-hub.handle(jp, { type: "hello", country: "JP" });
+assert.equal(japan.sent.filter((msg) => msg.type === "country").length, 0);
 hub.handle(jp, { type: "queue" });
 hub.handle(za, { type: "queue" });
 const matchedJp = last(japan, "matched");
@@ -899,7 +896,12 @@ const oldBody = (await oldRestore.json()) as {
       desktopVisits: number;
       countries: Record<string, { visits: number; dau: number; rounds: number }>;
     };
-    totalsSinceStart: { visits: number; roundsCompleted: number; countries: Record<string, { visits: number; rounds: number }> };
+    totalsSinceStart: {
+      visits: number;
+      roundsCompleted: number;
+      players: number;
+      countries: Record<string, { visits: number; rounds: number; players: number }>;
+    };
     peakOnlineSinceStart: number;
   };
 };
@@ -942,10 +944,118 @@ assert.equal(nextBody.stats.totalsSinceStart.visits, 18);
 assert.equal(nextBody.stats.totalsSinceStart.roundsCompleted, 4);
 assert.deepEqual(nextBody.stats.today.countries.NP, { visits: 3, dau: 2, rounds: 1 });
 assert.deepEqual(nextBody.stats.today.countries.US, { visits: 1, dau: 1, rounds: 4 });
-assert.deepEqual(nextBody.stats.totalsSinceStart.countries.NP, { visits: 3, rounds: 1, players: 0 });
+assert.deepEqual(nextBody.stats.totalsSinceStart.countries.NP, { visits: 3, rounds: 1, players: 2 });
+assert.deepEqual(nextBody.stats.totalsSinceStart.countries.US, { visits: 0, rounds: 0, players: 1 });
 assert.deepEqual(nextBody.stats.totalsSinceStart.countries.BR, { visits: 2, rounds: 5, players: 0 });
+assert.ok(nextBody.stats.totalsSinceStart.players >= nextBody.stats.today.dau);
+for (const [code, row] of Object.entries(nextBody.stats.totalsSinceStart.countries)) {
+  const today = nextBody.stats.today.countries[code]?.dau ?? 0;
+  assert.ok(row.players >= today, `${code} all-time ${row.players} < today ${today}`);
+}
 assert.equal(JSON.stringify(nextBody).includes("203.0.113"), false);
 await new Promise<void>((resolve, reject) => restoreServer.close((err) => (err ? reject(err) : resolve())));
+
+const yesterday = Date.UTC(2026, 5, 14, 8, 0, 0);
+const shortPlayers = {
+  startedAt: new Date(noon).toISOString(),
+  peakOnlineSinceStart: 2,
+  totalsSinceStart: {
+    visits: 80,
+    wsSessions: 0,
+    roundsCompleted: 5,
+    humanRounds: 5,
+    botRounds: 0,
+    mobileVisits: 20,
+    desktopVisits: 60,
+    players: 3,
+    countries: {
+      NP: { visits: 50, rounds: 3, players: 1 },
+      JP: { visits: 20, rounds: 1, players: 0 },
+      FR: { visits: 10, rounds: 1, players: 40 },
+    },
+  },
+  days: [
+    {
+      date: nepalDateKey(yesterday),
+      dau: 12,
+      visits: 12,
+      wsSessions: 0,
+      roundsCompleted: 2,
+      humanRounds: 2,
+      botRounds: 0,
+      peakOnline: 1,
+      mobileVisits: 4,
+      desktopVisits: 8,
+      countries: {
+        NP: { visits: 8, dau: 7, rounds: 1 },
+        JP: { visits: 4, dau: 5, rounds: 1 },
+      },
+    },
+    {
+      date: nepalDateKey(noon),
+      dau: 40,
+      visits: 40,
+      wsSessions: 0,
+      roundsCompleted: 3,
+      humanRounds: 3,
+      botRounds: 0,
+      peakOnline: 2,
+      mobileVisits: 10,
+      desktopVisits: 30,
+      countries: {
+        NP: { visits: 30, dau: 25, rounds: 2 },
+        JP: { visits: 10, dau: 15, rounds: 1 },
+      },
+    },
+  ],
+};
+function assertCarriedPlayers(stats: Stats, label: string): void {
+  const snap = stats.snapshot(0, noon);
+  assert.ok(snap.totalsSinceStart.players >= snap.today.dau, `${label} global`);
+  assert.equal(snap.totalsSinceStart.players, 52, label);
+  assert.equal(snap.totalsSinceStart.countries.NP?.players, 32, label);
+  assert.equal(snap.totalsSinceStart.countries.JP?.players, 20, label);
+  assert.equal(snap.totalsSinceStart.countries.FR?.players, 40, label);
+  for (const [code, row] of Object.entries(snap.totalsSinceStart.countries)) {
+    const today = snap.today.countries[code]?.dau ?? 0;
+    assert.ok(row.players >= today, `${label} ${code} all-time ${row.players} < today ${today}`);
+  }
+  for (const [code, row] of Object.entries(snap.today.countries)) {
+    const allTime = snap.totalsSinceStart.countries[code]?.players ?? 0;
+    assert.ok(allTime >= row.dau, `${label} today ${code}`);
+  }
+}
+const repaired = new Stats({ startedAt: noon });
+const todayRow = shortPlayers.days[1];
+assert.ok(todayRow);
+assert.equal(
+  repaired.restore({
+    today: todayRow,
+    peakOnlineSinceStart: shortPlayers.peakOnlineSinceStart,
+    totalsSinceStart: shortPlayers.totalsSinceStart,
+    days: shortPlayers.days,
+  }).ok,
+  true,
+);
+assertCarriedPlayers(repaired, "restore");
+const bootDir = mkdtempSync(path.join(tmpdir(), "hh-players-"));
+await writeFile(path.join(bootDir, "stats.json"), JSON.stringify(shortPlayers));
+const booted = new Stats({ dir: bootDir, startedAt: noon });
+await booted.load();
+assertCarriedPlayers(booted, "boot");
+rmSync(bootDir, { recursive: true, force: true });
+const kept = new Stats({ startedAt: noon });
+assert.equal(
+  kept.restore({
+    today: todayRow,
+    peakOnlineSinceStart: shortPlayers.peakOnlineSinceStart,
+    totalsSinceStart: { ...shortPlayers.totalsSinceStart, players: 500 },
+    days: shortPlayers.days,
+  }).ok,
+  true,
+);
+assert.equal(kept.snapshot(0, noon).totalsSinceStart.players, 500);
+console.log("player totals ok");
 
 assert.equal(SPONSOR_SLOTS.length, 11);
 assert.equal(SPONSOR_SLOTS.filter((slot) => slot.id.startsWith("card-")).length, 6);
@@ -1176,6 +1286,8 @@ assert.equal(boardPage.headers.get("content-type"), "text/html; charset=utf-8");
 assert.match(boardHtml, /Country <span>leaderboard<\/span>/);
 assert.match(boardHtml, /7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump/);
 assert.match(boardHtml, /setInterval\(load, 20000\)/);
+assert.match(boardHtml, /n === 1 \? " player" : " players"/);
+assert.match(boardHtml, /sum of each day.s unique players/);
 await new Promise<void>((resolve, reject) => boardServer.close((err) => (err ? reject(err) : resolve())));
 console.log("leaderboard ok");
 

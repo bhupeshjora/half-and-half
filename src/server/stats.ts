@@ -51,6 +51,8 @@ export type StatsSnapshot = {
     botRounds: number;
     mobileVisits: number;
     desktopVisits: number;
+    /** Sum of each day's unique players. Always at least today's dau. */
+    players: number;
     countries: Record<string, CountryTotalStats>;
   };
   days: DayStats[];
@@ -92,7 +94,7 @@ function emptyDay(): Day {
 }
 
 function emptyTotals(): Totals {
-  return { visits: 0, wsSessions: 0, roundsCompleted: 0, humanRounds: 0, botRounds: 0, mobileVisits: 0, desktopVisits: 0 };
+  return { visits: 0, wsSessions: 0, roundsCompleted: 0, humanRounds: 0, botRounds: 0, mobileVisits: 0, desktopVisits: 0, players: 0 };
 }
 
 /** Phone and tablet user-agents count as mobile. Everything else is desktop. */
@@ -266,6 +268,9 @@ export class Stats {
     this.totals.mobileVisits += input.totalsSinceStart.mobileVisits;
     this.totals.desktopVisits += input.totalsSinceStart.desktopVisits;
     mergeCountryTotals(this.countryTotals, input.totalsSinceStart.countries);
+    const carriedPlayers = (input.totalsSinceStart as { players?: unknown }).players;
+    if (isCount(carriedPlayers)) this.totals.players += carriedPlayers;
+    this.reconcilePlayers();
     this.peakOnlineSinceStart = Math.max(this.peakOnlineSinceStart, input.peakOnlineSinceStart);
     this.dirty = true;
     return { ok: true };
@@ -288,6 +293,7 @@ export class Stats {
     if (this.remember(day, at, req)) {
       takeCountry(day.countries, country, emptyCountryDay).dau += 1;
       takeCountry(this.countryTotals, country, emptyCountryTotal).players += 1;
+      this.totals.players += 1;
     }
     this.dirty = true;
   }
@@ -300,6 +306,7 @@ export class Stats {
       const country = visitorCountry(req.headers);
       takeCountry(day.countries, country, emptyCountryDay).dau += 1;
       takeCountry(this.countryTotals, country, emptyCountryTotal).players += 1;
+      this.totals.players += 1;
     }
     this.dirty = true;
   }
@@ -368,6 +375,7 @@ export class Stats {
       botRounds: this.totals.botRounds,
       mobileVisits: this.totals.mobileVisits,
       desktopVisits: this.totals.desktopVisits,
+      players: this.totals.players,
       countries: publishCountryTotals(this.countryTotals),
     };
   }
@@ -430,6 +438,8 @@ export class Stats {
         this.totals.botRounds += totals.botRounds;
         this.totals.mobileVisits += totals.mobileVisits;
         this.totals.desktopVisits += totals.desktopVisits;
+        const carriedPlayers = (totals as { players?: unknown }).players;
+        if (isCount(carriedPlayers)) this.totals.players += carriedPlayers;
         mergeCountryTotals(this.countryTotals, totals.countries);
       } else {
         this.totals.visits = totals.visits;
@@ -439,6 +449,8 @@ export class Stats {
         this.totals.botRounds = totals.botRounds;
         this.totals.mobileVisits = totals.mobileVisits;
         this.totals.desktopVisits = totals.desktopVisits;
+        const carriedPlayers = (totals as { players?: unknown }).players;
+        this.totals.players = isCount(carriedPlayers) ? carriedPlayers : 0;
         this.countryTotals.clear();
         mergeCountryTotals(this.countryTotals, totals.countries);
       }
@@ -446,6 +458,28 @@ export class Stats {
     if (!add) this.days.clear();
     for (const day of saved.days ?? []) {
       if (isSavedDay(day)) this.addSavedDay(day);
+    }
+    this.reconcilePlayers();
+  }
+
+  /**
+   * All-time players are the sum of daily uniques. Day records are the source we
+   * still have after a restore, so a missing or short total is raised to that sum
+   * and never lowered (older days may already have rolled off).
+   */
+  private reconcilePlayers(): void {
+    let daySum = 0;
+    const byCountry = new Map<string, number>();
+    for (const day of this.days.values()) {
+      daySum += day.baseDau + day.visitors.size;
+      for (const [code, row] of day.countries) {
+        byCountry.set(code, (byCountry.get(code) ?? 0) + row.dau);
+      }
+    }
+    if (this.totals.players < daySum) this.totals.players = daySum;
+    for (const [code, sum] of byCountry) {
+      const slot = takeCountry(this.countryTotals, code, emptyCountryTotal);
+      if (slot.players < sum) slot.players = sum;
     }
   }
 
@@ -608,6 +642,7 @@ ${SITE_HEAD}
   <section class="cards">
     <article class="card"><b id="online">–</b><em>Live Online</em></article>
     <article class="card"><b id="dau">–</b><em>Today's DAU</em></article>
+    <article class="card"><b id="players">–</b><em>All-time players</em><small title="Sum of each day's unique players">Sum of daily uniques</small></article>
     <article class="card"><b id="visits">–</b><em>Today's Site Visits</em></article>
     <article class="card"><b id="rounds">–</b><em>Today's Rounds</em><small id="round-split"></small></article>
     <article class="card"><b id="peak">–</b><em>Peak Online</em><small id="peak-note"></small></article>
@@ -638,6 +673,7 @@ ${SITE_HEAD}
     const today = data.today || {};
     text("online", String(data.online ?? 0));
     text("dau", String(today.dau ?? 0));
+    text("players", String((data.totalsSinceStart && data.totalsSinceStart.players) || 0));
     text("visits", String(today.visits ?? 0));
     text("rounds", String(today.roundsCompleted ?? 0));
     text("round-split", (today.humanRounds ?? 0) + " human · " + (today.botRounds ?? 0) + " ghost");

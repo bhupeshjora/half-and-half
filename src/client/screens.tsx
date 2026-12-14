@@ -2,19 +2,80 @@ import { useEffect, useRef, useState } from "react";
 import { countryName, flagEmoji } from "../shared/countries";
 import { BRUSH_SIZES, HALF_ASPECT, INK_COLORS, REACTIONS, type Stroke } from "../shared/types";
 import { CARD_H, CARD_W, FRAME_H, FRAME_Y, downloadCard, paintCard, xIntent, type CardData } from "./card";
-import { Flag, FlagSwitcher, Logo, OnlinePill } from "./FlagMark";
+import { Flag, Logo, OnlinePill } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
-import { BrandRail, FeaturedOpenRibbon, LandingPill, RevealOpenSpot, RevealSponsor, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
+import { BrandRail, FeaturedOpenRibbon, LandingPill, LandingSponsorSlot, RevealOpenSpot, RevealSponsor, SHOW_SPONSOR_PLACEMENTS, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
 import { promptLine, useLocale } from "./i18n/locale";
 import { QuietFooter, TokenCaPill } from "./Support";
 import type { ChatLine, Floater, Phase } from "./useGame";
+
+type BoardRow = {
+  rank: number;
+  code: string;
+  name: string;
+  flag: string;
+  drawings: number;
+};
+
+function LandingPodium() {
+  const [rows, setRows] = useState<BoardRow[] | null>(null);
+  useEffect(() => {
+    let stop = false;
+    const load = () => {
+      fetch("/api/leaderboard")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { today?: BoardRow[] } | null) => {
+          if (stop || !data || !Array.isArray(data.today)) return;
+          setRows(data.today.slice(0, 3));
+        })
+        .catch(() => {});
+    };
+    load();
+    const timer = window.setInterval(load, 20000);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+  const order = !rows ? [] : rows.length >= 3 ? [rows[1], rows[0], rows[2]] : rows.length === 2 ? [rows[1], rows[0]] : rows;
+  return (
+    <a
+      href="/leaderboard"
+      data-testid="leaderboard-link"
+      className="mt-3 w-full max-w-sm rounded-2xl border border-ink/10 bg-white px-3 py-2 text-ink no-underline shadow-[0_4px_0_#e23a2b]"
+    >
+      <div className="flex items-end justify-center gap-1.5">
+        {order.map((row) =>
+          row ? (
+            <div
+              key={row.code}
+              className={`flex min-w-0 flex-1 flex-col items-center ${row.rank === 1 ? "-translate-y-1.5" : ""}`}
+            >
+              <span className={row.rank === 1 ? "text-[1.65rem] leading-none" : "text-xl leading-none"}>{row.flag}</span>
+              <span className="mt-1 w-full truncate text-center text-[11px] font-semibold">{row.name}</span>
+              <span className="text-[11px] text-ink/55">
+                {row.drawings} {row.drawings === 1 ? "drawing" : "drawings"}
+              </span>
+              <span
+                className={`mt-1 grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${row.rank === 1 ? "bg-verm text-white" : "bg-ink/10 text-ink"}`}
+              >
+                {row.rank}
+              </span>
+            </div>
+          ) : null,
+        )}
+        {rows && rows.length === 0 && <span className="py-2 text-xs text-ink/50">No drawings yet today</span>}
+      </div>
+      <p className="mt-1.5 text-center text-xs font-semibold">See full leaderboard →</p>
+    </a>
+  );
+}
 
 export function Landing({
   online,
   country,
   notice,
-  onCountry,
   onStart,
   onFriend,
   onJoin,
@@ -23,7 +84,6 @@ export function Landing({
   online: number | null;
   country: string;
   notice: string | null;
-  onCountry: (code: string) => void;
   onStart: () => void;
   onFriend: () => void;
   onJoin: (code: string) => void;
@@ -49,13 +109,23 @@ export function Landing({
       >
         <Logo onHome={onHome} />
         <div className="flex items-center gap-2">
-          <FlagSwitcher country={country} onChange={onCountry} align="end" />
+          <span
+            data-testid="your-flag"
+            className="inline-flex items-center"
+            title={country && country !== "unknown" ? countryName(country) : "Unknown country"}
+          >
+            <Flag code={country} className="h-5 w-7" />
+          </span>
           <OnlinePill count={online} />
         </div>
       </header>
       <div
         data-testid="landing-hero"
-        className="my-auto grid w-full shrink-0 grid-cols-1 items-center gap-4 min-[1024px]:grid-cols-[minmax(0,210px)_minmax(0,1fr)_minmax(0,210px)] min-[1024px]:px-5"
+        className={
+          SHOW_SPONSOR_PLACEMENTS
+            ? "my-auto grid w-full shrink-0 grid-cols-1 items-center gap-4 min-[1024px]:grid-cols-[minmax(0,210px)_minmax(0,1fr)_minmax(0,210px)] min-[1024px]:px-5"
+            : "my-auto grid w-full shrink-0 grid-cols-1 items-center"
+        }
       >
         <BrandRail side="left" />
         <div className="flex w-full flex-col items-center px-4 text-center">
@@ -90,15 +160,16 @@ export function Landing({
               {notice}
             </p>
           )}
-          <a href="/leaderboard" data-testid="leaderboard-link" className="mt-3 text-sm font-semibold text-ink hover:underline">
-            🏆 Country leaderboard
-          </a>
+          <LandingPodium />
           <p className="mt-2 text-xs font-medium tracking-wide text-ink/45 sm:mt-3">No signup · Instant</p>
           <LandingPill />
           <UnderPlayOpen />
           <BrandRail side="row" />
         </div>
         <BrandRail side="right" />
+      </div>
+      <div className="flex shrink-0 justify-center px-4">
+        <LandingSponsorSlot />
       </div>
       <QuietFooter showOpenCredit />
       {friendOpen && <FriendDialog onClose={() => setFriendOpen(false)} onCreate={onFriend} onJoin={onJoin} />}

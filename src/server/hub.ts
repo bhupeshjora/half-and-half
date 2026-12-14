@@ -1,4 +1,4 @@
-import { isKnownCountry, normalizeCountry, randomCountry } from "../shared/countries.js";
+import { normalizeCountry, randomCountry } from "../shared/countries.js";
 import { cleanComment } from "../shared/comment.js";
 import { botStrokes, hashSeed } from "../shared/doodles.js";
 import { emptyRecent, pickGhostPrompt, pickMatchPrompt, rememberPrompt, type RecentPrompts } from "../shared/prompts.js";
@@ -24,7 +24,7 @@ type Player = {
   id: string;
   socket: Socket;
   country: string;
-  /** Cloudflare country at connect. Separate from the flag the player picks. */
+  /** Cloudflare country at connect. Same source as the displayed flag. */
   origin: string;
   roomId?: string;
   recent: RecentPrompts;
@@ -199,14 +199,7 @@ export class Hub {
     if (!player || !fields || typeof fields.type !== "string") return;
     const type = fields.type;
 
-    if (type === "hello" || type === "flag") {
-      const code = normalizeCountry(typeof fields.country === "string" ? fields.country : "");
-      if (code && isKnownCountry(code) && !player.roomId) {
-        player.country = code;
-        this.send(player, { type: "country", country: code });
-      }
-      return;
-    }
+    if (type === "hello" || type === "flag") return;
 
     if (type === "queue") {
       this.dropInviteFor(id);
