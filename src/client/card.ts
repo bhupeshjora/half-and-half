@@ -1,5 +1,6 @@
 import { flagEmoji } from "../shared/countries";
 import { HALF_ASPECT, type Stroke } from "../shared/types";
+import { CONTRACT_FOOTER } from "./Support";
 import { loadFlag } from "./flags";
 import { paintStrokes } from "./strokes";
 
@@ -22,6 +23,8 @@ export type CardData = {
   rightFlag: CanvasImageSource | null;
   /** Baked into the downloaded PNG only. Absent when the slot is empty. */
   sponsor?: string;
+  /** Baked into the downloaded PNG only, under the drawing. */
+  contract?: boolean;
 };
 
 const PAPER = "#F4EFE4";
@@ -92,8 +95,14 @@ export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: nu
   roundRect(ctx, frameX, frameY, frameW, frameH, 28);
   ctx.stroke();
 
-  drawFlagRow(ctx, data, 1120);
+  drawFlagRow(ctx, data, data.contract ? 1096 : 1120);
   ctx.textBaseline = "alphabetic";
+  if (data.contract) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = INK;
+    ctx.font = "600 26px Outfit, sans-serif";
+    ctx.fillText(CONTRACT_FOOTER, CARD_W / 2, 1176);
+  }
   ctx.font = "500 28px Outfit, sans-serif";
   ctx.fillStyle = "rgba(26, 18, 11, 0.48)";
   if (data.sponsor) {
@@ -238,6 +247,7 @@ export async function downloadCard(data: {
     document.fonts.load("700 76px Fraunces"),
     document.fonts.load("600 34px Outfit"),
     document.fonts.load("500 28px Outfit"),
+    document.fonts.load("600 26px Outfit"),
   ]);
   const [leftFlag, rightFlag] = await Promise.all([loadFlag(data.leftCountry), loadFlag(data.rightCountry)]);
   const scale = 2;
@@ -247,7 +257,7 @@ export async function downloadCard(data: {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  paintCard(ctx, { ...data, leftFlag, rightFlag }, 0);
+  paintCard(ctx, { ...data, leftFlag, rightFlag, contract: true }, 0);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) return;
   const url = URL.createObjectURL(blob);

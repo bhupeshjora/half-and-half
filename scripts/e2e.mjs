@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, readFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
 const PORT = 3099;
@@ -31,6 +31,7 @@ try {
   await runDesktopLanding(browser);
   await runLandingOverlap(browser);
   await runSitePages(browser);
+  await runContractShots(browser);
   await browser.close();
   console.log("e2e ok");
 } finally {
@@ -293,10 +294,42 @@ async function runToken(browser) {
   if (copied !== ca) throw new Error(`copied ${copied}`);
   await page.getByTestId("start").click();
   await page.getByTestId("canvas").waitFor({ timeout: 2500 });
-  if (await page.getByTestId("token-ca").count()) throw new Error("token strip visible while drawing");
+  const shortCa = "7rBnpL5R\u2026qSNypump";
+  const drawFit = await page.evaluate(() => {
+    const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
+    const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
+    const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
+    return {
+      text: document.querySelector("[data-testid=token-ca]").innerText,
+      title: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
+      pillBottom: pill.bottom,
+      boardTop: board.top,
+      doneBottom: done.bottom,
+      vw: innerWidth,
+      vh: innerHeight,
+      pillRight: pill.right,
+    };
+  });
+  if (!drawFit.text.includes("$HALF") || !drawFit.text.includes(shortCa)) throw new Error(`draw CA missing ${drawFit.text}`);
+  if (drawFit.title !== ca) throw new Error(`draw CA title ${drawFit.title}`);
+  if (drawFit.pillBottom > drawFit.boardTop - 1) throw new Error(`CA covers the canvas ${JSON.stringify(drawFit)}`);
+  if (drawFit.doneBottom > drawFit.vh + 1) throw new Error(`done clipped by CA strip ${JSON.stringify(drawFit)}`);
+  if (drawFit.pillRight > drawFit.vw + 1) throw new Error(`CA strip wider than the phone ${JSON.stringify(drawFit)}`);
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
-  if (await page.getByTestId("token-ca").count()) throw new Error("token pill visible on reveal");
+  const revealFit = await page.evaluate(() => {
+    const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
+    const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
+    return {
+      text: document.querySelector("[data-testid=token-ca]").innerText,
+      title: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
+      pillBottom: pill.bottom,
+      cardTop: card.top,
+    };
+  });
+  if (!revealFit.text.includes(shortCa)) throw new Error(`reveal CA missing ${revealFit.text}`);
+  if (revealFit.title !== ca) throw new Error(`reveal CA title ${revealFit.title}`);
+  if (revealFit.pillBottom > revealFit.cardTop - 1) throw new Error(`reveal CA overlaps the card ${JSON.stringify(revealFit)}`);
   console.log("token ca ok");
   await context.close();
 }
@@ -601,6 +634,50 @@ function assertAdsenseHead(res, html, src, path) {
   if (!head.includes(src) || !head.includes('crossorigin="anonymous"')) {
     throw new Error(`${path} missing AdSense head script`);
   }
+}
+
+async function runContractShots(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  await page.goto(BASE);
+  const started = Date.now();
+  await page.getByTestId("start").click();
+  await page.getByTestId("canvas").waitFor({ timeout: 2500 });
+  const wait = Date.now() - started;
+  if (wait < 250 || wait > 1200) throw new Error(`contract shot match took ${wait}ms`);
+  await page.waitForTimeout(200);
+  const fit = await page.evaluate(() => {
+    const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
+    const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
+    const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
+    return {
+      gap: board.top - pill.bottom,
+      doneBottom: done.bottom,
+      vh: innerHeight,
+      pillRight: pill.right,
+      vw: innerWidth,
+    };
+  });
+  if (fit.gap < 1) throw new Error(`390 CA covers the canvas ${JSON.stringify(fit)}`);
+  if (fit.doneBottom > fit.vh + 1) throw new Error(`390 tools clipped ${JSON.stringify(fit)}`);
+  if (fit.pillRight > fit.vw + 1) throw new Error(`390 CA wider than the phone ${JSON.stringify(fit)}`);
+  await page.screenshot({ path: `${ARTIFACTS}/draw-mobile.png` });
+  await page.getByTestId("done").click();
+  await page.getByTestId("reveal").waitFor({ timeout: 8000 });
+  await page.waitForTimeout(500);
+  const reveal = await page.evaluate(() => {
+    const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
+    const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
+    return { gap: card.top - pill.bottom, pillTop: pill.top, vh: innerHeight };
+  });
+  if (reveal.gap < 1) throw new Error(`390 reveal CA overlaps the card ${JSON.stringify(reveal)}`);
+  if (reveal.pillTop < 0 || reveal.pillTop > reveal.vh) throw new Error(`390 CA not in the screenshot ${JSON.stringify(reveal)}`);
+  await page.screenshot({ path: `${ARTIFACTS}/reveal-mobile.png` });
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("download").click()]);
+  const pngPath = await download.path();
+  await copyFile(pngPath, `${ARTIFACTS}/half-ca-card.png`);
+  console.log(`contract shots drawGap=${fit.gap.toFixed(1)} revealGap=${reveal.gap.toFixed(1)}`);
+  await context.close();
 }
 
 async function squiggle(page, x0, y0, x1, y1) {

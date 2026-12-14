@@ -254,8 +254,11 @@ export function DrawScreen({
       <div
         data-testid="draw-column"
         className="flex max-h-full w-full flex-col [container-type:inline-size]"
-        style={{ width: `min(100%, 42rem, calc((100dvh - 18.75rem) * ${HALF_ASPECT}))` }}
+        style={{ width: `min(100%, 42rem, calc((100dvh - 20.75rem) * ${HALF_ASPECT}))` }}
       >
+        <div className="mb-1.5 shrink-0">
+          <TokenCaPill compact />
+        </div>
         <div className="mb-2 flex shrink-0 items-center sm:mb-3">
           <Logo onHome={onHome} />
         </div>
@@ -580,8 +583,11 @@ export function RevealScreen({
     >
       <SponsorRibbon />
       <div className="mx-auto flex w-full max-w-lg shrink-0 flex-col items-center">
-        <div className="mb-4 flex w-full shrink-0">
+        <div className="mb-2 flex w-full shrink-0">
           <Logo onHome={onHome} />
+        </div>
+        <div className="mb-3 shrink-0">
+          <TokenCaPill compact />
         </div>
         <p className="sr-only" data-testid="reveal-summary">
           Draw: {reveal.prompt}. Left {reveal.left.country} {countryName(reveal.left.country)}. Right {reveal.right.country}{" "}

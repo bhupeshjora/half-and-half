@@ -167,7 +167,10 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
 
 const SHORT_CA = `${TOKEN_CA.slice(0, 8)}…${TOKEN_CA.slice(-8)}`;
 
-export function TokenCaPill() {
+/** Footer line baked into the downloaded card. Full address, every character. */
+export const CONTRACT_FOOTER = `$HALF CA: ${TOKEN_CA}`;
+
+export function TokenCaPill({ compact = false }: { compact?: boolean }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -199,15 +202,17 @@ export function TokenCaPill() {
         >
           {copied ? "Copied ✓" : "Copy"}
         </button>
-        <a
-          href={PUMP_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          data-testid="pump-fun"
-          className="grid h-8 shrink-0 place-items-center rounded-full border border-ink/15 bg-[#FAF6EE] px-2 text-[11px] font-semibold text-ink sm:h-9 sm:px-3 sm:text-xs"
-        >
-          pump.fun ↗
-        </a>
+        {compact ? null : (
+          <a
+            href={PUMP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="pump-fun"
+            className="grid h-8 shrink-0 place-items-center rounded-full border border-ink/15 bg-[#FAF6EE] px-2 text-[11px] font-semibold text-ink sm:h-9 sm:px-3 sm:text-xs"
+          >
+            pump.fun ↗
+          </a>
+        )}
       </div>
     </div>
   );
