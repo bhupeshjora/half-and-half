@@ -6,6 +6,7 @@ import { Flag, FlagSwitcher, Logo, OnlinePill } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
 import { BrandRail, FeaturedOpenRibbon, LandingPill, RevealOpenSpot, RevealSponsor, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
+import { promptLine, useLocale } from "./i18n/locale";
 import { QuietFooter, TokenCaPill } from "./Support";
 import type { ChatLine, Floater, Phase } from "./useGame";
 
@@ -89,6 +90,9 @@ export function Landing({
               {notice}
             </p>
           )}
+          <a href="/leaderboard" data-testid="leaderboard-link" className="mt-3 text-sm font-semibold text-ink hover:underline">
+            🏆 Country leaderboard
+          </a>
           <p className="mt-2 text-xs font-medium tracking-wide text-ink/45 sm:mt-3">No signup · Instant</p>
           <LandingPill />
           <UnderPlayOpen />
@@ -227,6 +231,12 @@ export function DrawScreen({
   const urgent = seconds <= 3 && seconds > 0 && !done;
   const locked = done || remaining <= 0;
   const role = match.role;
+  const locale = useLocale();
+  const englishPrompt = match.prompt;
+  const shownPrompt = promptLine(locale.pack, englishPrompt);
+  const drawLabel = locale.pack?.ui.draw || "Draw:";
+  const doneLabel = locale.pack?.ui.done || "Done";
+  const vanishedLabel = locale.pack?.ui.vanished || "Your stranger vanished. Finish your half anyway.";
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -281,9 +291,21 @@ export function DrawScreen({
               </p>
             </div>
           </div>
-          <p data-testid="prompt" className="mt-1.5 font-serif text-[clamp(1.15rem,4.7vw,1.6rem)] leading-tight tracking-tight sm:mt-2">
-            Draw: {match.prompt}
+          <p data-testid="prompt" dir={locale.dir} className="mt-1.5 font-serif text-[clamp(1.15rem,4.7vw,1.6rem)] leading-tight tracking-tight sm:mt-2">
+            <span className="block">
+              {drawLabel} {shownPrompt}
+            </span>
+            {shownPrompt !== englishPrompt ? (
+              <span dir="ltr" className="mt-0.5 block font-sans text-xs font-medium tracking-normal text-ink/45">
+                {englishPrompt}
+              </span>
+            ) : null}
           </p>
+          {locale.showToggle ? (
+            <button type="button" data-testid="lang-toggle" onClick={locale.toggle} className="mt-1 text-[11px] font-semibold tracking-wide text-ink/50">
+              {locale.toggleLabel}
+            </button>
+          ) : null}
         </header>
 
         <div
@@ -315,7 +337,7 @@ export function DrawScreen({
         </div>
 
         <div className="mt-3 shrink-0">
-          {partnerLeft && <p className="mb-2 text-center text-sm text-verm">Your stranger vanished. Finish your half anyway.</p>}
+          {partnerLeft && <p className="mb-2 text-center text-sm text-verm">{vanishedLabel}</p>}
           {locked && !partnerLeft && (
             <p className="mb-2 text-center text-sm text-ink/60">{done ? "Holding still for the reveal." : "Time. Hold for the reveal."}</p>
           )}
@@ -388,7 +410,7 @@ export function DrawScreen({
               }}
               className="ml-auto h-9 rounded-full bg-ink px-3 text-sm font-semibold text-paper disabled:opacity-40 sm:h-11 sm:px-5"
             >
-              Done
+              {doneLabel}
             </button>
           </div>
         </div>
@@ -578,6 +600,8 @@ export function RevealScreen({
 
   const href = xIntent(reveal.prompt, reveal.left.country, reveal.right.country);
   const pngSponsor = usePngSponsor();
+  const locale = useLocale();
+  const cardPrompt = promptLine(locale.pack, reveal.prompt);
 
   return (
     <main
@@ -669,13 +693,17 @@ export function RevealScreen({
             Next stranger
           </button>
         </div>
+        <a href="/leaderboard" data-testid="leaderboard-link" className="mt-3 text-sm font-semibold text-ink hover:underline">
+          🏆 Country leaderboard
+        </a>
         <div className="mt-1 flex w-full shrink-0 items-center justify-center gap-5 text-sm text-ink/55">
           <button
             type="button"
             data-testid="download"
             onClick={() => {
               void downloadCard({
-                prompt: reveal.prompt,
+                prompt: cardPrompt,
+                slug: reveal.prompt,
                 left: reveal.left.strokes,
                 right: reveal.right.strokes,
                 leftCountry: reveal.left.country,

@@ -53,6 +53,8 @@ export type MatchedMessage = {
   roomId: string;
   role: Role;
   prompt: string;
+  /** Stable id for the prompt. Today this is the canonical English line. */
+  promptId?: string;
   you: { country: string };
   partner: { country: string };
   startedAt: number;
@@ -63,6 +65,8 @@ export type MatchedMessage = {
 export type RevealMessage = {
   type: "reveal";
   prompt: string;
+  /** Stable id for the prompt. Today this is the canonical English line. */
+  promptId?: string;
   role: Role;
   left: { country: string; strokes: Stroke[] };
   right: { country: string; strokes: Stroke[] };

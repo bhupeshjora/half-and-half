@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -11,6 +11,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { detectCountry } from "../server/country.js";
 import { countryName, flagEmoji, isKnownCountry } from "./countries.js";
 import { Hub, type Socket } from "../server/hub.js";
+import { leaderboardLists, rankDrawings } from "../server/leaderboard.js";
 import { MAX_DAILY_VISITORS, Stats, attachStats, clientAddress, deviceKind, isHtmlVisit, nepalDateKey, visitorCountry, visitorHash } from "../server/stats.js";
 import { decodeStrokes, packStrokes } from "./wire.js";
 import { BID_INCREMENT_USD, SPONSOR_SLOTS, SponsorBoard, attachSponsors, cleanUrl } from "../server/sponsors.js";
@@ -697,9 +698,9 @@ assert.deepEqual(geoSnap.today.countries.NP, { visits: 2, dau: 1, rounds: 2 });
 assert.deepEqual(geoSnap.today.countries.US, { visits: 1, dau: 1, rounds: 1 });
 assert.deepEqual(geoSnap.today.countries.BR, { visits: 0, dau: 1, rounds: 1 });
 assert.deepEqual(geoSnap.today.countries.unknown, { visits: 3, dau: 3, rounds: 0 });
-assert.deepEqual(geoSnap.totalsSinceStart.countries.NP, { visits: 2, rounds: 2 });
-assert.deepEqual(geoSnap.totalsSinceStart.countries.US, { visits: 1, rounds: 1 });
-assert.deepEqual(geoSnap.totalsSinceStart.countries.BR, { visits: 0, rounds: 1 });
+assert.deepEqual(geoSnap.totalsSinceStart.countries.NP, { visits: 2, rounds: 2, players: 1 });
+assert.deepEqual(geoSnap.totalsSinceStart.countries.US, { visits: 1, rounds: 1, players: 1 });
+assert.deepEqual(geoSnap.totalsSinceStart.countries.BR, { visits: 0, rounds: 1, players: 1 });
 assert.equal(geoSnap.totalsSinceStart.countries.BR?.visits, 0);
 assert.equal(geoSnap.totalsSinceStart.countries.BR?.rounds, 1);
 assert.equal(geoSnap.topCountriesToday[0]?.code, "unknown");
@@ -941,8 +942,8 @@ assert.equal(nextBody.stats.totalsSinceStart.visits, 18);
 assert.equal(nextBody.stats.totalsSinceStart.roundsCompleted, 4);
 assert.deepEqual(nextBody.stats.today.countries.NP, { visits: 3, dau: 2, rounds: 1 });
 assert.deepEqual(nextBody.stats.today.countries.US, { visits: 1, dau: 1, rounds: 4 });
-assert.deepEqual(nextBody.stats.totalsSinceStart.countries.NP, { visits: 3, rounds: 1 });
-assert.deepEqual(nextBody.stats.totalsSinceStart.countries.BR, { visits: 2, rounds: 5 });
+assert.deepEqual(nextBody.stats.totalsSinceStart.countries.NP, { visits: 3, rounds: 1, players: 0 });
+assert.deepEqual(nextBody.stats.totalsSinceStart.countries.BR, { visits: 2, rounds: 5, players: 0 });
 assert.equal(JSON.stringify(nextBody).includes("203.0.113"), false);
 await new Promise<void>((resolve, reject) => restoreServer.close((err) => (err ? reject(err) : resolve())));
 
@@ -1134,3 +1135,63 @@ assert.equal(aboutRes.headers.get("content-type"), "text/html; charset=utf-8");
 assert.match(await aboutRes.text(), /About <span>Half &amp; Half<\/span>/);
 await new Promise<void>((resolve, reject) => siteServer.close((err) => (err ? reject(err) : resolve())));
 console.log("site pages ok");
+
+const boardStats = new Stats({ startedAt: noon });
+boardStats.noteRound("human", noon, ["NP", "NP"]);
+boardStats.noteRound("human", noon, ["US"]);
+boardStats.noteRound("bot", noon, ["BR"]);
+boardStats.noteRound("human", noon, ["unknown", "FR"]);
+const board = leaderboardLists(boardStats.snapshot(0, noon));
+assert.equal(board.today[0]?.code, "NP");
+assert.equal(board.today[0]?.drawings, 2);
+assert.equal(board.today[0]?.flag, "🇳🇵");
+assert.equal(board.today.find((row) => row.code === "unknown"), undefined);
+assert.equal(board.today.find((row) => row.code === "US")?.rank, 4);
+assert.deepEqual(
+  rankDrawings([
+    { code: "ZZ", drawings: 1, players: 1 },
+    { code: "NP", drawings: 3, players: 1 },
+  ]).map((row) => row.code),
+  ["NP", "ZZ"],
+);
+boardStats.noteRound("human", Date.now(), ["FR"]);
+const boardApp = express();
+const { attachLeaderboard } = await import("../server/leaderboard.js");
+attachLeaderboard(boardApp, boardStats);
+const boardServer = createServer(boardApp);
+await new Promise<void>((resolve) => boardServer.listen(0, "127.0.0.1", resolve));
+const boardPort = (boardServer.address() as AddressInfo).port;
+const boardRes = await fetch(`http://127.0.0.1:${boardPort}/api/leaderboard`, { headers: { "cf-ipcountry": "fr" } });
+const boardBody = (await boardRes.json()) as {
+  today: { code: string; rank: number }[];
+  you: { code: string; flag: string; today: { rank: number } | null } | null;
+};
+assert.equal(boardBody.you?.code, "FR");
+assert.equal(boardBody.you?.flag, "🇫🇷");
+assert.equal(boardBody.you?.today?.rank, 1);
+assert.equal(boardBody.today.some((row) => row.code === "unknown"), false);
+const boardPage = await fetch(`http://127.0.0.1:${boardPort}/leaderboard`);
+const boardHtml = await boardPage.text();
+assert.equal(boardPage.headers.get("content-type"), "text/html; charset=utf-8");
+assert.match(boardHtml, /Country <span>leaderboard<\/span>/);
+assert.match(boardHtml, /7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump/);
+assert.match(boardHtml, /setInterval\(load, 20000\)/);
+await new Promise<void>((resolve, reject) => boardServer.close((err) => (err ? reject(err) : resolve())));
+console.log("leaderboard ok");
+
+const localeDir = path.resolve("src/client/i18n/prompts");
+const localeFiles = (await readdir(localeDir)).filter((name) => name.endsWith(".json"));
+assert.equal(localeFiles.length, 17);
+for (const name of localeFiles) {
+  const pack = JSON.parse(await readFile(path.join(localeDir, name), "utf8")) as {
+    ui: { draw: string; done: string; vanished: string };
+    prompts: Record<string, string>;
+  };
+  assert.ok(pack.ui.draw && pack.ui.done && pack.ui.vanished, name);
+  for (const prompt of MATCH_PROMPTS) {
+    const line = pack.prompts[prompt];
+    assert.equal(typeof line, "string", `${name} missing ${prompt}`);
+    assert.ok(line.trim().length > 0, `${name} empty ${prompt}`);
+  }
+}
+console.log("locales ok");

@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from "express";
 import { MATCH_PROMPTS } from "../shared/prompts.js";
+import { SITE_HEAD } from "./head.js";
 import { sendEncoded } from "./static.js";
 
 /** Google's AdSense loader. Kept identical in index.html and these pages. */
@@ -43,6 +44,7 @@ function page(title: string, description: string, path: string, body: string): s
 <meta name="description" content="${description}">
 <link rel="canonical" href="https://halfandhalf.art${path}">
 <title>${title}</title>
+${SITE_HEAD}
 ${ADSENSE_SCRIPT}
 <style>${STYLE}</style>
 </head>

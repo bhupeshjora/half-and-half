@@ -4,6 +4,7 @@ import type { IncomingMessage } from "node:http";
 import path from "node:path";
 import type { Express } from "express";
 import { countryName, flagEmoji, normalizeCountry } from "../shared/countries.js";
+import { SITE_HEAD } from "./head.js";
 import { sendEncoded } from "./static.js";
 
 /** Nepal has no daylight saving, so Asia/Kathmandu is a fixed UTC+5:45 offset. */
@@ -32,7 +33,7 @@ export type DayStats = {
 };
 
 export type CountryDayStats = { visits: number; dau: number; rounds: number };
-export type CountryTotalStats = { visits: number; rounds: number };
+export type CountryTotalStats = { visits: number; rounds: number; players: number };
 export type TopCountry = { code: string; name: string; flag: string; dau: number; visits: number; rounds: number };
 
 export type StatsSnapshot = {
@@ -284,7 +285,10 @@ export class Stats {
     const country = visitorCountry(req.headers);
     takeCountry(day.countries, country, emptyCountryDay).visits += 1;
     takeCountry(this.countryTotals, country, emptyCountryTotal).visits += 1;
-    if (this.remember(day, at, req)) takeCountry(day.countries, country, emptyCountryDay).dau += 1;
+    if (this.remember(day, at, req)) {
+      takeCountry(day.countries, country, emptyCountryDay).dau += 1;
+      takeCountry(this.countryTotals, country, emptyCountryTotal).players += 1;
+    }
     this.dirty = true;
   }
 
@@ -293,7 +297,9 @@ export class Stats {
     day.wsSessions += 1;
     this.totals.wsSessions += 1;
     if (this.remember(day, at, req)) {
-      takeCountry(day.countries, visitorCountry(req.headers), emptyCountryDay).dau += 1;
+      const country = visitorCountry(req.headers);
+      takeCountry(day.countries, country, emptyCountryDay).dau += 1;
+      takeCountry(this.countryTotals, country, emptyCountryTotal).players += 1;
     }
     this.dirty = true;
   }
@@ -476,7 +482,7 @@ export class Stats {
 }
 
 function emptyCountryTotal(): CountryTotalStats {
-  return { visits: 0, rounds: 0 };
+  return { visits: 0, rounds: 0, players: 0 };
 }
 
 function publishCountryDays(map: Map<string, CountryDayStats>): Record<string, CountryDayStats> {
@@ -493,8 +499,8 @@ function publishCountryTotals(map: Map<string, CountryTotalStats>): Record<strin
   const out: Record<string, CountryTotalStats> = {};
   for (const code of [...map.keys()].sort()) {
     const row = map.get(code);
-    if (!row || (row.visits === 0 && row.rounds === 0)) continue;
-    out[code] = { visits: row.visits, rounds: row.rounds };
+    if (!row || (row.visits === 0 && row.rounds === 0 && row.players === 0)) continue;
+    out[code] = { visits: row.visits, rounds: row.rounds, players: row.players };
   }
   return out;
 }
@@ -536,6 +542,7 @@ function mergeCountryTotals(into: Map<string, CountryTotalStats>, raw: unknown):
     const slot = takeCountry(into, code, emptyCountryTotal);
     slot.visits += item.visits;
     slot.rounds += item.rounds;
+    if (isCount(item.players)) slot.players += item.players;
   }
 }
 
@@ -570,6 +577,7 @@ const STATS_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Half &amp; Half · Stats</title>
+${SITE_HEAD}
 <style>
   :root { color-scheme: light; --paper: #f4efe4; --ink: #1a120b; --card: #fffdf8; --muted: rgba(26,18,11,.55); --line: rgba(26,18,11,.12); }
   * { box-sizing: border-box; }

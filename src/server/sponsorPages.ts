@@ -1,3 +1,5 @@
+import { SITE_HEAD } from "./head.js";
+
 const SOL = "E81vuXe3iddgBkm3eoATyKPUhKyk4VreJxeKZhiZJ2cg";
 const EVM = "0x3CD9d4B445B486B3997EffE350356Eabf08B0Af6";
 
@@ -7,6 +9,7 @@ export const SPONSOR_HTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sponsor Half &amp; Half</title>
+${SITE_HEAD}
 <style>
   :root { color-scheme: light; --paper: #FAF6EE; --ink: #1a120b; --card: #fffdf8; --verm: #e23a2b; --muted: rgba(26,18,11,.58); --line: rgba(26,18,11,.12); }
   * { box-sizing: border-box; }
@@ -332,6 +335,7 @@ export const ADMIN_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Sponsor admin · Half &amp; Half</title>
+${SITE_HEAD}
 <style>
   :root { color-scheme: light; --paper: #FAF6EE; --ink: #1a120b; --card: #fffdf8; --verm: #e23a2b; --muted: rgba(26,18,11,.58); --line: rgba(26,18,11,.12); }
   * { box-sizing: border-box; }

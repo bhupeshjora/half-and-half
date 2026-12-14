@@ -236,6 +236,7 @@ export function xIntent(prompt: string, leftCountry: string, rightCountry: strin
 
 export async function downloadCard(data: {
   prompt: string;
+  slug?: string;
   left: Stroke[];
   right: Stroke[];
   leftCountry: string;
@@ -263,10 +264,11 @@ export async function downloadCard(data: {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `half-and-half-${data.prompt
+  const slug = (data.slug || data.prompt)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")}.png`;
+    .replace(/^-|-$/g, "");
+  link.download = `half-and-half-${slug || "card"}.png`;
   link.click();
   URL.revokeObjectURL(url);
 }

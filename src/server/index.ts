@@ -7,6 +7,7 @@ import { MATCH_TIMEOUT_MS, ROUND_MS } from "../shared/types.js";
 import { detectCountry } from "./country.js";
 import { Hub } from "./hub.js";
 import { adminAuthorized, attachSponsors, SponsorBoard } from "./sponsors.js";
+import { attachLeaderboard } from "./leaderboard.js";
 import { attachSitePages } from "./sitePages.js";
 import { attachClient } from "./static.js";
 import { attachStats, isHtmlVisit, Stats, visitorCountry } from "./stats.js";
@@ -132,6 +133,7 @@ async function attachFrontend(): Promise<void> {
 }
 
 attachSitePages(app);
+attachLeaderboard(app, stats);
 
 await attachFrontend();
 

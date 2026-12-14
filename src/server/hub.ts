@@ -513,6 +513,7 @@ export class Hub {
         roomId: id,
         role: side === left ? "left" : "right",
         prompt,
+        promptId: prompt,
         you: { country: side.country },
         partner: { country: side === left ? right.country : left.country },
         startedAt,
@@ -565,6 +566,7 @@ export class Hub {
       JSON.stringify({
         type: "reveal",
         prompt: room.prompt,
+        promptId: room.prompt,
         role: viewer,
         roomId: room.id,
         ...(humanMatch ? { chat: true } : {}),

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile } from "node:fs/promises";
 import { chromium } from "playwright";
+import { WebSocket } from "ws";
 
 const PORT = 3099;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -32,6 +33,7 @@ try {
   await runLandingOverlap(browser);
   await runSitePages(browser);
   await runContractShots(browser);
+  await runLeaderboardAndLang(browser);
   await browser.close();
   console.log("e2e ok");
 } finally {
@@ -738,6 +740,86 @@ async function runContractShots(browser) {
   if (reveal.pillTop < 0 || reveal.pillTop > reveal.vh) throw new Error(`390 CA not in the screenshot ${JSON.stringify(reveal)}`);
   await page.screenshot({ path: `${ARTIFACTS}/reveal-390.png` });
   console.log("contract address visible at 320–430");
+  await context.close();
+}
+
+async function runLeaderboardAndLang(browser) {
+  const ico = await fetch(`${BASE}/favicon.ico`, { method: "HEAD" });
+  if (ico.status !== 200) throw new Error(`favicon.ico status ${ico.status}`);
+  const icoType = ico.headers.get("content-type") || "";
+  if (!icoType.includes("icon")) throw new Error(`favicon content-type ${icoType}`);
+  const robots = await fetch(`${BASE}/robots.txt`);
+  const robotsText = await robots.text();
+  if (/disallow:\s*\/favicon/i.test(robotsText)) throw new Error("robots blocks favicon");
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  await page.goto(BASE);
+  const href = await page.getByTestId("leaderboard-link").getAttribute("href");
+  if (href !== "/leaderboard") throw new Error(`landing leaderboard href ${href}`);
+  await page.getByTestId("start").click();
+  await page.getByTestId("canvas").waitFor({ timeout: 2500 });
+  if (await page.getByTestId("leaderboard-link").count()) throw new Error("leaderboard link on the drawing screen");
+  await page.getByTestId("done").click();
+  await page.getByTestId("reveal").waitFor({ timeout: 8000 });
+  if ((await page.getByTestId("leaderboard-link").getAttribute("href")) !== "/leaderboard") {
+    throw new Error("reveal missing leaderboard link");
+  }
+
+  async function drawIn(lang, file) {
+    const shot = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    await shot.addInitScript((code) => localStorage.setItem("hh-lang", code), lang);
+    const view = await shot.newPage();
+    await view.goto(BASE);
+    await view.getByTestId("start").click();
+    await view.getByTestId("prompt").waitFor({ timeout: 2500 });
+    await view.waitForTimeout(400);
+    const text = await view.getByTestId("prompt").innerText();
+    if (!text.includes("\n") && lang !== "en") {
+      /* english line sits under the translation once the pack loads */
+    }
+    await view.waitForFunction(() => {
+      const node = document.querySelector("[data-testid=prompt]");
+      return node && node.innerText.split("\n").filter(Boolean).length >= 2;
+    });
+    const shown = await view.getByTestId("prompt").innerText();
+    if (shown.includes("Draw:")) throw new Error(`${lang} prompt still English ${shown}`);
+    await view.screenshot({ path: `${ARTIFACTS}/${file}` });
+    await shot.close();
+  }
+  await drawIn("ar", "draw-ar.png");
+  await drawIn("ja", "draw-ja.png");
+
+  const board = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const boardPage = await board.newPage();
+  const pair = async (leftCountry, rightCountry) => {
+    const open = (country, ua) =>
+      new Promise((resolve, reject) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, {
+          headers: { "cf-ipcountry": country, "user-agent": ua },
+        });
+        socket.on("message", (data) => {
+          const text = String(data);
+          if (text.includes('"type":"welcome"')) socket.send(JSON.stringify({ type: "queue" }));
+          if (text.includes('"type":"matched"')) socket.send(JSON.stringify({ type: "done" }));
+          if (text.includes('"type":"reveal"')) resolve(socket);
+        });
+        socket.once("error", reject);
+      });
+    const [left, right] = await Promise.all([
+      open(leftCountry, `board-${leftCountry}-a`),
+      open(rightCountry, `board-${rightCountry}-b`),
+    ]);
+    left.close();
+    right.close();
+  };
+  await pair("NP", "JP");
+  await pair("NP", "BR");
+  await boardPage.goto(`${BASE}/leaderboard`);
+  await boardPage.getByRole("heading", { name: "Country leaderboard" }).waitFor();
+  await boardPage.waitForFunction(() => document.body.innerText.includes("Nepal") || document.body.innerText.includes("नेपाल"));
+  await boardPage.screenshot({ path: `${ARTIFACTS}/leaderboard-today.png` });
+  console.log("leaderboard and language shots ok");
+  await board.close();
   await context.close();
 }
 
