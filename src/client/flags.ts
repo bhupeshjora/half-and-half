@@ -1,17 +1,14 @@
-const modules = import.meta.glob("../../node_modules/country-flag-icons/3x2/*.svg", {
-  query: "?url",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
-
-const byCode = new Map<string, string>();
-for (const [file, url] of Object.entries(modules)) {
-  const code = file.split("/").pop()?.replace(".svg", "").toUpperCase();
-  if (code) byCode.set(code, url);
+/** Two-letter code for a missing flag, or ?? when the country is unknown. */
+export function flagLabel(code: string): string {
+  const normalized = code.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(normalized) ? normalized : "??";
 }
 
+/** Same-origin flag art in public/flags, so the card canvas is not tainted. */
 export function flagSrc(code: string): string | undefined {
-  return byCode.get(code.toUpperCase());
+  const normalized = code.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(normalized)) return undefined;
+  return `/flags/${normalized.toLowerCase()}.svg`;
 }
 
 const images = new Map<string, HTMLImageElement>();
@@ -22,15 +19,16 @@ export function loadFlag(code: string): Promise<HTMLImageElement | null> {
   const cached = images.get(src);
   if (cached?.complete && cached.naturalWidth > 0) return Promise.resolve(cached);
   return new Promise((resolve) => {
-    const img = cached ?? new Image();
+    const img = new Image();
     img.onload = () => {
-      images.set(src, img);
-      resolve(img);
+      if (img.naturalWidth > 0) {
+        images.set(src, img);
+        resolve(img);
+      } else {
+        resolve(null);
+      }
     };
     img.onerror = () => resolve(null);
-    if (!cached) {
-      images.set(src, img);
-      img.src = src;
-    }
+    img.src = src;
   });
 }

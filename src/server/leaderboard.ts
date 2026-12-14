@@ -135,7 +135,9 @@ ${SITE_HEAD}
   body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.45 ui-sans-serif, system-ui, sans-serif; }
   a { color: inherit; }
   main { max-width: 40rem; margin: 0 auto; padding: 16px 16px 48px; }
-  .back { display: inline-block; margin: 0 0 12px; font-size: .95rem; text-decoration: none; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; }
+  .back { display: inline-block; margin: 0; font-size: .95rem; text-decoration: none; }
+  .xlink { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 1px solid rgba(26,18,11,.15); border-radius: 999px; background: #fff; color: inherit; }
   .ca { display: flex; flex-direction: column; gap: 4px; width: 100%; margin: 0 0 16px; padding: 6px 8px; border: 2px solid var(--ink); border-radius: 18px; background: #fff; box-shadow: 3px 3px 0 var(--ink); }
   .ca-row { display: flex; align-items: center; gap: 6px; }
   .badge { border-radius: 999px; background: var(--ink); color: #faf6ee; font-weight: 800; font-size: 11px; padding: 4px 8px; letter-spacing: .04em; }
@@ -159,8 +161,10 @@ ${SITE_HEAD}
   .ago { margin-left: 4px; color: var(--muted); font-weight: 600; letter-spacing: 0; }
   .pod { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px 12px; border: 2px solid var(--ink); border-radius: 18px; background: var(--card); box-shadow: 4px 4px 0 var(--ink); text-align: center; }
   .pod.first { background: #fff; margin-top: -8px; box-shadow: 4px 4px 0 var(--verm); }
-  .pod .flag { font-size: 1.8rem; line-height: 1; }
-  .pod.first .flag { font-size: 2.3rem; }
+  .pod .flag { display: flex; align-items: center; justify-content: center; min-height: 1.8rem; font-size: .75rem; font-weight: 800; line-height: 1; }
+  .pod.first .flag { min-height: 2.3rem; }
+  .pod .flag img { display: block; height: 1.8rem; width: 2.7rem; object-fit: cover; border-radius: 3px; border: 1px solid rgba(26,18,11,.15); }
+  .pod.first .flag img { height: 2.3rem; width: 3.45rem; }
   .pod b { font: 700 1.35rem/1 ui-serif, Georgia, serif; }
   .pod .name { font-size: .78rem; font-weight: 700; }
   .pod .meta { color: var(--muted); font-size: .72rem; }
@@ -168,7 +172,11 @@ ${SITE_HEAD}
   .row { display: grid; grid-template-columns: 2.2rem 1.6rem 1fr auto; gap: 8px; align-items: center; padding: 8px 10px; border: 2px solid var(--ink); border-radius: 14px; background: #fff; box-shadow: 3px 3px 0 var(--ink); }
   .row.mine { box-shadow: 3px 3px 0 var(--verm); }
   .rank { font-weight: 800; }
-  .flag { font-size: 1.25rem; }
+  .flag { font-size: .7rem; font-weight: 800; line-height: 1; }
+  .row .flag { display: flex; align-items: center; justify-content: center; }
+  .row .flag img { display: block; height: 1.15rem; width: 1.55rem; object-fit: cover; border-radius: 2px; border: 1px solid rgba(26,18,11,.15); }
+  .you .flag { display: inline-flex; vertical-align: -0.15em; margin: 0 0.15em; }
+  .you .flag img { display: block; height: 1rem; width: 1.45rem; object-fit: cover; border-radius: 2px; border: 1px solid rgba(26,18,11,.15); }
   .name { font-weight: 700; }
   .count { text-align: right; }
   .count b { display: block; font: 700 1.15rem/1 ui-serif, Georgia, serif; }
@@ -179,7 +187,12 @@ ${SITE_HEAD}
 </head>
 <body>
 <main>
-  <a class="back" href="/">← Back to Half &amp; Half</a>
+  <div class="topbar">
+    <a class="back" href="/">← Back to Half &amp; Half</a>
+    <a class="xlink" href="https://x.com/halfandhalfart" target="_blank" rel="noopener noreferrer" aria-label="Follow @halfandhalfart on X">
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M14.7 10.3 22.4 2h-1.8l-6.7 7.2L8.2 2H2l8.1 11.1L2 22h1.8l7.1-7.6L15.8 22H22l-7.3-11.7Zm-2.5 2.7-.8-1.1L4.5 3.3h2.8l5.2 7 .8 1.1 6.8 9.3h-2.8l-5.1-7.7Z"/></svg>
+    </a>
+  </div>
   <div class="ca">
     <div class="ca-row">
       <span class="badge">$HALF</span>
@@ -237,10 +250,45 @@ ${SITE_HEAD}
   document.getElementById("tab-today").onclick = function () { setTab("today"); };
   document.getElementById("tab-all").onclick = function () { setTab("all"); };
   function people(n) { return n + (n === 1 ? " player" : " players"); }
-  function placeLine(you, place) {
-    if (!you) return "";
-    if (!place) return "Your country " + you.flag + " " + you.name + " — no drawings yet";
-    return "Your country " + you.flag + " #" + place.rank + " · " + place.drawings + " drawings";
+  function paintFlag(el, code) {
+    var key = String(code || "").toUpperCase();
+    if (el.getAttribute("data-flag") === key) return;
+    el.setAttribute("data-flag", key);
+    while (el.firstChild) el.removeChild(el.firstChild);
+    if (!/^[A-Z]{2}$/.test(key)) {
+      el.appendChild(document.createTextNode("??"));
+      return;
+    }
+    var img = document.createElement("img");
+    img.alt = "";
+    img.draggable = false;
+    img.src = "/flags/" + key.toLowerCase() + ".svg";
+    img.onerror = function () {
+      while (el.firstChild) el.removeChild(el.firstChild);
+      el.appendChild(document.createTextNode(key));
+    };
+    el.appendChild(img);
+  }
+  function paintYou(you, place) {
+    if (!you) {
+      youEl.hidden = true;
+      while (youEl.firstChild) youEl.removeChild(youEl.firstChild);
+      return;
+    }
+    youEl.hidden = false;
+    var suffix = !place ? " — no drawings yet" : " #" + place.rank + " · " + place.drawings + " drawings";
+    var mark = youEl.querySelector(".flag");
+    if (!mark || youEl.getAttribute("data-you") !== you.code) {
+      youEl.setAttribute("data-you", you.code);
+      while (youEl.firstChild) youEl.removeChild(youEl.firstChild);
+      youEl.appendChild(document.createTextNode("Your country "));
+      mark = document.createElement("span");
+      mark.className = "flag";
+      youEl.appendChild(mark);
+      youEl.appendChild(document.createTextNode(""));
+    }
+    youEl.lastChild.textContent = " " + you.name + suffix;
+    paintFlag(mark, you.code);
   }
   function paintAgo() {
     if (!updatedAt) {
@@ -285,7 +333,7 @@ ${SITE_HEAD}
       else el.innerHTML = '<span class="rank"></span><span class="flag"></span><span class="name"></span><span class="count"><b class="draw"></b><span class="meta"></span></span>';
     }
     el.className = kind === "pod" ? "pod" : "row";
-    el.querySelector(".flag").textContent = row.flag;
+    paintFlag(el.querySelector(".flag"), row.code);
     el.querySelector(".name").textContent = row.name;
     return el;
   }
@@ -325,10 +373,7 @@ ${SITE_HEAD}
     }
     var rows = state.range === "today" ? data.today : data.all;
     var mine = data.you ? (state.range === "today" ? data.you.today : data.you.all) : null;
-    if (data.you) {
-      youEl.hidden = false;
-      youEl.textContent = placeLine(data.you, mine);
-    } else youEl.hidden = true;
+    paintYou(data.you, mine);
     if (!rows.length) {
       board.replaceChildren();
       var empty = document.createElement("p");

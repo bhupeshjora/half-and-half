@@ -1,7 +1,7 @@
 import { flagEmoji } from "../shared/countries";
 import { HALF_ASPECT, type Stroke } from "../shared/types";
 import { CONTRACT_FOOTER } from "./Support";
-import { loadFlag } from "./flags";
+import { flagLabel, loadFlag } from "./flags";
 import { paintStrokes } from "./strokes";
 
 export const CARD_W = 1200;
@@ -164,7 +164,7 @@ function drawFlag(
     ctx.font = "600 18px Outfit, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(code, x + w / 2, y + h / 2);
+    ctx.fillText(flagLabel(code), x + w / 2, y + h / 2);
   }
   ctx.restore();
   ctx.strokeStyle = "rgba(26,18,11,0.25)";

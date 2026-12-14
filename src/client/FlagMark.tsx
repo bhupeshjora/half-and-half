@@ -1,5 +1,5 @@
-import { isKnownCountry } from "../shared/countries";
-import { flagSrc } from "./flags";
+import { useState } from "react";
+import { flagLabel, flagSrc } from "./flags";
 
 export function Logo({ onHome }: { onHome?: () => void }) {
   return (
@@ -8,15 +8,15 @@ export function Logo({ onHome }: { onHome?: () => void }) {
       data-testid="home"
       onClick={onHome}
       aria-label="Half & Half, home"
-      className="inline-flex shrink-0 items-center gap-2 rounded-lg"
+      className="inline-flex min-w-0 max-w-full shrink items-center gap-2 rounded-lg"
     >
-      <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true" className="shrink-0">
         <rect x="1.25" y="1.25" width="29.5" height="29.5" rx="7" fill="#FFFDF8" stroke="#1A120B" strokeWidth="2" />
         <path d="M16 6.5v19" stroke="#1A120B" strokeWidth="1.6" strokeDasharray="2.4 2.6" />
         <path d="M6.5 21c1.6-5.2 3.4-7.2 6.6-3.2" fill="none" stroke="#E23A2B" strokeWidth="2.1" strokeLinecap="round" />
         <path d="M19.2 12.2c1.8.6 3.6 3.8 6.2 2.6" fill="none" stroke="#1A120B" strokeWidth="2.1" strokeLinecap="round" />
       </svg>
-      <span className="font-serif text-[1.05rem] leading-none tracking-tight sm:text-[1.15rem]">
+      <span className="min-w-0 truncate font-serif text-[1.05rem] leading-none tracking-tight sm:text-[1.15rem]">
         Half <span className="text-verm">&</span> Half
       </span>
     </button>
@@ -24,11 +24,16 @@ export function Logo({ onHome }: { onHome?: () => void }) {
 }
 
 export function Flag({ code, className = "" }: { code: string; className?: string }) {
-  const src = isKnownCountry(code) ? flagSrc(code) : null;
+  const [failed, setFailed] = useState<string | null>(null);
+  const src = failed === code ? null : flagSrc(code);
   if (!src) {
+    const label = flagLabel(code);
     return (
-      <span title="Unknown country" aria-label="Unknown country" className={`inline-grid place-items-center text-[1.05em] leading-none ${className}`}>
-        🌐
+      <span
+        aria-label={label}
+        className={`inline-grid place-items-center overflow-hidden rounded-[3px] border border-ink/15 bg-white text-[8px] font-bold leading-none tracking-tight ${className}`}
+      >
+        {label}
       </span>
     );
   }
@@ -37,6 +42,7 @@ export function Flag({ code, className = "" }: { code: string; className?: strin
       src={src}
       alt=""
       draggable={false}
+      onError={() => setFailed(code)}
       className={`inline-block rounded-[3px] border border-ink/15 object-cover ${className}`}
     />
   );

@@ -682,6 +682,30 @@ async function runContractShots(browser) {
     await page.setViewportSize(size);
     await page.getByTestId("token-ca-address").waitFor();
     await assertFullAddress(page, `landing ${size.width}`);
+    const chrome = await page.evaluate(() => {
+      function rect(id) {
+        const el = document.querySelector(`[data-testid=${id}]`);
+        if (!el) return null;
+        const box = el.getBoundingClientRect();
+        return { top: box.top, bottom: box.bottom, left: box.left, right: box.right };
+      }
+      function hit(a, b) {
+        if (!a || !b) return false;
+        return !(a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5 || a.right <= b.left + 0.5 || b.right <= a.left + 0.5);
+      }
+      const icon = rect("x-header");
+      const hits = [];
+      if (!icon) hits.push("missing");
+      else {
+        if (icon.right > innerWidth + 1 || icon.left < -1 || icon.top < -1) hits.push("offscreen");
+        for (const id of ["token-ca", "your-flag", "online", "home"]) {
+          if (hit(icon, rect(id))) hits.push(id);
+        }
+      }
+      return { hits, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    });
+    if (chrome.hits.length) throw new Error(`${size.width} landing X icon ${JSON.stringify(chrome)}`);
+    if (chrome.overflow > 1) throw new Error(`${size.width} landing overflow ${chrome.overflow}`);
   }
   await page.setViewportSize({ width: 390, height: 664 });
   const started = Date.now();
@@ -704,6 +728,28 @@ async function runContractShots(browser) {
         partner.bottom <= you.top + 0.5 ||
         you.right <= partner.left - 1 ||
         partner.right <= you.left - 1;
+      function rect(id) {
+        const el = document.querySelector(`[data-testid=${id}]`);
+        if (!el) return null;
+        const box = el.getBoundingClientRect();
+        return { top: box.top, bottom: box.bottom, left: box.left, right: box.right };
+      }
+      function hit(a, b) {
+        if (!a || !b) return false;
+        return !(a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5 || a.right <= b.left + 0.5 || b.right <= a.left + 0.5);
+      }
+      const icon = rect("x-header");
+      const hits = [];
+      if (!icon) hits.push("missing");
+      else {
+        if (icon.right > innerWidth + 1 || icon.left < -1) hits.push("offscreen");
+        for (const id of ["token-ca", "you-label", "partner-status", "you-flag"]) {
+          if (hit(icon, rect(id))) hits.push(id);
+        }
+        for (const img of document.querySelectorAll("[data-testid=match-bar] img")) {
+          if (hit(icon, img.getBoundingClientRect())) hits.push("flag");
+        }
+      }
       return {
         address: address.textContent,
         clipped: address.scrollWidth > address.clientWidth + 1,
@@ -715,8 +761,10 @@ async function runContractShots(browser) {
         vw: innerWidth,
         separated,
         you: document.querySelector("[data-testid=you-label]").innerText,
+        hits,
       };
     });
+    if (fit.hits.length) throw new Error(`${size.width} X icon overlap ${JSON.stringify(fit.hits)}`);
     if (fit.address !== ca || fit.clipped || fit.lines !== 1) throw new Error(`${size.width} draw CA ${JSON.stringify(fit)}`);
     if (fit.gap < 1) throw new Error(`${size.width} CA covers the canvas ${JSON.stringify(fit)}`);
     if (fit.doneBottom > fit.vh + 1) throw new Error(`${size.width} tools clipped ${JSON.stringify(fit)}`);
@@ -743,6 +791,12 @@ async function runContractShots(browser) {
 }
 
 async function runLeaderboardAndLang(browser) {
+  const psFlag = await fetch(`${BASE}/flags/ps.svg`);
+  if (psFlag.status !== 200) throw new Error(`ps flag status ${psFlag.status}`);
+  if (!(psFlag.headers.get("content-type") || "").includes("svg")) throw new Error(`ps flag type ${psFlag.headers.get("content-type")}`);
+  if (!(await psFlag.text()).includes("<svg")) throw new Error("ps flag is not svg");
+  const saFlag = await fetch(`${BASE}/flags/sa.svg`);
+  if (saFlag.status !== 200) throw new Error(`sa flag status ${saFlag.status}`);
   const ico = await fetch(`${BASE}/favicon.ico`, { method: "HEAD" });
   if (ico.status !== 200) throw new Error(`favicon.ico status ${ico.status}`);
   const icoType = ico.headers.get("content-type") || "";
@@ -756,6 +810,15 @@ async function runLeaderboardAndLang(browser) {
   const href = await page.getByTestId("leaderboard-link").getAttribute("href");
   if (href !== "/leaderboard") throw new Error(`landing leaderboard href ${href}`);
   if (await page.getByTestId("flag-button").count()) throw new Error("country picker is still on the landing page");
+  const follow = page.getByTestId("follow-x");
+  if ((await follow.getAttribute("href")) !== "https://x.com/halfandhalfart") throw new Error("follow href");
+  if ((await follow.getAttribute("target")) !== "_blank") throw new Error("follow target");
+  if (!(await follow.getAttribute("rel"))?.includes("noopener")) throw new Error("follow rel");
+  if (!(await follow.innerText()).includes("Follow @halfandhalfart on X")) throw new Error("follow label");
+  const headerX = page.getByTestId("x-header");
+  if ((await headerX.getAttribute("href")) !== "https://x.com/halfandhalfart") throw new Error("header x href");
+  if ((await headerX.getAttribute("target")) !== "_blank") throw new Error("header x target");
+  if (!(await headerX.getAttribute("rel"))?.includes("noopener")) throw new Error("header x rel");
   const slot = await page.getByTestId("sponsor-slot").getAttribute("href");
   if (slot !== "/sponsor") throw new Error(`sponsor slot href ${slot}`);
   const placements = await page.evaluate(() => document.body.innerText);
@@ -765,35 +828,73 @@ async function runLeaderboardAndLang(browser) {
   await page.getByTestId("start").click();
   await page.getByTestId("canvas").waitFor({ timeout: 2500 });
   if (await page.getByTestId("leaderboard-link").count()) throw new Error("leaderboard link on the drawing screen");
+  if (await page.getByTestId("x-follow-card").count()) throw new Error("follow card during drawing");
+  const drawingPrompt = (await page.getByTestId("prompt").innerText()).trim();
+  if (!drawingPrompt.startsWith("Draw:") || drawingPrompt.includes("\n")) throw new Error(`prompt not English ${drawingPrompt}`);
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
   if ((await page.getByTestId("leaderboard-link").getAttribute("href")) !== "/leaderboard") {
     throw new Error("reveal missing leaderboard link");
   }
+  const updates = page.getByTestId("follow-updates");
+  if ((await updates.getAttribute("href")) !== "https://x.com/halfandhalfart") throw new Error("updates href");
+  if ((await updates.getAttribute("target")) !== "_blank") throw new Error("updates target");
+  if (!(await updates.getAttribute("rel"))?.includes("noopener")) throw new Error("updates rel");
+  if (!(await updates.innerText()).includes("Follow for updates")) throw new Error("updates label");
+  await page.getByTestId("x-follow-card").waitFor();
+  if (!(await page.getByTestId("x-follow-card").innerText()).includes("Follow @halfandhalfart for updates & new prompts")) {
+    throw new Error("follow card copy");
+  }
+  if ((await page.getByTestId("x-follow-card-link").getAttribute("target")) !== "_blank") throw new Error("card target");
+  if (!(await page.getByTestId("x-follow-card-link").getAttribute("rel"))?.includes("noopener")) throw new Error("card rel");
+  await page.getByTestId("x-follow-dismiss").click();
+  await page.getByTestId("x-follow-card").waitFor({ state: "hidden" });
+  await page.getByTestId("next").click();
+  await page.getByTestId("prompt").waitFor({ timeout: 2500 });
+  if (await page.getByTestId("x-follow-card").count()) throw new Error("follow card during the next drawing");
+  await page.getByTestId("done").click();
+  await page.getByTestId("reveal").waitFor({ timeout: 8000 });
+  if (await page.getByTestId("x-follow-card").count()) throw new Error("follow card showed again");
 
-  async function drawIn(lang, file) {
-    const shot = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  async function drawIn(lang, country) {
+    const shot = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      locale: lang,
+      extraHTTPHeaders: { "cf-ipcountry": country, "accept-language": lang },
+    });
     await shot.addInitScript((code) => localStorage.setItem("hh-lang", code), lang);
     const view = await shot.newPage();
     await view.goto(BASE);
     await view.getByTestId("start").click();
     await view.getByTestId("prompt").waitFor({ timeout: 2500 });
-    await view.waitForTimeout(400);
-    const text = await view.getByTestId("prompt").innerText();
-    if (!text.includes("\n") && lang !== "en") {
-      /* english line sits under the translation once the pack loads */
-    }
-    await view.waitForFunction(() => {
-      const node = document.querySelector("[data-testid=prompt]");
-      return node && node.innerText.split("\n").filter(Boolean).length >= 2;
-    });
-    const shown = await view.getByTestId("prompt").innerText();
-    if (shown.includes("Draw:")) throw new Error(`${lang} prompt still English ${shown}`);
-    await view.screenshot({ path: `${ARTIFACTS}/${file}` });
+    await view.waitForTimeout(300);
+    if (await view.getByTestId("x-follow-card").count()) throw new Error(`${lang} follow card during drawing`);
+    if (await view.getByTestId("lang-toggle").count()) throw new Error(`${lang} language toggle still shown`);
+    const shown = (await view.getByTestId("prompt").innerText()).trim();
+    if (!shown.startsWith("Draw:") || shown.includes("\n")) throw new Error(`${lang} prompt not English ${shown}`);
+    if ((await view.getByTestId("done").innerText()).trim() !== "Done") throw new Error(`${lang} done label`);
+    const srcs = await view.locator("[data-testid=match-bar] img").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("src")));
+    if (!srcs.includes(`/flags/${country.toLowerCase()}.svg`)) throw new Error(`${lang} flag imgs ${JSON.stringify(srcs)}`);
+    if ((await view.getByTestId("x-header").getAttribute("target")) !== "_blank") throw new Error(`${lang} header target`);
+    if (!(await view.getByTestId("x-header").getAttribute("rel"))?.includes("noopener")) throw new Error(`${lang} header rel`);
     await shot.close();
   }
-  await drawIn("ar", "draw-ar.png");
-  await drawIn("ja", "draw-ja.png");
+  await drawIn("ja-JP", "JP");
+  await drawIn("ar", "SA");
+
+  const broken = await browser.newContext({
+    viewport: { width: 375, height: 667 },
+    extraHTTPHeaders: { "cf-ipcountry": "SA" },
+  });
+  await broken.route("**/flags/sa.svg", (route) => route.abort());
+  const brokenPage = await broken.newPage();
+  await brokenPage.goto(BASE);
+  await brokenPage.getByTestId("start").click();
+  await brokenPage.getByTestId("you-flag").waitFor({ timeout: 2500 });
+  await brokenPage.waitForTimeout(300);
+  const fallback = (await brokenPage.getByTestId("you-flag").innerText()).trim();
+  if (fallback !== "SA") throw new Error(`flag fallback ${fallback}`);
+  await broken.close();
 
   const board = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   const boardPage = await board.newPage();
@@ -822,7 +923,10 @@ async function runLeaderboardAndLang(browser) {
   await pair("NP", "BR");
   await page.goto(BASE);
   await page.getByTestId("friend").waitFor();
-  await page.waitForFunction(() => document.body.innerText.includes("Nepal") || document.body.innerText.includes("नेपाल"));
+  await page.waitForFunction(() => document.body.innerText.includes("Nepal"));
+  if ((await page.locator("body").innerText()).includes("नेपाल")) throw new Error("landing translated Nepal");
+  const podiumSrc = await page.locator("[data-testid=leaderboard-link] img").first().getAttribute("src");
+  if (!/^\/flags\/[a-z]{2}\.svg$/.test(podiumSrc || "")) throw new Error(`podium flag ${podiumSrc}`);
   const fold = await page.evaluate(() => {
     const friend = document.querySelector("[data-testid=friend]");
     return { bottom: friend ? friend.getBoundingClientRect().bottom : 9999, vh: window.innerHeight };
@@ -831,8 +935,13 @@ async function runLeaderboardAndLang(browser) {
   await page.screenshot({ path: `${ARTIFACTS}/landing-390.png`, fullPage: true });
   await boardPage.goto(`${BASE}/leaderboard`);
   await boardPage.getByRole("heading", { name: "Country leaderboard" }).waitFor();
-  await boardPage.waitForFunction(() => document.body.innerText.includes("Nepal") || document.body.innerText.includes("नेपाल"));
+  await boardPage.waitForFunction(() => document.querySelector("img[src^='/flags/']"));
+  const boardSrc = await boardPage.locator("img[src^='/flags/']").first().getAttribute("src");
+  if (!/^\/flags\/[a-z]{2}\.svg$/.test(boardSrc || "")) throw new Error(`board flag ${boardSrc}`);
   const boardText = await boardPage.locator("body").innerText();
+  if (!boardText.includes("Nepal")) throw new Error("leaderboard missing Nepal");
+  if (boardText.includes("नेपाल")) throw new Error("leaderboard translated Nepal");
+  if (/[\u{1F1E6}-\u{1F1FF}]/u.test(boardText)) throw new Error("leaderboard rendered a flag emoji");
   if (/\b1 players\b/.test(boardText)) throw new Error("leaderboard says 1 players");
   await boardPage.screenshot({ path: `${ARTIFACTS}/leaderboard-today.png`, fullPage: true });
   console.log("leaderboard and language shots ok");

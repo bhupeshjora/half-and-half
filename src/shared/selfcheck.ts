@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { Script } from "node:vm";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import express from "express";
 import { WebSocket, WebSocketServer } from "ws";
+import { flagLabel, flagSrc } from "../client/flags.js";
 import { detectCountry } from "../server/country.js";
-import { countryName, flagEmoji, isKnownCountry } from "./countries.js";
+import { COUNTRIES, countryName, flagEmoji, isKnownCountry } from "./countries.js";
 import { Hub, type Socket } from "../server/hub.js";
 import { LEADERBOARD_CACHE_MS, cachedLeaderboard, clearLeaderboardCache, leaderboardLists, rankDrawings } from "../server/leaderboard.js";
 import { MAX_DAILY_VISITORS, Stats, attachStats, clientAddress, deviceKind, isHtmlVisit, nepalDateKey, visitorCountry, visitorHash } from "../server/stats.js";
@@ -1290,6 +1291,11 @@ new Script(boardHtml.slice(boardHtml.lastIndexOf("<script>") + "<script>".length
 assert.match(boardHtml, /setTimeout\(load, 4000\)/);
 assert.match(boardHtml, /visibilitychange/);
 assert.match(boardHtml, /requestAnimationFrame/);
+assert.match(boardHtml, /\/flags\//);
+assert.equal(boardHtml.includes("textContent = row.flag"), false);
+assert.equal(boardHtml.includes("you.flag"), false);
+assert.match(boardHtml, /https:\/\/x.com\/halfandhalfart/);
+assert.match(boardHtml, /noopener/);
 assert.match(boardHtml, /LIVE/);
 assert.match(boardHtml, /updated /);
 assert.equal(boardHtml.includes("setInterval(load, 20000)"), false);
@@ -1313,19 +1319,47 @@ assert.match(landingSrc, /requestAnimationFrame/);
 await new Promise<void>((resolve, reject) => boardServer.close((err) => (err ? reject(err) : resolve())));
 console.log("leaderboard ok");
 
-const localeDir = path.resolve("src/client/i18n/prompts");
-const localeFiles = (await readdir(localeDir)).filter((name) => name.endsWith(".json"));
-assert.equal(localeFiles.length, 17);
-for (const name of localeFiles) {
-  const pack = JSON.parse(await readFile(path.join(localeDir, name), "utf8")) as {
-    ui: { draw: string; done: string; vanished: string };
-    prompts: Record<string, string>;
-  };
-  assert.ok(pack.ui.draw && pack.ui.done && pack.ui.vanished, name);
-  for (const prompt of MATCH_PROMPTS) {
-    const line = pack.prompts[prompt];
-    assert.equal(typeof line, "string", `${name} missing ${prompt}`);
-    assert.ok(line.trim().length > 0, `${name} empty ${prompt}`);
-  }
+assert.equal(flagLabel("sa"), "SA");
+assert.equal(flagLabel("PS"), "PS");
+assert.equal(flagLabel("unknown"), "??");
+assert.equal(flagSrc("PS"), "/flags/ps.svg");
+assert.equal(flagSrc("sa"), "/flags/sa.svg");
+assert.equal(flagSrc("GB"), "/flags/gb.svg");
+assert.equal(flagSrc("unknown"), undefined);
+assert.equal(flagSrc("U"), undefined);
+for (const country of COUNTRIES) {
+  const file = path.resolve("public/flags", `${country.code.toLowerCase()}.svg`);
+  assert.equal(existsSync(file), true, file);
+  const svg = await readFile(file, "utf8");
+  assert.match(svg, /^<svg width="[^"]+" height="[^"]+"/, country.code);
+  assert.match(svg, /viewBox="/, country.code);
 }
-console.log("locales ok");
+const flagMark = await readFile(path.resolve("src/client/FlagMark.tsx"), "utf8");
+assert.match(flagMark, /<img/);
+assert.match(flagMark, /onError/);
+assert.equal(flagMark.includes("🌐"), false);
+const cardSrc = await readFile(path.resolve("src/client/card.ts"), "utf8");
+assert.match(cardSrc, /loadFlag/);
+assert.match(cardSrc, /fillText\(flagLabel\(code\)/);
+assert.equal(existsSync(path.resolve("src/client/i18n/locale.ts")), false);
+assert.equal(existsSync(path.resolve("src/client/i18n")), false);
+assert.equal(landingSrc.includes("useLocale"), false);
+assert.equal(landingSrc.includes("i18n"), false);
+assert.equal(landingSrc.includes("{row.flag}"), false);
+assert.equal(landingSrc.includes("lang-toggle"), false);
+assert.match(landingSrc, /<Flag code=\{row\.code\}/);
+assert.match(landingSrc, /Draw: \{englishPrompt\}/);
+assert.match(landingSrc, /FollowXButton/);
+assert.match(landingSrc, /<FollowPrompt \/>/);
+const followSrc = await readFile(path.resolve("src/client/xFollow.tsx"), "utf8");
+assert.match(followSrc, /https:\/\/x\.com\/halfandhalfart/);
+assert.match(followSrc, /noopener/);
+assert.match(followSrc, /hh-x-follow/);
+assert.match(followSrc, /Follow @halfandhalfart on X/);
+assert.match(followSrc, /Follow @halfandhalfart for updates & new prompts/);
+assert.match(followSrc, /Follow for updates/);
+const drawSrc = landingSrc.slice(landingSrc.indexOf("export function DrawScreen"), landingSrc.indexOf("export function RevealScreen"));
+assert.equal(drawSrc.includes("FollowPrompt"), false);
+assert.match(drawSrc, /XHeaderLink/);
+assert.match(drawSrc, /<Flag code=\{match\.you\.country\}/);
+console.log("english and flags ok");
