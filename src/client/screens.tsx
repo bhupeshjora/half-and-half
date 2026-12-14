@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { countryName, flagEmoji } from "../shared/countries";
 import { BRUSH_SIZES, HALF_ASPECT, INK_COLORS, REACTIONS, type Stroke } from "../shared/types";
 import { CARD_H, CARD_W, FRAME_H, FRAME_Y, downloadCard, paintCard, xIntent, type CardData } from "./card";
@@ -18,27 +18,101 @@ type BoardRow = {
   drawings: number;
 };
 
+function TickDrawings({ value }: { value: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const from = useRef<number | null>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const label = (n: number) => `${n} ${n === 1 ? "drawing" : "drawings"}`;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (from.current == null || reduce) {
+      from.current = value;
+      node.textContent = label(value);
+      return;
+    }
+    const startVal = from.current;
+    if (startVal === value) return;
+    const start = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / 1000);
+      const eased = 1 - (1 - t) ** 3;
+      const next = Math.round(startVal + (value - startVal) * eased);
+      from.current = next;
+      node.textContent = label(next);
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return <span ref={ref} className="text-[11px] text-ink/55" />;
+}
+
 function LandingPodium() {
   const [rows, setRows] = useState<BoardRow[] | null>(null);
+  const spotRefs = useRef(new Map<string, HTMLDivElement>());
+  const prevRects = useRef(new Map<string, DOMRect>());
   useEffect(() => {
     let stop = false;
+    let timer = 0;
+    let inflight = false;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      timer = window.setTimeout(load, 5000);
+    };
     const load = () => {
-      fetch("/api/leaderboard")
+      window.clearTimeout(timer);
+      if (stop || document.hidden || inflight) return;
+      inflight = true;
+      fetch("/api/leaderboard", { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : null))
         .then((data: { today?: BoardRow[] } | null) => {
           if (stop || !data || !Array.isArray(data.today)) return;
           setRows(data.today.slice(0, 3));
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          inflight = false;
+          if (!stop) schedule();
+        });
     };
+    const onVisible = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     load();
-    const timer = window.setInterval(load, 20000);
     return () => {
       stop = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
   const order = !rows ? [] : rows.length >= 3 ? [rows[1], rows[0], rows[2]] : rows.length === 2 ? [rows[1], rows[0]] : rows;
+  useLayoutEffect(() => {
+    const measured = new Map<string, DOMRect>();
+    for (const [code, el] of spotRefs.current) {
+      el.style.transition = "none";
+      el.style.transform = "";
+      measured.set(code, el.getBoundingClientRect());
+    }
+    for (const [code, el] of spotRefs.current) {
+      const prev = prevRects.current.get(code);
+      const next = measured.get(code);
+      if (!prev || !next) continue;
+      const dx = prev.left - next.left;
+      const dy = prev.top - next.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      el.style.transform = `translate(${dx}px, ${dy}px)`;
+      requestAnimationFrame(() => {
+        el.style.transition = "transform .6s ease";
+        el.style.transform = "";
+      });
+    }
+    prevRects.current = measured;
+  }, [order]);
   return (
     <a
       href="/leaderboard"
@@ -50,13 +124,15 @@ function LandingPodium() {
           row ? (
             <div
               key={row.code}
-              className={`flex min-w-0 flex-1 flex-col items-center ${row.rank === 1 ? "-translate-y-1.5" : ""}`}
+              ref={(node) => {
+                if (node) spotRefs.current.set(row.code, node);
+                else spotRefs.current.delete(row.code);
+              }}
+              className={`flex min-w-0 flex-1 flex-col items-center ${row.rank === 1 ? "-mt-1.5" : ""}`}
             >
               <span className={row.rank === 1 ? "text-[1.65rem] leading-none" : "text-xl leading-none"}>{row.flag}</span>
               <span className="mt-1 w-full truncate text-center text-[11px] font-semibold">{row.name}</span>
-              <span className="text-[11px] text-ink/55">
-                {row.drawings} {row.drawings === 1 ? "drawing" : "drawings"}
-              </span>
+              <TickDrawings value={row.drawings} />
               <span
                 className={`mt-1 grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${row.rank === 1 ? "bg-verm text-white" : "bg-ink/10 text-ink"}`}
               >

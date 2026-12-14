@@ -6,7 +6,8 @@ import { visitorCountry, type Stats, type StatsSnapshot } from "./stats.js";
 
 const CA = "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump";
 const TOP = 50;
-const CACHE_MS = 15_000;
+/** Sorted lists are reused briefly so a few-second poll does not rebuild the board every hit. */
+export const LEADERBOARD_CACHE_MS = 2_000;
 
 export type BoardRow = {
   rank: number;
@@ -69,10 +70,15 @@ function place(rows: BoardRow[], code: string): YouPlace {
 let cache: { at: number; lists: LeaderboardLists } | null = null;
 
 function listsFor(stats: Stats, at: number): LeaderboardLists {
-  if (cache && at - cache.at < CACHE_MS && at >= cache.at) return cache.lists;
+  if (cache && at - cache.at < LEADERBOARD_CACHE_MS && at >= cache.at) return cache.lists;
   const lists = leaderboardLists(stats.snapshot(0, at));
   cache = { at, lists };
   return lists;
+}
+
+/** Same cache the HTTP handler uses. `at` is injectable so tests can expire it without sleeping. */
+export function cachedLeaderboard(stats: Stats, at = Date.now()): LeaderboardLists {
+  return listsFor(stats, at);
 }
 
 /** Test hook so a later round is not hidden behind a warm cache. */
@@ -87,7 +93,7 @@ function sendJson(req: Request, res: Response, body: unknown): void {
 export function attachLeaderboard(app: Express, stats: Stats): void {
   app.get("/api/leaderboard", (req, res) => {
     const at = Date.now();
-    const lists = listsFor(stats, at);
+    const lists = cachedLeaderboard(stats, at);
     const code = visitorCountry(req.headers);
     const you =
       code === "unknown"
@@ -143,8 +149,16 @@ ${SITE_HEAD}
   .tabs button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
   .you { margin: 0 0 14px; padding: 10px 12px; border: 2px solid var(--ink); border-radius: 16px; background: #fff; box-shadow: 3px 3px 0 var(--verm); font-weight: 700; }
   .podium { display: grid; grid-template-columns: 1fr 1.15fr 1fr; gap: 8px; align-items: end; margin: 0 0 16px; }
+  .livebar { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; font-size: .78rem; font-weight: 800; letter-spacing: .04em; }
+  .livedot { width: 8px; height: 8px; border-radius: 999px; background: #1F9D55; box-shadow: 0 0 0 0 rgba(31,157,85,.55); animation: livepulse 1.4s ease-out infinite; }
+  @keyframes livepulse {
+    0% { box-shadow: 0 0 0 0 rgba(31,157,85,.55); }
+    70% { box-shadow: 0 0 0 7px rgba(31,157,85,0); }
+    100% { box-shadow: 0 0 0 0 rgba(31,157,85,0); }
+  }
+  .ago { margin-left: 4px; color: var(--muted); font-weight: 600; letter-spacing: 0; }
   .pod { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px 12px; border: 2px solid var(--ink); border-radius: 18px; background: var(--card); box-shadow: 4px 4px 0 var(--ink); text-align: center; }
-  .pod.first { background: #fff; transform: translateY(-8px); box-shadow: 4px 4px 0 var(--verm); }
+  .pod.first { background: #fff; margin-top: -8px; box-shadow: 4px 4px 0 var(--verm); }
   .pod .flag { font-size: 1.8rem; line-height: 1; }
   .pod.first .flag { font-size: 2.3rem; }
   .pod b { font: 700 1.35rem/1 ui-serif, Georgia, serif; }
@@ -175,6 +189,7 @@ ${SITE_HEAD}
     <code>${CA}</code>
   </div>
   <h1>Country <span>leaderboard</span></h1>
+  <p class="livebar"><span class="livedot" aria-hidden="true"></span> LIVE <span class="ago" id="ago">updated just now</span></p>
   <p class="sub" id="sub">Drawings finished today. A drawing is one completed round.</p>
   <div class="tabs">
     <button type="button" id="tab-today" aria-pressed="true">Today</button>
@@ -182,13 +197,19 @@ ${SITE_HEAD}
   </div>
   <p class="you" id="you" hidden></p>
   <div id="board"></div>
-  <footer>Refreshes every 20 seconds. All-time players are the sum of each day's unique players. Times use Asia/Kathmandu.</footer>
+  <footer>All-time players are the sum of each day's unique players. Times use Asia/Kathmandu.</footer>
 </main>
 <script>
   var CA = ${JSON.stringify(CA)};
-  var state = { range: "today", data: null };
+  var state = { range: "today", data: null, animate: false };
   var board = document.getElementById("board");
   var youEl = document.getElementById("you");
+  var agoEl = document.getElementById("ago");
+  var updatedAt = 0;
+  var pollTimer = 0;
+  var inflight = false;
+  var frames = {};
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   document.getElementById("copy").onclick = function () {
     var done = function () { document.getElementById("copy").textContent = "Copied"; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(CA).then(done).catch(fallback);
@@ -210,6 +231,7 @@ ${SITE_HEAD}
     document.getElementById("sub").textContent = range === "today"
       ? "Drawings finished today. A drawing is one completed round."
       : "All-time drawings. Players are the sum of each day's unique players.";
+    state.animate = false;
     paint();
   }
   document.getElementById("tab-today").onclick = function () { setTab("today"); };
@@ -220,9 +242,83 @@ ${SITE_HEAD}
     if (!place) return "Your country " + you.flag + " " + you.name + " — no drawings yet";
     return "Your country " + you.flag + " #" + place.rank + " · " + place.drawings + " drawings";
   }
+  function paintAgo() {
+    if (!updatedAt) {
+      agoEl.textContent = "updated just now";
+      return;
+    }
+    var seconds = Math.max(0, Math.round((Date.now() - updatedAt) / 1000));
+    agoEl.textContent = seconds === 0 ? "updated just now" : "updated " + seconds + "s ago";
+  }
+  function applyCount(el, key, next, format, animate) {
+    if (frames[key]) {
+      cancelAnimationFrame(frames[key]);
+      delete frames[key];
+    }
+    var has = el.dataset.value != null && el.dataset.value !== "";
+    var from = Number(el.dataset.value);
+    if (!animate || reduceMotion || !has || from === next) {
+      el.dataset.value = String(next);
+      el.textContent = format(next);
+      return;
+    }
+    var start = performance.now();
+    function step(now) {
+      var t = Math.min(1, (now - start) / 1000);
+      var eased = 1 - Math.pow(1 - t, 3);
+      var value = Math.round(from + (next - from) * eased);
+      el.dataset.value = String(value);
+      el.textContent = format(value);
+      if (t < 1) frames[key] = requestAnimationFrame(step);
+      else delete frames[key];
+    }
+    frames[key] = requestAnimationFrame(step);
+  }
+  function cell(kind, row) {
+    var id = "lb-" + kind + "-" + row.code;
+    var el = document.getElementById(id);
+    if (!el) {
+      el = document.createElement(kind === "pod" ? "article" : "div");
+      el.id = id;
+      el.dataset.code = row.code;
+      if (kind === "pod") el.innerHTML = '<div class="flag"></div><div class="name"></div><b class="draw"></b><div class="meta"></div>';
+      else el.innerHTML = '<span class="rank"></span><span class="flag"></span><span class="name"></span><span class="count"><b class="draw"></b><span class="meta"></span></span>';
+    }
+    el.className = kind === "pod" ? "pod" : "row";
+    el.querySelector(".flag").textContent = row.flag;
+    el.querySelector(".name").textContent = row.name;
+    return el;
+  }
+  function flipInto(parent, elements) {
+    var prev = new Map();
+    elements.forEach(function (el) {
+      if (!el.isConnected) return;
+      el.style.transition = "none";
+      el.style.transform = "";
+      prev.set(el, el.getBoundingClientRect());
+    });
+    parent.replaceChildren.apply(parent, elements);
+    parent.getBoundingClientRect();
+    elements.forEach(function (el) {
+      var box = prev.get(el);
+      if (!box) return;
+      var next = el.getBoundingClientRect();
+      var dx = box.left - next.left;
+      var dy = box.top - next.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      el.style.transition = "none";
+      el.style.transform = "translate(" + dx + "px," + dy + "px)";
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          el.style.transition = "transform .6s ease";
+          el.style.transform = "";
+        });
+      });
+    });
+  }
   function paint() {
     var data = state.data;
-    board.replaceChildren();
+    var animate = state.animate && !reduceMotion;
     if (!data) {
       board.textContent = "Loading…";
       return;
@@ -234,50 +330,78 @@ ${SITE_HEAD}
       youEl.textContent = placeLine(data.you, mine);
     } else youEl.hidden = true;
     if (!rows.length) {
+      board.replaceChildren();
       var empty = document.createElement("p");
       empty.className = "empty";
       empty.textContent = "No drawings yet. Be the first country on the board.";
       board.append(empty);
+      state.animate = true;
       return;
     }
-    var podium = document.createElement("div");
-    podium.className = "podium";
+    var podium = document.getElementById("podium");
+    var list = document.getElementById("list");
+    if (!podium || !list) {
+      board.replaceChildren();
+      podium = document.createElement("div");
+      podium.id = "podium";
+      podium.className = "podium";
+      list = document.createElement("div");
+      list.id = "list";
+      list.className = "list";
+      board.append(podium, list);
+    }
+    var pods = [];
     [1, 0, 2].forEach(function (index) {
       var row = rows[index];
-      var pod = document.createElement("article");
-      pod.className = "pod" + (index === 0 ? " first" : "");
-      if (!row) { pod.hidden = true; podium.append(pod); return; }
-      pod.innerHTML = '<div class="flag"></div><div class="name"></div><b></b><div class="meta"></div>';
-      pod.querySelector(".flag").textContent = row.flag;
-      pod.querySelector(".name").textContent = row.name;
-      pod.querySelector("b").textContent = String(row.drawings);
-      pod.querySelector(".meta").textContent = people(row.players);
-      podium.append(pod);
+      if (!row) {
+        var gap = document.createElement("div");
+        gap.className = "pod-gap";
+        pods.push(gap);
+        return;
+      }
+      var pod = cell("pod", row);
+      if (row.rank === 1) pod.classList.add("first");
+      applyCount(pod.querySelector(".draw"), "pod-draw-" + row.code, row.drawings, function (n) { return String(n); }, animate);
+      applyCount(pod.querySelector(".meta"), "pod-play-" + row.code, row.players, people, animate);
+      pods.push(pod);
     });
-    board.append(podium);
-    var list = document.createElement("div");
-    list.className = "list";
-    rows.slice(3).forEach(function (row) {
-      var item = document.createElement("div");
+    flipInto(podium, pods);
+    var items = rows.slice(3).map(function (row) {
+      var item = cell(row.code, row);
       item.className = "row" + (data.you && data.you.code === row.code ? " mine" : "");
-      item.innerHTML = '<span class="rank"></span><span class="flag"></span><span class="name"></span><span class="count"><b></b><span></span></span>';
       item.querySelector(".rank").textContent = String(row.rank);
-      item.querySelector(".flag").textContent = row.flag;
-      item.querySelector(".name").textContent = row.name;
-      item.querySelector("b").textContent = String(row.drawings);
-      item.querySelector(".count span").textContent = people(row.players);
-      list.append(item);
+      applyCount(item.querySelector(".draw"), "row-draw-" + row.code, row.drawings, function (n) { return String(n); }, animate);
+      applyCount(item.querySelector(".meta"), "row-play-" + row.code, row.players, people, animate);
+      return item;
     });
-    board.append(list);
+    flipInto(list, items);
+    state.animate = true;
+  }
+  function schedule() {
+    clearTimeout(pollTimer);
+    if (document.hidden) return;
+    pollTimer = setTimeout(load, 4000);
   }
   function load() {
+    clearTimeout(pollTimer);
+    if (document.hidden || inflight) return;
+    inflight = true;
     fetch("/api/leaderboard", { cache: "no-store" }).then(function (res) { return res.json(); }).then(function (data) {
       state.data = data;
+      updatedAt = Date.now();
+      paintAgo();
       paint();
-    }).catch(function () {});
+    }).catch(function () {}).then(function () {
+      inflight = false;
+      schedule();
+    });
   }
+  document.addEventListener("visibilitychange", function () {
+    clearTimeout(pollTimer);
+    if (!document.hidden) load();
+  });
+  setInterval(paintAgo, 1000);
   load();
-  setInterval(load, 20000);
 </script>
 </body>
 </html>
