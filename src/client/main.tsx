@@ -10,6 +10,12 @@ import "@fontsource/fraunces/latin-600-italic.css";
 import { App } from "./App";
 import "./index.css";
 
+const root = document.documentElement;
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Tab" || event.key.startsWith("Arrow")) root.classList.add("keyboard");
+});
+window.addEventListener("pointerdown", () => root.classList.remove("keyboard"));
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

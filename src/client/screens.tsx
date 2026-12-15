@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { countryName } from "../shared/countries";
 import { BRUSH_SIZES, COMMENT_LIMIT, HALF_ASPECT, INK_COLORS, REACTIONS, type Stroke } from "../shared/types";
 import { CARD_H, CARD_W, FRAME_H, FRAME_W, cardFile, downloadCard, paintFrame, xIntent, type CardData } from "./card";
-import { Flag, Logo, OnlineDot, OnlineNow } from "./FlagMark";
+import { Flag, Logo, OnlineDot } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
 import { BrandRail, FeaturedOpenRibbon, LandingPill, LandingSponsorSlot, RevealSponsor, SHOW_SPONSOR_PLACEMENTS, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
@@ -161,6 +161,30 @@ function LandingPodium() {
   );
 }
 
+/** Shared top bar. Order is the live count, the token chip, then the prompt language. */
+function ScreenHeader({
+  online,
+  onHome,
+  className = "",
+}: {
+  online: number | null;
+  onHome?: () => void;
+  className?: string;
+}) {
+  const phone = usePhone();
+  return (
+    <div className={`flex w-full shrink-0 items-center justify-between gap-2 border-b border-ink/10 pb-2 sm:border-0 sm:pb-0 ${className}`}>
+      <Logo onHome={onHome} />
+      <div className="flex shrink-0 items-center gap-px min-[360px]:gap-1 max-[359px]:[&_button>svg:last-child]:hidden">
+        <OnlineDot count={online} />
+        <HalfChip />
+        <PromptLangChip caret={phone} />
+        <XHeaderLink className="max-sm:hidden" />
+      </div>
+    </div>
+  );
+}
+
 export function Landing({
   online,
   country,
@@ -190,26 +214,9 @@ export function Landing({
       </div>
       <header
         data-testid="landing-header"
-        className="relative z-30 mx-auto flex w-full max-w-lg shrink-0 flex-col gap-1.5 px-2 pt-[max(12px,env(safe-area-inset-top))] sm:px-0"
+        className="relative z-30 mx-auto w-full max-w-lg shrink-0 px-2 pt-[max(12px,env(safe-area-inset-top))] sm:px-0"
       >
-        <div className="flex items-center justify-between gap-2">
-          <Logo onHome={onHome} large />
-          <div className="flex shrink-0 items-center gap-1">
-            <XHeaderLink className="max-sm:hidden" />
-            <HalfChip />
-          </div>
-        </div>
-        <div className="flex items-center justify-end gap-1">
-          <span
-            data-testid="your-flag"
-            title={country && country !== "unknown" ? countryName(country) : "Unknown country"}
-            className="inline-flex h-7 items-center rounded-full border border-ink/15 bg-white px-1.5"
-          >
-            <Flag code={country} className="h-3.5 w-5" />
-          </span>
-          <OnlineNow count={online} />
-          <PromptLangChip caret />
-        </div>
+        <ScreenHeader online={online} onHome={onHome} />
       </header>
       <div className="@container mx-auto w-full max-w-lg shrink-0 px-[10px] min-[360px]:px-3 sm:px-0">
         <CaStrip />
@@ -494,16 +501,7 @@ export function DrawScreen({
         className={`flex min-h-0 w-full flex-col ${phone ? "flex-1" : ""}`}
         style={phone ? undefined : { width: columnWidth }}
       >
-        <div className="mb-2 flex shrink-0 items-center justify-between gap-2 border-b border-ink/10 pb-2 sm:mb-1 sm:border-0 sm:pb-0">
-          <Logo onHome={onHome} />
-          {/* Chevrons drop off under 360px so the wordmark and the online count both fit. */}
-          <div className="flex shrink-0 items-center gap-px min-[360px]:gap-1 max-[359px]:[&_button>svg:last-child]:hidden">
-            <OnlineDot count={online} />
-            <HalfChip />
-            <PromptLangChip caret={phone} />
-            <XHeaderLink className="max-sm:hidden" />
-          </div>
-        </div>
+        <ScreenHeader online={online} onHome={onHome} className="mb-2 sm:mb-1" />
         <div className="@container mb-1 w-full min-w-0 shrink-0 px-[2px] min-[360px]:px-1 sm:px-0">
           <CaStrip />
         </div>
@@ -1093,15 +1091,7 @@ export function RevealScreen({
         style={{ ["--card" as string]: cardMax }}
       >
       <div ref={columnRef} data-testid="reveal-column" className="flex w-full min-w-0 max-w-full flex-col items-center">
-        <div className="relative z-30 mb-2 flex w-full shrink-0 items-center justify-between gap-2">
-          <Logo onHome={onHome} />
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-px min-[360px]:gap-1 max-[359px]:[&_button>svg:last-child]:hidden">
-            <HalfChip />
-            <OnlineNow count={online} />
-            <PromptLangChip caret />
-            <XHeaderLink className="max-sm:hidden" />
-          </div>
-        </div>
+        <ScreenHeader online={online} onHome={onHome} className="relative z-30 mb-2" />
         <div className="@container mb-1 w-full min-w-0 shrink-0 px-[2px] min-[360px]:px-1 sm:px-0">
           <CaStrip />
         </div>

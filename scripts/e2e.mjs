@@ -753,7 +753,7 @@ async function runContractShots(browser) {
       if (!icon) hits.push("missing");
       else {
         if (icon.right > innerWidth + 1 || icon.left < -1 || icon.top < -1) hits.push("offscreen");
-        for (const id of ["token-ca", "your-flag", "online", "home", "prompt-lang"]) {
+        for (const id of ["token-ca", "online-compact", "home", "prompt-lang"]) {
           if (hit(icon, rect(id))) hits.push(id);
         }
       }
@@ -762,7 +762,7 @@ async function runContractShots(browser) {
       if (!chip) hits.push("chip-missing");
       else {
         if (chip.right > innerWidth + 1 || chip.left < -1) hits.push("chip-offscreen");
-        for (const id of ["home", "x-header", "your-flag", "online", "token-ca"]) {
+        for (const id of ["home", "x-header", "online-compact", "token-ca"]) {
           if (hit(chip, rect(id))) hits.push(`chip-${id}`);
         }
         const mid = (box) => (box.top + box.bottom) / 2;
@@ -1103,7 +1103,7 @@ async function runPromptLang(browser) {
   await phone.getByRole("option", { name: "English" }).waitFor();
   await phone.screenshot({ path: `${ARTIFACTS}/landing-320-lang-open.png` });
   const narrowFit = await phone.evaluate(() => {
-    const ids = ["home", "x-header", "your-flag", "online", "prompt-lang"];
+    const ids = ["home", "x-header", "online-compact", "token-ca", "prompt-lang"];
     const boxes = ids.map((id) => {
       const el = document.querySelector(`[data-testid=${id}]`);
       const box = el.getBoundingClientRect();
@@ -1119,7 +1119,7 @@ async function runPromptLang(browser) {
         if (!separated) hits.push(`${a.id} ∩ ${b.id}`);
       }
     }
-    const pills = ["your-flag", "online", "prompt-lang"].map((id) => boxes.find((box) => box.id === id));
+    const pills = ["online-compact", "token-ca", "prompt-lang"].map((id) => boxes.find((box) => box.id === id));
     const mids = pills.map((box) => (box.top + box.bottom) / 2);
     return {
       hits,

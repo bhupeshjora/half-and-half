@@ -48,24 +48,7 @@ export function Flag({ code, className = "" }: { code: string; className?: strin
   );
 }
 
-/** Compact live count for the landing header. */
-export function OnlineNow({ count }: { count: number | null }) {
-  return (
-    <p
-      data-testid="online"
-      className="inline-flex h-7 items-center gap-1 rounded-full border border-ink/15 bg-white px-1 text-[11px] font-semibold text-ink"
-    >
-      <span className="relative flex h-1.5 w-1.5 shrink-0">
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#1F9D55] opacity-60" />
-        <span className="relative h-1.5 w-1.5 rounded-full bg-[#1F9D55]" />
-      </span>
-      <span>{count === null ? "…" : count}</span>
-      <span className="sr-only">people online now</span>
-    </p>
-  );
-}
-
-/** Tiny count for the drawing and reveal headers. */
+/** Tiny live count in the shared header. */
 export function OnlineDot({ count }: { count: number | null }) {
   return (
     <p

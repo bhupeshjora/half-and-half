@@ -313,7 +313,7 @@ export function HalfChip() {
         aria-expanded={open}
         aria-label="$HALF token"
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex h-7 items-center gap-1 rounded-full border border-ink/20 bg-white px-1.5 text-[11px] font-semibold shadow-[0_1px_0_rgba(26,18,11,0.06)] sm:h-8 sm:px-2 sm:text-xs"
+        className="inline-flex h-7 items-center gap-1 rounded-full border border-ink/20 bg-white px-1.5 text-[11px] font-semibold shadow-[0_1px_0_rgba(26,18,11,0.06)] outline-none sm:h-8 sm:px-2 sm:text-xs"
       >
         <TokenMark />
         $HALF

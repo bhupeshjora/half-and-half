@@ -38,7 +38,11 @@ a {
   color: #fffdf8;
 }
 
-:focus-visible {
+:focus {
+  outline: none;
+}
+
+html.keyboard :focus-visible {
   outline: 2px solid #e23a2b;
   outline-offset: 3px;
 }
