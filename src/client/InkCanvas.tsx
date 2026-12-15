@@ -1,9 +1,11 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { Stroke } from "../shared/types";
+import { applyRedo, applyUndo } from "./history";
 import { paintStrokes } from "./strokes";
 
 export type InkHandle = {
   undo: () => void;
+  redo: () => void;
   clear: () => void;
   flush: () => void;
 };
@@ -23,6 +25,7 @@ function clamp(n: number): number {
 export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ tool, disabled, onStrokes }, ref) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokesRef = useRef<Stroke[]>([]);
+  const redoRef = useRef<Stroke[]>([]);
   const currentRef = useRef<Stroke | null>(null);
   const pointerRef = useRef<number | null>(null);
   const toolRef = useRef(tool);
@@ -70,13 +73,27 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ tool,
     undo: () => {
       if (disabledRef.current) return;
       currentRef.current = null;
-      strokesRef.current = strokesRef.current.slice(0, -1);
+      const next = applyUndo(strokesRef.current, redoRef.current);
+      if (next.strokes === strokesRef.current) return;
+      strokesRef.current = next.strokes;
+      redoRef.current = next.redo;
+      paint();
+      flushSend();
+    },
+    redo: () => {
+      if (disabledRef.current) return;
+      currentRef.current = null;
+      const next = applyRedo(strokesRef.current, redoRef.current);
+      if (next.redo === redoRef.current) return;
+      strokesRef.current = next.strokes;
+      redoRef.current = next.redo;
       paint();
       flushSend();
     },
     clear: () => {
       if (disabledRef.current) return;
       currentRef.current = null;
+      redoRef.current = [];
       strokesRef.current = [];
       paint();
       flushSend();
@@ -133,6 +150,7 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ tool,
             eraser: false,
             points: [point],
           };
+          redoRef.current = [];
           strokesRef.current = [...strokesRef.current, op];
           if (!paint()) strokesRef.current = strokesRef.current.slice(0, -1);
           else flushSend();
@@ -180,6 +198,7 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ tool,
       const next = pointFrom(event);
       const prev = stroke.points[stroke.points.length - 1];
       if (!prev || next.x !== prev.x || next.y !== prev.y) stroke.points.push(next);
+      redoRef.current = [];
       strokesRef.current = [...strokesRef.current, stroke];
     }
     paint();

@@ -10,7 +10,8 @@ import path from "node:path";
 import express from "express";
 import { WebSocket, WebSocketServer } from "ws";
 import { flagLabel, flagSrc } from "../client/flags.js";
-import { PROMPT_LANGS, resolvePromptLang } from "../client/i18n/promptLang.js";
+import { applyRedo, applyUndo } from "../client/history.js";
+import { filterPromptLangs, PROMPT_LANGS, resolvePromptLang } from "../client/i18n/promptLang.js";
 import { detectCountry } from "../server/country.js";
 import { COUNTRIES, countryName, flagEmoji, isKnownCountry } from "./countries.js";
 import { Hub, type Socket } from "../server/hub.js";
@@ -33,7 +34,7 @@ import {
 import { botStrokes } from "./doodles.js";
 import { cleanComment } from "./comment.js";
 import { floodFillRGBA } from "./fill.js";
-import { COMMENT_LIMIT, HALF_ASPECT, MAX_FILLS, ROUND_MS, type Role, type ServerMessage, type Stroke } from "./types.js";
+import { COMMENT_LIMIT, HALF_ASPECT, MAX_FILLS, REACTIONS, ROUND_MS, type Role, type ServerMessage, type Stroke } from "./types.js";
 
 function coverage(strokes: Stroke[]) {
   let points = 0;
@@ -1436,16 +1437,42 @@ assert.equal(resolvePromptLang("ja-JP"), "en");
 assert.equal(resolvePromptLang("ja"), "ja");
 assert.equal(resolvePromptLang("ar"), "ar");
 assert.equal(PROMPT_LANGS.find((lang) => lang.id === "ar")?.dir, "rtl");
+assert.equal(PROMPT_LANGS.find((lang) => lang.id === "he")?.dir, "rtl");
+assert.equal(PROMPT_LANGS.find((lang) => lang.id === "fa")?.dir, "rtl");
+assert.equal(PROMPT_LANGS.find((lang) => lang.id === "ur")?.dir, "rtl");
+assert.ok(PROMPT_LANGS.length >= 50, `languages ${PROMPT_LANGS.length}`);
+assert.equal(filterPromptLangs("jap").some((lang) => lang.id === "ja"), true);
+assert.equal(filterPromptLangs("日本").some((lang) => lang.id === "ja"), true);
+assert.equal(filterPromptLangs("jap").some((lang) => lang.id === "fr"), false);
+assert.ok(REACTIONS.includes("🤡"));
+assert.ok(REACTIONS.includes("💩"));
+assert.equal(REACTIONS.length, 10);
+{
+  const stroke = { id: "a", color: "#000000", size: 0.02, eraser: false, points: [{ x: 0, y: 0 }] };
+  const undone = applyUndo([stroke], []);
+  assert.equal(undone.strokes.length, 0);
+  assert.equal(undone.redo.length, 1);
+  const redone = applyRedo(undone.strokes, undone.redo);
+  assert.equal(redone.strokes.length, 1);
+  assert.equal(redone.redo.length, 0);
+  assert.equal(redone.strokes[0]?.id, "a");
+  const filled = packStrokes([{ id: "f", kind: "fill", color: "#E23A2B", size: 0, eraser: false, points: [{ x: 0.2, y: 0.3 }] }]);
+  const decodedFill = decodeStrokes(filled);
+  assert.equal(decodedFill?.[0]?.kind, "fill");
+  assert.equal(decodedFill?.[0]?.color.toUpperCase(), "#E23A2B");
+}
 const promptLangSrc = await readFile(path.resolve("src/client/i18n/promptLang.ts"), "utf8");
 assert.equal(promptLangSrc.includes("cf-ipcountry"), false);
 assert.equal(promptLangSrc.includes("navigator"), false);
 assert.equal(promptLangSrc.includes("accept-language"), false);
-assert.match(promptLangSrc, /import\("\.\/prompts\/ja\.json"\)/);
-for (const lang of ["ja", "ar", "ko", "tr", "es", "pt", "fr", "de", "id"]) {
-  const pack = JSON.parse(await readFile(path.resolve(`src/client/i18n/prompts/${lang}.json`), "utf8")) as Record<string, string>;
+assert.match(await readFile(path.resolve("src/client/i18n/promptPacks.ts"), "utf8"), /import\.meta\.glob\("\.\/prompts\/\*\.json"\)/);
+for (const lang of PROMPT_LANGS) {
+  if (lang.id === "en") continue;
+  const id = lang.id;
+  const pack = JSON.parse(await readFile(path.resolve(`src/client/i18n/prompts/${id}.json`), "utf8")) as Record<string, string>;
   for (const prompt of MATCH_PROMPTS) {
-    assert.equal(typeof pack[prompt], "string", `${lang} missing ${prompt}`);
-    assert.ok(pack[prompt].trim().length > 0, `${lang} empty ${prompt}`);
+    assert.equal(typeof pack[prompt], "string", `${id} missing ${prompt}`);
+    assert.ok(pack[prompt].trim().length > 0, `${id} empty ${prompt}`);
   }
 }
 console.log("english and flags ok");

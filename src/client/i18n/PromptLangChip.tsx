@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { PROMPT_LANGS } from "./promptLang";
+import { filterPromptLangs, PROMPT_LANGS } from "./promptLang";
 import { usePromptLang } from "./usePromptText";
 
 function GlobeIcon() {
@@ -26,11 +26,14 @@ function CheckIcon() {
 
 /** Compact header control for the prompt language. The rest of the UI stays English. */
 export function PromptLangChip() {
-  const { lang, setLang, options } = usePromptLang();
-  const current = options.find((option) => option.id === lang) ?? PROMPT_LANGS[0];
+  const { lang, setLang } = usePromptLang();
+  const current = PROMPT_LANGS.find((option) => option.id === lang) ?? PROMPT_LANGS[0];
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const root = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const listId = useId();
+  const options = filterPromptLangs(query);
 
   useEffect(() => {
     if (!open) return;
@@ -42,6 +45,7 @@ export function PromptLangChip() {
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onPointer);
+    if (window.matchMedia("(min-width: 1024px)").matches) searchRef.current?.focus();
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("pointerdown", onPointer);
@@ -57,7 +61,10 @@ export function PromptLangChip() {
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listId}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          setOpen((value) => !value);
+          setQuery("");
+        }}
         className="inline-flex h-7 items-center gap-1 rounded-full border border-ink/15 bg-white/80 px-1.5 text-[11px] font-semibold tracking-wide"
       >
         <GlobeIcon />
@@ -69,8 +76,20 @@ export function PromptLangChip() {
           role="listbox"
           aria-label="Prompt language"
           data-testid="prompt-lang-menu"
-          className="absolute right-0 top-[calc(100%+6px)] z-40 w-44 rounded-2xl border border-ink/15 bg-white py-1 text-left shadow-[3px_3px_0_#1a120b]"
+          className="absolute right-0 top-[calc(100%+6px)] z-40 w-56 rounded-2xl border border-ink/15 bg-white py-1 text-left shadow-[3px_3px_0_#1a120b]"
         >
+          <div className="px-2 pb-1">
+            <input
+              ref={searchRef}
+              data-testid="prompt-lang-search"
+              value={query}
+              placeholder="Search languages"
+              aria-label="Search languages"
+              onChange={(event) => setQuery(event.target.value)}
+              className="h-8 w-full rounded-full border border-ink/15 bg-paper px-3 text-sm outline-none"
+            />
+          </div>
+          <div className="max-h-64 overflow-y-auto">
           {options.map((option) => {
             const selected = option.id === lang;
             return (
@@ -84,13 +103,20 @@ export function PromptLangChip() {
                   setLang(option.id);
                   setOpen(false);
                 }}
-                className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-sm font-medium"
+                className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-sm font-medium"
               >
-                <span>{option.label}</span>
+                <span className="min-w-0">
+                  <span className="block truncate">{option.label}</span>
+                  {option.english !== option.label ? (
+                    <span className="block truncate text-[11px] font-normal leading-tight text-ink/45">{option.english}</span>
+                  ) : null}
+                </span>
                 {selected ? <CheckIcon /> : <span className="h-3.5 w-3.5" />}
               </button>
             );
           })}
+          {options.length === 0 ? <p className="px-3 py-2 text-sm text-ink/50">No languages</p> : null}
+          </div>
         </div>
       ) : null}
     </div>

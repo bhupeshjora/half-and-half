@@ -168,55 +168,74 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
 /** Footer line baked into the downloaded card. Full address, every character. */
 export const CONTRACT_FOOTER = `$HALF CA: ${TOKEN_CA}`;
 
+const SHORT_CA = `${TOKEN_CA.slice(0, 6)}...${TOKEN_CA.slice(-7)}`;
+
 export function TokenCaPill({ compact = false }: { compact?: boolean }) {
   const [copied, setCopied] = useState(false);
+  const [wide, setWide] = useState(false);
   useEffect(() => {
     if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 2000);
+    const timer = window.setTimeout(() => setCopied(false), 1600);
     return () => window.clearTimeout(timer);
   }, [copied]);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 900px)");
+    const apply = () => setWide(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
+  const shown = wide ? TOKEN_CA : SHORT_CA;
   return (
     <div className="flex w-full shrink-0 justify-center">
       <div
         data-testid="token-ca"
         title={TOKEN_CA}
-        className="flex w-full max-w-full flex-col gap-1 rounded-2xl border-2 border-ink bg-white px-1.5 py-1 shadow-[3px_3px_0_#1a120b] sm:w-auto sm:flex-row sm:items-center sm:gap-1.5 sm:rounded-full sm:py-1 sm:pr-1 sm:pl-1"
+        className={`flex h-8 w-full items-center gap-1 rounded-full border border-ink/50 bg-white px-1 shadow-[2px_2px_0_#1a120b] ${compact ? "max-w-lg" : "max-w-xl"}`}
       >
-        <div className="flex items-center gap-1 sm:contents">
-          <span className="rounded-full bg-ink px-2 py-1 text-[11px] font-bold tracking-wide text-[#FAF6EE] sm:px-2.5 sm:py-1.5 sm:text-xs">
-            $HALF
-          </span>
-          <span className="text-[10px] font-bold tracking-wide text-ink sm:text-xs">CA:</span>
-          <button
-            type="button"
-            data-testid="copy-ca"
-            onClick={() => {
-              void copyText(TOKEN_CA).then(() => setCopied(true));
-            }}
-            className="ml-auto grid h-7 shrink-0 place-items-center rounded-full bg-ink px-2.5 text-[11px] font-semibold text-[#FAF6EE] sm:order-4 sm:ml-0 sm:h-9 sm:px-3 sm:text-xs"
-          >
-            {copied ? "Copied ✓" : "Copy"}
-          </button>
-          {compact ? null : (
-            <a
-              href={PUMP_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="pump-fun"
-              className="grid h-7 shrink-0 place-items-center rounded-full border border-ink/15 bg-[#FAF6EE] px-2 text-[11px] font-semibold text-ink sm:order-5 sm:h-9 sm:px-3 sm:text-xs"
-            >
-              pump.fun ↗
-            </a>
-          )}
-        </div>
+        <span className="shrink-0 rounded-full bg-ink px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-[#FAF6EE]">
+          $HALF
+        </span>
         <code
           data-testid="token-ca-address"
-          className="block w-full text-center font-mono text-[10px] leading-none tracking-[-0.04em] whitespace-nowrap text-ink min-[360px]:text-[11px] min-[360px]:tracking-[-0.02em] sm:order-3 sm:w-auto sm:text-[13px] sm:tracking-normal"
+          data-full={TOKEN_CA}
+          title={TOKEN_CA}
+          className="min-w-0 flex-1 truncate text-center font-mono text-[11px] leading-none text-ink select-all"
         >
-          {TOKEN_CA}
+          {shown}
         </code>
+        <button
+          type="button"
+          data-testid="copy-ca"
+          aria-label={copied ? "Copied" : "Copy contract address"}
+          onClick={() => {
+            void copyText(TOKEN_CA).then(() => setCopied(true));
+          }}
+          className={`grid shrink-0 place-items-center rounded-full bg-ink font-semibold whitespace-nowrap text-[#FAF6EE] ${copied ? "h-6 px-2 text-[10px]" : "h-6 w-6"}`}
+        >
+          {copied ? "Copied" : <CopyIcon />}
+        </button>
+        <a
+          href={PUMP_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="pump-fun"
+          aria-label="pump.fun"
+          className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-ink/20 text-[11px] font-bold text-ink"
+        >
+          ↗
+        </a>
       </div>
     </div>
+  );
+}
+
+function CopyIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+      <rect x="8" y="8" width="12" height="12" rx="2" />
+      <path d="M4 16V6a2 2 0 0 1 2-2h10" />
+    </svg>
   );
 }
 

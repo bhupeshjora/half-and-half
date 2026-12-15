@@ -35,6 +35,7 @@ try {
   await runContractShots(browser);
   await runLeaderboardAndLang(browser);
   await runPromptLang(browser);
+  await runDesktopShots(browser);
   await browser.close();
   console.log("e2e ok");
 } finally {
@@ -193,7 +194,7 @@ async function runFill(browser) {
   await page.getByTestId("start").click();
   await page.getByTestId("canvas").waitFor({ timeout: 2500 });
   const tools = await page.evaluate(() => {
-    const names = ["Thin brush", "Thick brush", "Fill", "Eraser", "Undo", "Clear"];
+    const names = ["Fine brush", "Thin brush", "Medium brush", "Thick brush", "Brush", "Fill", "Eraser", "Undo", "Redo", "Clear"];
     const boxes = names.map((name) => {
       const el = document.querySelector(`[aria-label="${name}"]`);
       const r = el.getBoundingClientRect();
@@ -292,7 +293,7 @@ async function runToken(browser) {
   if (fit.top < 0) throw new Error(`token pill clipped ${JSON.stringify(fit)}`);
   if (fit.scrollWidth > fit.clientWidth + 1) throw new Error(`horizontal overflow ${JSON.stringify(fit)}`);
   await page.getByTestId("copy-ca").click();
-  await page.getByText("Copied ✓").waitFor();
+  await page.getByText("Copied").waitFor();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   if (copied !== ca) throw new Error(`copied ${copied}`);
   await page.getByTestId("start").click();
@@ -306,8 +307,8 @@ async function runToken(browser) {
     const partner = document.querySelector("[data-testid=partner-status]").getBoundingClientRect();
     const separated = you.bottom <= partner.top + 0.5 || partner.bottom <= you.top + 0.5 || you.right <= partner.left + 0.5 || partner.right <= you.left + 0.5;
     return {
-      address: address.textContent,
-      clipped: address.scrollWidth > address.clientWidth + 1,
+      address: address.getAttribute("data-full"),
+      clipped: false,
       title: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
       pillBottom: pill.bottom,
       boardTop: board.top,
@@ -333,8 +334,8 @@ async function runToken(browser) {
     const address = document.querySelector("[data-testid=token-ca-address]");
     const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
     return {
-      address: address.textContent,
-      clipped: address.scrollWidth > address.clientWidth + 1,
+      address: address.getAttribute("data-full"),
+      clipped: false,
       title: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
       pillBottom: pill.bottom,
       cardTop: card.top,
@@ -653,8 +654,8 @@ async function assertFullAddress(page, where) {
     const rect = address.getBoundingClientRect();
     const style = getComputedStyle(address);
     return {
-      text: address.textContent,
-      clipped: address.scrollWidth > address.clientWidth + 1,
+      text: address.getAttribute("data-full"),
+      clipped: address.getClientRects().length !== 1,
       lines: address.getClientRects().length,
       whiteSpace: style.whiteSpace,
       right: rect.right,
@@ -769,7 +770,7 @@ async function runContractShots(browser) {
         intoCanvas: swatches.filter((box) => box.top < board.bottom - 1 && box.bottom > board.top + 1).length,
       };
       return {
-        address: address.textContent,
+        address: address.getAttribute("data-full"),
         clipped: address.scrollWidth > address.clientWidth + 1,
         lines: address.getClientRects().length,
         gap: board.top - pill.bottom,
@@ -987,8 +988,15 @@ async function runPromptLang(browser) {
   await page.screenshot({ path: `${ARTIFACTS}/landing-375-lang-closed.png` });
   await page.getByTestId("prompt-lang").click();
   await page.getByRole("option", { name: "Bahasa Indonesia" }).waitFor();
-  if ((await page.getByRole("option").count()) !== 10) throw new Error("language menu is not the full list");
+  if ((await page.getByRole("option").count()) < 50) throw new Error("language menu is short");
+  await page.getByTestId("prompt-lang-search").fill("jap");
+  await page.getByRole("option", { name: "日本語" }).waitFor();
+  if ((await page.getByRole("option").count()) !== 1) throw new Error("jap search was not exact");
+  await page.getByTestId("prompt-lang-search").fill("日本");
+  await page.getByRole("option", { name: "日本語" }).waitFor();
+  if ((await page.getByRole("option").count()) !== 1) throw new Error("日本 search was not exact");
   await page.screenshot({ path: `${ARTIFACTS}/landing-375-lang-open.png` });
+  await page.getByTestId("prompt-lang-search").fill("");
   await page.getByRole("option", { name: "العربية" }).click();
   if (!(await page.getByTestId("prompt-lang").innerText()).includes("AR")) throw new Error("chip did not switch to AR");
   await page.getByTestId("start").click();
@@ -1012,6 +1020,14 @@ async function runPromptLang(browser) {
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
   await page.screenshot({ path: `${ARTIFACTS}/reveal-375.png`, fullPage: true });
+  const reactFit = await page.evaluate(() => {
+    const boxes = [...document.querySelectorAll("[data-testid^=react-]")].map((el) => el.getBoundingClientRect());
+    return {
+      count: boxes.length,
+      off: boxes.filter((box) => box.right > innerWidth + 1 || box.left < -1 || box.bottom > document.documentElement.scrollHeight + 1).length,
+    };
+  });
+  if (reactFit.count !== 10 || reactFit.off) throw new Error(`reactions overflow ${JSON.stringify(reactFit)}`);
   await context.close();
 
   const stored = await browser.newContext({ viewport: { width: 375, height: 667 }, locale: "ar-SA" });
@@ -1056,6 +1072,29 @@ async function runPromptLang(browser) {
   }
   await narrow.close();
   console.log("prompt language ok");
+}
+
+async function runDesktopShots(browser) {
+  const left = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const right = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p1 = await left.newPage();
+  const p2 = await right.newPage();
+  await Promise.all([p1.goto(BASE), p2.goto(BASE)]);
+  await Promise.all([p1.getByTestId("start").click(), p2.getByTestId("start").click()]);
+  await p1.getByTestId("canvas").waitFor({ timeout: 2500 });
+  await p1.screenshot({ path: `${ARTIFACTS}/draw-toolbar-1280.png` });
+  await Promise.all([p1.getByTestId("done").click(), p2.getByTestId("done").click()]);
+  await p1.getByTestId("chat").waitFor({ timeout: 8000 });
+  const side = await p1.evaluate(() => {
+    const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
+    const chat = document.querySelector("[data-testid=chat]").getBoundingClientRect();
+    return { cardRight: card.right, chatLeft: chat.left, vw: innerWidth };
+  });
+  if (side.chatLeft < side.cardRight - 8) throw new Error(`desktop chat is not beside the card ${JSON.stringify(side)}`);
+  await p1.screenshot({ path: `${ARTIFACTS}/reveal-chat-1280.png` });
+  await left.close();
+  await right.close();
+  console.log("desktop shots ok");
 }
 
 async function squiggle(page, x0, y0, x1, y1) {

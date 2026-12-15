@@ -376,7 +376,8 @@ export function DrawScreen({
 }) {
   const ink = useRef<InkHandle>(null);
   const [color, setColor] = useState<string>(INK_COLORS[0]);
-  const [size, setSize] = useState<number>(BRUSH_SIZES[0]);
+  const [custom, setCustom] = useState<string | null>(null);
+  const [size, setSize] = useState<number>(BRUSH_SIZES[1]);
   const [eraser, setEraser] = useState(false);
   const [fill, setFill] = useState(false);
   const { match, done, partnerDone, partnerLeft } = phase;
@@ -390,9 +391,31 @@ export function DrawScreen({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const meta = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+      if (meta && key === "z") {
         event.preventDefault();
-        ink.current?.undo();
+        if (event.shiftKey) ink.current?.redo();
+        else ink.current?.undo();
+        return;
+      }
+      if (meta && key === "y") {
+        event.preventDefault();
+        ink.current?.redo();
+        return;
+      }
+      if (meta || event.altKey) return;
+      if (key === "b") {
+        setEraser(false);
+        setFill(false);
+      } else if (key === "e") {
+        setEraser(true);
+        setFill(false);
+      } else if (key === "f") {
+        setFill(true);
+        setEraser(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -414,7 +437,7 @@ export function DrawScreen({
       <div className="mb-1.5 w-full max-w-3xl shrink-0">
         <TokenCaPill compact />
       </div>
-      <div className="flex min-h-0 w-full flex-1 justify-center">
+      <div className="flex min-h-0 w-full justify-center">
       <div
         data-testid="draw-column"
         className="flex max-h-full w-full min-w-0 flex-col @container [container-type:inline-size]"
@@ -486,53 +509,79 @@ export function DrawScreen({
         </div>
       </div>
       </div>
-      <div data-testid="draw-tools" className="mx-auto mt-1.5 w-full max-w-3xl shrink-0">
+      <div
+        data-testid="draw-tools"
+        className="mx-auto mt-1.5 w-full shrink-0"
+        style={{ width: `min(100%, 42rem, max(16rem, calc((100dvh - 23.25rem) * ${HALF_ASPECT})))` }}
+      >
           {partnerLeft && <p className="mb-1 text-center text-sm text-verm">Your stranger vanished. Finish your half anyway.</p>}
           {locked && !partnerLeft && (
             <p className="mb-1 text-center text-sm text-ink/60">{done ? "Holding still for the reveal." : "Time. Hold for the reveal."}</p>
           )}
-          <div data-testid="palette" className="flex flex-wrap justify-center gap-1">
+          <div data-testid="palette" className="grid w-full grid-cols-8 justify-items-center gap-1">
             {INK_COLORS.map((inkColor) => (
               <button
                 key={inkColor}
                 type="button"
                 aria-label={`Ink ${inkColor}`}
-                aria-pressed={!eraser && color === inkColor}
+                aria-pressed={!eraser && !fill && color === inkColor}
                 onClick={() => {
                   setColor(inkColor);
                   setEraser(false);
                 }}
-                className={`h-7 w-7 shrink-0 rounded-full border-2 border-ink ${!eraser && color === inkColor ? "ring-2 ring-inset ring-verm" : ""}`}
+                className={`h-6 w-6 shrink-0 rounded-full border-2 border-ink sm:h-7 sm:w-7 ${!eraser && !fill && color === inkColor ? "ring-2 ring-inset ring-verm" : ""}`}
                 style={{ background: inkColor }}
               />
             ))}
+            <label
+              aria-label="Custom color"
+              className={`grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-full border-2 border-dashed border-ink text-[12px] font-bold sm:h-7 sm:w-7 ${custom && !eraser && !fill && color === custom ? "ring-2 ring-inset ring-verm" : ""}`}
+              style={custom ? { background: custom, color: "#fff" } : undefined}
+            >
+              {custom ? "" : "+"}
+              <input
+                type="color"
+                aria-label="Custom color"
+                value={custom ?? "#E23A2B"}
+                className="sr-only"
+                onChange={(event) => {
+                  const next = event.target.value.toUpperCase();
+                  setCustom(next);
+                  setColor(next);
+                  setEraser(false);
+                }}
+              />
+            </label>
           </div>
-          <div className="mt-1.5 flex items-center gap-0.5 sm:gap-1.5">
+          <div className="mt-1 flex w-full items-center justify-between gap-1">
+            <div className="flex items-center gap-1">
             {BRUSH_SIZES.map((brush, index) => (
               <button
                 key={brush}
                 type="button"
-                aria-label={index === 0 ? "Thin brush" : "Thick brush"}
+                aria-label={["Fine brush", "Thin brush", "Medium brush", "Thick brush"][index]}
                 aria-pressed={!eraser && !fill && size === brush}
                 onClick={() => {
                   setSize(brush);
                   setEraser(false);
                   setFill(false);
                 }}
-                className={`grid h-9 w-9 place-items-center rounded-full border-2 border-ink bg-white sm:h-11 sm:w-11 ${!eraser && !fill && size === brush ? "ring-2 ring-verm ring-offset-2 ring-offset-paper" : ""}`}
+                className={`grid h-7 w-7 place-items-center rounded-full border-2 border-ink bg-white sm:h-8 sm:w-8 ${!eraser && !fill && size === brush ? "ring-2 ring-verm ring-offset-1 ring-offset-paper" : ""}`}
               >
-                <span className={`block rounded-full bg-ink ${index === 0 ? "h-1.5 w-1.5" : "h-3.5 w-3.5"}`} />
+                <span className={`block rounded-full bg-ink ${["h-1 w-1", "h-1.5 w-1.5", "h-2.5 w-2.5", "h-3.5 w-3.5"][index]}`} />
               </button>
             ))}
+            </div>
+            <div className="flex items-center gap-1">
             <ToolButton
-              label="Fill"
-              pressed={fill}
+              label="Brush"
+              pressed={!eraser && !fill}
               onClick={() => {
-                setFill(true);
                 setEraser(false);
+                setFill(false);
               }}
             >
-              <BucketIcon />
+              <PenIcon />
             </ToolButton>
             <ToolButton
               label="Eraser"
@@ -544,12 +593,30 @@ export function DrawScreen({
             >
               <EraserIcon />
             </ToolButton>
+            <ToolButton
+              label="Fill"
+              pressed={fill}
+              onClick={() => {
+                setFill(true);
+                setEraser(false);
+              }}
+            >
+              <BucketIcon />
+            </ToolButton>
+            </div>
+          </div>
+          <div className="mt-1 flex w-full items-center justify-between gap-1">
+            <div className="flex items-center gap-1">
             <ToolButton label="Undo" onClick={() => ink.current?.undo()}>
               <UndoIcon />
+            </ToolButton>
+            <ToolButton label="Redo" onClick={() => ink.current?.redo()}>
+              <RedoIcon />
             </ToolButton>
             <ToolButton label="Clear" onClick={() => ink.current?.clear()}>
               <ClearIcon />
             </ToolButton>
+            </div>
             <button
               type="button"
               data-testid="done"
@@ -558,7 +625,7 @@ export function DrawScreen({
                 ink.current?.flush();
                 onDone();
               }}
-              className="ml-auto h-9 rounded-full bg-ink px-3 text-sm font-semibold text-paper disabled:opacity-40 sm:h-11 sm:px-5"
+              className="h-7 rounded-full bg-ink px-3 text-sm font-semibold text-paper disabled:opacity-40 sm:h-8 sm:px-4"
             >
               Done
             </button>
@@ -594,6 +661,24 @@ function Timer({ seconds, progress, urgent }: { seconds: number; progress: numbe
   );
 }
 
+function PenIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M4 20l4.5-1.2L19 8.3 15.7 5 5.2 15.5 4 20z" />
+      <path d="M13.5 7.2 16.8 10.5" />
+    </svg>
+  );
+}
+
+function RedoIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M15 14l5-5-5-5" />
+      <path d="M20 9H11a7 7 0 1 0 0 14h2" />
+    </svg>
+  );
+}
+
 function ToolButton({
   label,
   pressed,
@@ -611,7 +696,7 @@ function ToolButton({
       aria-label={label}
       aria-pressed={pressed}
       onClick={onClick}
-      className={`grid h-9 w-9 place-items-center rounded-full border-2 border-ink sm:h-11 sm:w-11 ${pressed ? "bg-ink text-paper" : "bg-white"}`}
+      className={`grid h-7 w-7 place-items-center rounded-full border-2 border-ink sm:h-8 sm:w-8 ${pressed ? "bg-ink text-paper" : "bg-white"}`}
     >
       {children}
     </button>
@@ -757,7 +842,8 @@ export function RevealScreen({
       className="flex h-auto min-h-dvh w-full flex-col overflow-x-hidden overflow-y-auto px-4 pt-[max(12px,env(safe-area-inset-top))] pb-[max(16px,env(safe-area-inset-bottom))]"
     >
       <SponsorRibbon />
-      <div className="mx-auto flex w-full max-w-lg shrink-0 flex-col items-center">
+      <div className="mx-auto flex w-full max-w-6xl shrink-0 flex-col items-center gap-3 min-[1024px]:flex-row min-[1024px]:items-start min-[1024px]:justify-center">
+      <div className="flex w-full max-w-lg flex-col items-center">
         <div className="relative z-30 mb-1 flex w-full shrink-0 items-center justify-between gap-2">
           <Logo onHome={onHome} />
           <div className="flex shrink-0 items-center gap-1">
@@ -804,7 +890,7 @@ export function RevealScreen({
 
         <RevealSponsor />
 
-        <div className="mt-2 flex shrink-0 gap-2">
+        <div data-testid="reactions" className="mt-2 grid w-full max-w-full grid-cols-5 justify-items-center gap-1.5 min-[480px]:grid-cols-10">
           {REACTIONS.map((emoji) => (
             <button
               key={emoji}
@@ -812,7 +898,7 @@ export function RevealScreen({
               data-testid={`react-${emoji}`}
               aria-label={`React ${emoji}`}
               onClick={() => onReact(emoji)}
-              className="grid h-10 w-10 place-items-center rounded-full border-2 border-ink bg-white text-xl shadow-[3px_3px_0_#1a120b] active:translate-y-px sm:h-12 sm:w-12"
+              className="grid h-8 w-8 place-items-center rounded-full border-2 border-ink bg-white text-base shadow-[2px_2px_0_#1a120b] active:translate-y-px sm:h-10 sm:w-10 sm:text-lg"
             >
               {emoji}
             </button>
@@ -873,7 +959,9 @@ export function RevealScreen({
           <FollowUpdatesLink />
         </div>
         <FollowPrompt />
-        {reveal.chat && (
+      </div>
+      {reveal.chat && (
+        <aside className="mt-1 w-full max-w-lg shrink-0 min-[1024px]:sticky min-[1024px]:top-3 min-[1024px]:mt-8 min-[1024px]:w-80">
           <RevealChat
             reveal={reveal}
             comments={comments}
@@ -881,7 +969,8 @@ export function RevealScreen({
             partnerLeft={partnerLeft}
             onComment={onComment}
           />
-        )}
+        </aside>
+      )}
       </div>
       <RevealOpenSpot />
       <QuietFooter />
@@ -912,14 +1001,16 @@ function RevealChat({
     setDraft("");
   };
   return (
-    <div data-testid="chat" className="mt-2 w-full shrink-0">
+    <div data-testid="chat" className="flex w-full shrink-0 flex-col rounded-2xl border-2 border-ink bg-white p-3 shadow-[4px_4px_0_#1a120b] min-[1024px]:min-h-[28rem]">
+      <p className="font-serif text-lg leading-none">Partner</p>
+      <div className={`${partnerLeft || comments.length > 0 ? "mt-2 " : ""}flex flex-col gap-2 min-[1024px]:mt-2 min-[1024px]:flex-1`}>
       {partnerLeft && (
-        <p data-testid="partner-left" className="mb-1 text-center text-xs font-medium text-verm">
+        <p data-testid="partner-left" className="text-center text-sm font-medium text-verm">
           Partner left
         </p>
       )}
       {comments.length > 0 && (
-        <ul data-testid="chat-log" className="mb-1 max-h-20 space-y-0.5 overflow-auto text-xs">
+        <ul data-testid="chat-log" className="max-h-20 space-y-0.5 overflow-auto text-xs min-[1024px]:max-h-none min-[1024px]:flex-1">
           {comments.map((line) => {
             const mine = line.role === reveal.role;
             const country = line.role === "left" ? reveal.left.country : reveal.right.country;
@@ -933,8 +1024,9 @@ function RevealChat({
           })}
         </ul>
       )}
+      </div>
       <form
-        className="flex items-center gap-2"
+        className="mt-2 flex items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           send();

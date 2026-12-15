@@ -1,6 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
-  loadPromptPack,
   promptDir,
   PROMPT_LANGS,
   readPromptLang,
@@ -9,6 +8,7 @@ import {
   writePromptLang,
   type PromptLang,
 } from "./promptLang";
+import { loadPromptPack } from "./promptPacks";
 
 export function usePromptLang() {
   const lang = useSyncExternalStore(subscribePromptLang, readPromptLang, () => "en" as PromptLang);

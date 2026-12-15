@@ -41,9 +41,9 @@ export const INK_COLORS = [
   "#9A3412",
 ] as const;
 
-export const BRUSH_SIZES = [0.02, 0.052] as const;
+export const BRUSH_SIZES = [0.012, 0.022, 0.036, 0.056] as const;
 
-export const REACTIONS = ["😂", "💀", "🔥", "❤️"] as const;
+export const REACTIONS = ["😂", "💀", "🔥", "❤️", "😭", "🤯", "👏", "🤡", "😍", "💩"] as const;
 
 export type ReactionEmoji = (typeof REACTIONS)[number];
 
