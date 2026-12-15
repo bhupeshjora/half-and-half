@@ -220,6 +220,7 @@ function SolanaMark({ gradientId }: { gradientId: string }) {
 /** One-line contract strip. The full address stays visible and copies on tap. */
 export function CaStrip({ className = "" }: { className?: string }) {
   const [copied, setCopied] = useState(false);
+  const gradientId = useId().replace(/:/g, "");
   useEffect(() => {
     if (!copied) return;
     const timer = window.setTimeout(() => setCopied(false), 1600);
@@ -228,17 +229,23 @@ export function CaStrip({ className = "" }: { className?: string }) {
   const copy = () => {
     void copyText(TOKEN_CA).then(() => setCopied(true));
   };
+  const control =
+    "grid shrink-0 place-items-center rounded-full border border-[#2b2118]/20 bg-white text-[#2b2118] h-[22px] w-[22px] max-[327px]:h-[18px] max-[327px]:w-[18px] min-[375px]:h-6 min-[375px]:w-6";
+  const icon = "h-[13px] w-[13px] max-[327px]:h-3 max-[327px]:w-3 min-[375px]:h-3.5 min-[375px]:w-3.5";
   return (
     <div
       data-testid="ca-strip"
-      className={`flex h-[30px] w-full min-w-0 items-center gap-px rounded-full border border-[#2b2118]/15 bg-[#F6F1E7] px-px max-[339px]:gap-0 max-[339px]:px-0 ${className}`}
+      className={`flex h-[30px] w-full min-w-0 items-center rounded-full border border-[#2b2118]/15 bg-[#F6F1E7] pl-2 pr-1 ${className}`}
     >
+      <span className="mr-1.5 hidden h-3.5 w-3.5 shrink-0 @[360px]:block" aria-hidden="true">
+        <SolanaMark gradientId={gradientId} />
+      </span>
       <button
         type="button"
         data-testid="ca-strip-address"
         data-full={TOKEN_CA}
         onClick={copy}
-        className="min-w-0 flex-1 whitespace-nowrap text-left font-mono text-[10px] leading-none tracking-normal text-[#2b2118] max-[339px]:text-[9.5px] min-[480px]:text-[13px]"
+        className="mr-2 min-w-0 flex-1 whitespace-nowrap text-left font-mono text-[9px] leading-none tracking-normal text-[#2b2118] @[336px]:text-[10px] @[440px]:text-[13px]"
         style={{
           fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, 'Roboto Mono', monospace",
           letterSpacing: "0px",
@@ -252,10 +259,10 @@ export function CaStrip({ className = "" }: { className?: string }) {
         data-testid="ca-strip-copy"
         aria-label={copied ? "Copied" : "Copy contract address"}
         onClick={copy}
-        className="relative grid h-6 w-6 shrink-0 place-items-center rounded-full border border-[#2b2118]/20 bg-white text-[#2b2118]"
+        className={`relative mr-1 ${control}`}
       >
         {copied ? <span className="absolute -top-5 left-1/2 -translate-x-1/2 rounded-full bg-[#2b2118] px-1.5 py-0.5 text-[10px] leading-none font-semibold whitespace-nowrap text-[#F6F1E7]">Copied</span> : null}
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true" className={icon}>
           <rect x="8" y="8" width="12" height="12" rx="2" />
           <path d="M4 16V6a2 2 0 0 1 2-2h10" />
         </svg>
@@ -266,9 +273,12 @@ export function CaStrip({ className = "" }: { className?: string }) {
         rel="noopener noreferrer"
         data-testid="ca-strip-pump"
         aria-label="pump.fun"
-        className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-[#2b2118]/20 bg-white text-[11px] font-bold leading-none text-[#2b2118]"
+        className={control}
       >
-        ↗
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true" className={icon}>
+          <path d="M7 17 17 7" />
+          <path d="M9 7h8v8" />
+        </svg>
       </a>
     </div>
   );

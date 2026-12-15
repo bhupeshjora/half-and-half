@@ -656,25 +656,45 @@ async function assertCaStrip(page, where) {
   const fit = await page.evaluate(() => {
     const address = document.querySelector("[data-testid=ca-strip-address]");
     const strip = document.querySelector("[data-testid=ca-strip]");
+    const copy = document.querySelector("[data-testid=ca-strip-copy]");
+    const pump = document.querySelector("[data-testid=ca-strip-pump]");
     const style = getComputedStyle(address);
     const box = strip.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(address);
+    const text = range.getBoundingClientRect();
+    const copyBox = copy.getBoundingClientRect();
+    const pumpBox = pump.getBoundingClientRect();
     return {
       text: address.textContent,
       lines: address.getClientRects().length,
       overflow: address.scrollWidth > address.clientWidth + 1,
       fontSize: parseFloat(style.fontSize),
+      letterSpacing: style.letterSpacing,
+      transform: style.transform,
       whiteSpace: style.whiteSpace,
       right: box.right,
       left: box.left,
       height: box.height,
       vw: innerWidth,
+      before: text.left - box.left,
+      after: copyBox.left - text.right,
+      between: pumpBox.left - copyBox.right,
+      end: box.right - pumpBox.right,
     };
   });
   if (fit.text !== ca) throw new Error(`${where} strip CA ${fit.text}`);
   if (fit.lines !== 1 || fit.whiteSpace !== "nowrap") throw new Error(`${where} strip wrapped ${JSON.stringify(fit)}`);
   if (fit.overflow) throw new Error(`${where} strip clipped ${JSON.stringify(fit)}`);
-  if (fit.fontSize < 9.5) throw new Error(`${where} strip font ${fit.fontSize}`);
-  if (fit.left < -1 || fit.right > fit.vw + 1) throw new Error(`${where} strip offscreen ${JSON.stringify(fit)}`);
+  if (fit.fontSize < 9) throw new Error(`${where} strip font ${fit.fontSize}`);
+  if (fit.letterSpacing !== "normal" && parseFloat(fit.letterSpacing) !== 0) throw new Error(`${where} strip tracking ${fit.letterSpacing}`);
+  if (fit.transform !== "none") throw new Error(`${where} strip transform ${fit.transform}`);
+  const inset = fit.vw >= 360 ? 12 : 10;
+  if (fit.left < inset - 0.5 || fit.vw - fit.right < inset - 0.5) throw new Error(`${where} strip inset ${JSON.stringify(fit)}`);
+  if (fit.before < 8) throw new Error(`${where} strip left pad ${JSON.stringify(fit)}`);
+  if (fit.after < 8) throw new Error(`${where} strip right gap ${JSON.stringify(fit)}`);
+  if (fit.between < 3.5 || fit.between > 6) throw new Error(`${where} strip button gap ${JSON.stringify(fit)}`);
+  if (fit.end < 4) throw new Error(`${where} strip end pad ${JSON.stringify(fit)}`);
   if (fit.height > 36) throw new Error(`${where} strip tall ${fit.height}`);
 }
 

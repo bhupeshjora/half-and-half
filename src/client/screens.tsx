@@ -211,7 +211,7 @@ export function Landing({
           <PromptLangChip caret />
         </div>
       </header>
-      <div className="mx-auto w-full max-w-lg shrink-0 px-2 sm:px-0">
+      <div className="@container mx-auto w-full max-w-lg shrink-0 px-[10px] min-[360px]:px-3 sm:px-0">
         <CaStrip />
       </div>
       <div
@@ -504,7 +504,7 @@ export function DrawScreen({
             <XHeaderLink className="max-sm:hidden" />
           </div>
         </div>
-        <div className="mb-1 w-full min-w-0 shrink-0">
+        <div className="@container mb-1 w-full min-w-0 shrink-0 px-[2px] min-[360px]:px-1 sm:px-0">
           <CaStrip />
         </div>
         <header className="shrink-0 sm:mb-1">
@@ -1111,7 +1111,7 @@ export function RevealScreen({
           <p className="text-sm font-semibold text-verm">Draw:</p>
           <p className="font-serif text-[1.65rem] leading-tight font-bold tracking-tight">{shown.text}</p>
         </div>
-        <div className="mb-2 w-full min-w-0 shrink-0">
+        <div className="@container mb-2 w-full min-w-0 shrink-0 px-[2px] min-[360px]:px-1 sm:px-0">
           <CaStrip />
         </div>
         <div className="flex w-full shrink-0 justify-center">
