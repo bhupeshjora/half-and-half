@@ -217,6 +217,61 @@ function SolanaMark({ gradientId }: { gradientId: string }) {
   );
 }
 
+/** One-line contract strip. The full address stays visible and copies on tap. */
+export function CaStrip({ className = "" }: { className?: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const copy = () => {
+    void copyText(TOKEN_CA).then(() => setCopied(true));
+  };
+  return (
+    <div
+      data-testid="ca-strip"
+      className={`flex h-8 w-full min-w-0 items-center gap-1 rounded-full border border-ink/20 bg-white/80 px-1 ${className}`}
+    >
+      <span className="shrink-0 rounded-full bg-ink px-1 py-0.5 text-[8px] font-bold leading-none tracking-wide text-[#FAF6EE]">
+        $HALF
+      </span>
+      <button
+        type="button"
+        data-testid="ca-strip-address"
+        data-full={TOKEN_CA}
+        onClick={copy}
+        className="min-w-0 flex-1 whitespace-nowrap text-left font-mono text-[clamp(10px,2.9vw,13px)] leading-none tracking-[-0.14em] text-ink max-[400px]:tracking-[-0.22em] min-[480px]:tracking-normal"
+      >
+        {TOKEN_CA}
+      </button>
+      <button
+        type="button"
+        data-testid="ca-strip-copy"
+        aria-label={copied ? "Copied" : "Copy contract address"}
+        onClick={copy}
+        className="relative grid h-6 w-6 shrink-0 place-items-center rounded-full bg-ink text-[#FAF6EE]"
+      >
+        {copied ? <span className="absolute -top-5 left-1/2 -translate-x-1/2 rounded-full bg-ink px-1.5 py-0.5 text-[10px] leading-none font-semibold whitespace-nowrap">Copied</span> : null}
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+          <rect x="8" y="8" width="12" height="12" rx="2" />
+          <path d="M4 16V6a2 2 0 0 1 2-2h10" />
+        </svg>
+      </button>
+      <a
+        href={PUMP_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid="ca-strip-pump"
+        aria-label="pump.fun"
+        className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-ink/15 text-[11px] font-bold leading-none text-ink"
+      >
+        ↗
+      </a>
+    </div>
+  );
+}
+
 /** Header chip. The full contract opens in a popover; the downloaded card still prints it. */
 export function HalfChip() {
   const [open, setOpen] = useState(false);

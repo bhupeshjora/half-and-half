@@ -6,7 +6,7 @@ import { Flag, Logo, OnlineDot, OnlineNow } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
 import { BrandRail, FeaturedOpenRibbon, LandingPill, LandingSponsorSlot, RevealSponsor, SHOW_SPONSOR_PLACEMENTS, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
-import { HalfChip, QuietFooter } from "./Support";
+import { CaStrip, HalfChip, QuietFooter } from "./Support";
 import { PromptLangChip } from "./i18n/PromptLangChip";
 import { usePromptText } from "./i18n/usePromptText";
 import { FollowPrompt, FollowXButton, XHeaderLink, XLogo } from "./xFollow";
@@ -211,6 +211,9 @@ export function Landing({
           <PromptLangChip caret />
         </div>
       </header>
+      <div className="mx-auto w-full max-w-lg shrink-0 px-1">
+        <CaStrip />
+      </div>
       <div
         data-testid="landing-hero"
         className={
@@ -501,6 +504,9 @@ export function DrawScreen({
             <PromptLangChip caret={phone} />
             <XHeaderLink className="max-sm:hidden" />
           </div>
+        </div>
+        <div className="mb-1 w-full shrink-0 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)]">
+          <CaStrip />
         </div>
         <header className="shrink-0 sm:mb-1">
           <div data-testid="match-bar" className="flex items-center justify-between gap-2">
@@ -1105,6 +1111,9 @@ export function RevealScreen({
           <Spark className="pointer-events-none absolute top-0 right-0" />
           <p className="text-sm font-semibold text-verm">Draw:</p>
           <p className="font-serif text-[1.65rem] leading-tight font-bold tracking-tight">{shown.text}</p>
+        </div>
+        <div className="mb-2 w-full shrink-0 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)]">
+          <CaStrip />
         </div>
         <div className="flex w-full shrink-0 justify-center">
           <div ref={cardFrameRef} className="relative w-full">

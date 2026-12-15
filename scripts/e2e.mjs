@@ -651,6 +651,33 @@ function assertAdsenseHead(res, html, src, path) {
   }
 }
 
+async function assertCaStrip(page, where) {
+  const ca = "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump";
+  const fit = await page.evaluate(() => {
+    const address = document.querySelector("[data-testid=ca-strip-address]");
+    const strip = document.querySelector("[data-testid=ca-strip]");
+    const style = getComputedStyle(address);
+    const box = strip.getBoundingClientRect();
+    return {
+      text: address.textContent,
+      lines: address.getClientRects().length,
+      overflow: address.scrollWidth > address.clientWidth + 1,
+      fontSize: parseFloat(style.fontSize),
+      whiteSpace: style.whiteSpace,
+      right: box.right,
+      left: box.left,
+      height: box.height,
+      vw: innerWidth,
+    };
+  });
+  if (fit.text !== ca) throw new Error(`${where} strip CA ${fit.text}`);
+  if (fit.lines !== 1 || fit.whiteSpace !== "nowrap") throw new Error(`${where} strip wrapped ${JSON.stringify(fit)}`);
+  if (fit.overflow) throw new Error(`${where} strip clipped ${JSON.stringify(fit)}`);
+  if (fit.fontSize < 9.5) throw new Error(`${where} strip font ${fit.fontSize}`);
+  if (fit.left < -1 || fit.right > fit.vw + 1) throw new Error(`${where} strip offscreen ${JSON.stringify(fit)}`);
+  if (fit.height > 36) throw new Error(`${where} strip tall ${fit.height}`);
+}
+
 async function assertFullAddress(page, where) {
   const fit = await page.evaluate(() => {
     const address = document.querySelector("[data-testid=token-ca-address]");
@@ -685,6 +712,7 @@ async function runContractShots(browser) {
   await page.goto(BASE);
   for (const size of widths) {
     await page.setViewportSize(size);
+    await assertCaStrip(page, `landing ${size.width}`);
     await page.getByTestId("token-ca").click();
     await page.getByTestId("token-ca-address").waitFor();
     await assertFullAddress(page, `landing ${size.width}`);
@@ -734,6 +762,7 @@ async function runContractShots(browser) {
   for (const size of widths) {
     await page.setViewportSize(size);
     await page.waitForTimeout(100);
+    await assertCaStrip(page, `draw ${size.width}`);
     const fit = await page.evaluate(() => {
       const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
       const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
@@ -1211,6 +1240,13 @@ async function runGallery(browser) {
     throw new Error(`375 draw fit ${JSON.stringify(phone)}`);
   }
   await drawing.screenshot({ path: `${ARTIFACTS}/draw-375.png` });
+  await drawing.setViewportSize({ width: 320, height: 568 });
+  const narrowDraw = await fit();
+  if (narrowDraw.overflow > 1 || narrowDraw.doneBottom > narrowDraw.vh + 1 || narrowDraw.above < 8 || narrowDraw.above > 20) {
+    throw new Error(`320 draw fit ${JSON.stringify(narrowDraw)}`);
+  }
+  await assertCaStrip(drawing, "draw 320");
+  await drawing.screenshot({ path: `${ARTIFACTS}/draw-320.png` });
   await drawing.setViewportSize({ width: 390, height: 560 });
   const squat = await fit();
   if (squat.overflow > 1 || squat.doneBottom > squat.vh + 1 || squat.boardH < 48 || squat.above < 8 || squat.above > 20 || squat.below < 4 || squat.below > 28) {
@@ -1246,9 +1282,11 @@ async function runGallery(browser) {
     }
   };
   await cardFit("390");
+  await assertCaStrip(p1, "reveal 390");
   await p1.screenshot({ path: `${ARTIFACTS}/reveal-390x844.png` });
   await p1.setViewportSize({ width: 320, height: 700 });
   await cardFit("320");
+  await assertCaStrip(p1, "reveal 320");
   await p1.screenshot({ path: `${ARTIFACTS}/reveal-320.png` });
   await p1.setViewportSize({ width: 390, height: 844 });
   await p2.getByTestId("home").click();
@@ -1266,6 +1304,7 @@ async function runGallery(browser) {
   await d1.getByTestId("canvas").waitFor({ timeout: 2500 });
   await Promise.all([d1.getByTestId("done").click(), d2.getByTestId("done").click()]);
   await d1.getByTestId("chat").waitFor({ timeout: 8000 });
+  await assertCaStrip(d1, "reveal 1280");
   await d1.screenshot({ path: `${ARTIFACTS}/reveal-1280.png` });
   await wide.close();
   await mate.close();
