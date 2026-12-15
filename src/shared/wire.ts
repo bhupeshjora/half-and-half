@@ -14,7 +14,8 @@ function quantizeUnit(n: number): number {
 }
 
 function colorToken(color: string): number | string {
-  const index = (INK_COLORS as readonly string[]).indexOf(color.toUpperCase());
+  const upper = color.toUpperCase();
+  const index = INK_COLORS.findIndex((ink) => ink.toUpperCase() === upper);
   return index >= 0 ? index : color;
 }
 

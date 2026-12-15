@@ -1,3 +1,4 @@
+import { MORE_PROMPTS } from "./morePrompts.js";
 import { PROMPTS } from "./recipes.js";
 
 /** Prompts a ghost artist can actually draw. Same list the doodle recipes cover. */
@@ -5,7 +6,7 @@ export const GHOST_PROMPTS = PROMPTS;
 
 /**
  * Extra prompts for live human matches. Ghost rounds never use these.
- * Each one is 2–5 words, drawable in 20 seconds, and funny when split in half.
+ * Each one is 2–5 words, drawable in 25 seconds, and funny when split in half.
  */
 const EXTRAS = [
   "a cat in boots",
@@ -433,10 +434,12 @@ const EXTRAS = [
   "a jackrabbit in sneakers",
 ] as const;
 
-const recipeSet = new Set<string>(PROMPTS);
+const seen = new Set<string>(PROMPTS);
 const extras: string[] = [];
-for (const prompt of EXTRAS) {
-  if (!recipeSet.has(prompt)) extras.push(prompt);
+for (const prompt of [...EXTRAS, ...MORE_PROMPTS]) {
+  if (seen.has(prompt)) continue;
+  seen.add(prompt);
+  extras.push(prompt);
 }
 
 /** Every prompt a live human match may draw, including the ghost recipes. */

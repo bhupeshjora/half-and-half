@@ -3,6 +3,7 @@ import { cleanComment } from "../shared/comment.js";
 import { botStrokes, hashSeed } from "../shared/doodles.js";
 import { emptyRecent, pickGhostPrompt, pickMatchPrompt, rememberPrompt, type RecentPrompts } from "../shared/prompts.js";
 import {
+  COMMENT_LIMIT,
   MATCH_TIMEOUT_MS,
   REACTIONS,
   type ReactionEmoji,
@@ -265,7 +266,7 @@ export class Hub {
     if (type === "comment") {
       if (room.phase !== "reveal") return;
       if (room.left.isBot || room.right.isBot) return;
-      if (side.comments >= 3) return;
+      if (side.comments >= COMMENT_LIMIT) return;
       const text = cleanComment(fields.text);
       if (!text) return;
       side.comments += 1;
@@ -546,13 +547,13 @@ export class Hub {
   }
 
   private reveal(room: Room): void {
-    if (room.phase === "reveal") return;
-    this.takeStrokes(room.left);
-    this.takeStrokes(room.right);
+    if (room.phase !== "draw") return;
     room.phase = "reveal";
-    room.revealAt = Date.now();
     clearTimeout(room.timer);
     if (room.botTimer) clearTimeout(room.botTimer);
+    this.takeStrokes(room.left);
+    this.takeStrokes(room.right);
+    room.revealAt = Date.now();
     const humanMatch = !room.left.isBot && !room.right.isBot;
     // Each player already has their own ink. Send only the other half, packed.
     const revealFor = (viewer: Role) =>
@@ -572,8 +573,8 @@ export class Hub {
           strokes: viewer === "right" ? [] : packStrokes(room.right.strokes),
         },
       });
-    this.sendSideRaw(room.left, revealFor("left"), CRITICAL_BUFFER_BYTES);
-    this.sendSideRaw(room.right, revealFor("right"), CRITICAL_BUFFER_BYTES);
+    this.sendIfStillHere(room, room.left, revealFor("left"));
+    this.sendIfStillHere(room, room.right, revealFor("right"));
     const countries = [room.left, room.right].flatMap((side) => (side.isBot ? [] : [side.origin ?? "unknown"]));
     this.onRound?.(humanMatch ? "human" : "bot", countries);
     if (room.left.isBot || room.right.isBot) {
@@ -633,6 +634,14 @@ export class Hub {
     const payload = JSON.stringify(msg);
     this.sendSideRaw(room.left, payload, maxBuffer);
     this.sendSideRaw(room.right, payload, maxBuffer);
+  }
+
+  /** Skip a player who already left this room, so a late reveal cannot pull them back. */
+  private sendIfStillHere(room: Room, side: Side, payload: string): void {
+    if (side.isBot) return;
+    const player = this.players.get(side.id);
+    if (!player || player.roomId !== room.id) return;
+    this.sendRaw(player, payload, CRITICAL_BUFFER_BYTES);
   }
 
   private sendSideRaw(side: Side, payload: string, maxBuffer: number): void {

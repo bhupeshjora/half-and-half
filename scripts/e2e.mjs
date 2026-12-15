@@ -34,6 +34,7 @@ try {
   await runSitePages(browser);
   await runContractShots(browser);
   await runLeaderboardAndLang(browser);
+  await runPromptLang(browser);
   await browser.close();
   console.log("e2e ok");
 } finally {
@@ -364,15 +365,14 @@ async function runChat(browser) {
   };
   await say(p1, "nice halves");
   await p2.getByText("nice halves").waitFor({ timeout: 3000 });
-  await say(p1, "two");
-  await say(p1, "three");
+  for (let i = 2; i <= 10; i++) await say(p1, `note ${i}`);
   await p1.getByText("0 left").waitFor({ timeout: 3000 });
-  if (await p1.getByTestId("chat-input").isEnabled()) throw new Error("input still enabled after 3 comments");
+  if (await p1.getByTestId("chat-input").isEnabled()) throw new Error("input still enabled after 10 comments");
   await say(p2, "see https://example.com");
   await p2.waitForTimeout(300);
   if (await p1.getByText("example.com").count()) throw new Error("link comment was delivered");
   const lines = await p2.getByTestId("chat-line").count();
-  if (lines !== 3) throw new Error(`expected 3 lines on partner, got ${lines}`);
+  if (lines !== 10) throw new Error(`expected 10 lines on partner, got ${lines}`);
   await p1.getByTestId("home").click();
   await p2.getByTestId("partner-left").waitFor({ timeout: 3000 });
   if (await p2.getByTestId("chat-input").isEnabled()) throw new Error("input enabled after partner left");
@@ -423,7 +423,7 @@ async function runFriends(browser) {
   }
   await Promise.all([host.getByTestId("done").click(), guest.getByTestId("done").click()]);
   await host.getByTestId("chat").waitFor({ timeout: 8000 });
-  if ((await host.getByTestId("chat-left").innerText()).trim() !== "3 left") throw new Error("chat did not reset");
+  if ((await host.getByTestId("chat-left").innerText()).trim() !== "10 left") throw new Error("chat did not reset");
   await host.getByTestId("home").click();
   await guest.getByTestId("partner-left").waitFor({ timeout: 3000 });
   if (await guest.getByTestId("rematch").isEnabled()) throw new Error("rematch still enabled after partner left");
@@ -673,6 +673,7 @@ async function runContractShots(browser) {
     { width: 360, height: 640 },
     { width: 375, height: 667 },
     { width: 390, height: 664 },
+    { width: 390, height: 560 },
     { width: 430, height: 800 },
   ];
   const context = await browser.newContext({ viewport: widths[0], deviceScaleFactor: 2 });
@@ -750,6 +751,13 @@ async function runContractShots(browser) {
           if (hit(icon, img.getBoundingClientRect())) hits.push("flag");
         }
       }
+      const swatches = [...document.querySelectorAll("[data-testid=palette] button")].map((el) => el.getBoundingClientRect());
+      const palette = {
+        count: swatches.length,
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        off: swatches.filter((box) => box.left < -1 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1).length,
+        intoCanvas: swatches.filter((box) => box.top < board.bottom - 1 && box.bottom > board.top + 1).length,
+      };
       return {
         address: address.textContent,
         clipped: address.scrollWidth > address.clientWidth + 1,
@@ -762,9 +770,14 @@ async function runContractShots(browser) {
         separated,
         you: document.querySelector("[data-testid=you-label]").innerText,
         hits,
+        palette,
       };
     });
     if (fit.hits.length) throw new Error(`${size.width} X icon overlap ${JSON.stringify(fit.hits)}`);
+    if (fit.palette.count !== 15) throw new Error(`${size.width} palette ${fit.palette.count}`);
+    if (fit.palette.overflow > 1 || fit.palette.off || fit.palette.intoCanvas) {
+      throw new Error(`${size.width} palette fit ${JSON.stringify(fit.palette)}`);
+    }
     if (fit.address !== ca || fit.clipped || fit.lines !== 1) throw new Error(`${size.width} draw CA ${JSON.stringify(fit)}`);
     if (fit.gap < 1) throw new Error(`${size.width} CA covers the canvas ${JSON.stringify(fit)}`);
     if (fit.doneBottom > fit.vh + 1) throw new Error(`${size.width} tools clipped ${JSON.stringify(fit)}`);
@@ -947,6 +960,52 @@ async function runLeaderboardAndLang(browser) {
   console.log("leaderboard and language shots ok");
   await board.close();
   await context.close();
+}
+
+async function runPromptLang(browser) {
+  const context = await browser.newContext({
+    viewport: { width: 375, height: 667 },
+    locale: "ja-JP",
+    extraHTTPHeaders: { "cf-ipcountry": "JP", "accept-language": "ja" },
+  });
+  const page = await context.newPage();
+  await page.goto(BASE);
+  await page.getByTestId("prompt-lang").waitFor();
+  if ((await page.getByTestId("prompt-lang").inputValue()) !== "en") {
+    throw new Error("prompt language was chosen from the browser");
+  }
+  await page.screenshot({ path: `${ARTIFACTS}/landing-375.png` });
+  await page.getByTestId("prompt-lang").selectOption("ar");
+  await page.getByTestId("start").click();
+  await page.getByTestId("prompt").waitFor({ timeout: 2500 });
+  await page.waitForFunction(() => {
+    const node = document.querySelector("[data-testid=prompt] span[lang=ar]");
+    return node && /[\u0600-\u06FF]/.test(node.textContent || "");
+  });
+  const meta = await page.locator("[data-testid=prompt] span").nth(1).evaluate((el) => ({
+    dir: el.getAttribute("dir"),
+    lang: el.getAttribute("lang"),
+  }));
+  if (meta.dir !== "rtl" || meta.lang !== "ar") throw new Error(`arabic prompt ${JSON.stringify(meta)}`);
+  if ((await page.locator("[data-testid=prompt] span").nth(0).innerText()) !== "Draw:") {
+    throw new Error("Draw label was translated");
+  }
+  if ((await page.getByTestId("done").innerText()).trim() !== "Done") throw new Error("Done label was translated");
+  const swatches = await page.locator("[data-testid=palette] button").count();
+  if (swatches !== 15) throw new Error(`palette count ${swatches}`);
+  await page.screenshot({ path: `${ARTIFACTS}/draw-palette-375.png` });
+  await page.getByTestId("done").click();
+  await page.getByTestId("reveal").waitFor({ timeout: 8000 });
+  await page.screenshot({ path: `${ARTIFACTS}/reveal-375.png`, fullPage: true });
+  await context.close();
+
+  const stored = await browser.newContext({ viewport: { width: 375, height: 667 }, locale: "ar-SA" });
+  await stored.addInitScript(() => localStorage.setItem("hh-prompt-lang", "ja"));
+  const again = await stored.newPage();
+  await again.goto(BASE);
+  if ((await again.getByTestId("prompt-lang").inputValue()) !== "ja") throw new Error("stored prompt language was not restored");
+  await stored.close();
+  console.log("prompt language ok");
 }
 
 async function squiggle(page, x0, y0, x1, y1) {

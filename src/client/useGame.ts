@@ -141,6 +141,9 @@ export function useGame() {
           return;
         }
         if (message.type === "reveal") {
+          const current = phaseRef.current;
+          if (current.name !== "draw") return;
+          if (message.roomId && message.roomId !== current.match.roomId) return;
           const reveal = hydrateReveal(message, localStrokes.current);
           localStrokes.current = [];
           setPhase({ name: "reveal", reveal, reactions: [], comments: [], sent: 0, partnerLeft: false, rematch: "idle" });
@@ -273,15 +276,15 @@ export function useGame() {
   }, [send]);
 
   const goHome = useCallback(() => {
-    if (phaseRef.current.name === "lost") {
-      setPhase({ name: "landing" });
+    phaseRef.current = { name: "landing" };
+    setPhase({ name: "landing" });
+    if (phase.name === "lost") {
       connectRef.current();
       return;
     }
     send({ type: "cancel" });
     send({ type: "leave" });
-    setPhase({ name: "landing" });
-  }, [send]);
+  }, [phase.name, send]);
 
   const remaining = (() => {
     if (phase.name !== "draw") return 0;

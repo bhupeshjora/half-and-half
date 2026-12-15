@@ -23,7 +23,23 @@ export const MAX_FILLS = 24;
  */
 export const HALF_ASPECT = 4 / 5;
 
-export const INK_COLORS = ["#1A120B", "#E23A2B", "#F08A12", "#2457E6", "#1F9D55", "#7A3FF2"] as const;
+export const INK_COLORS = [
+  "#1A120B",
+  "#E23A2B",
+  "#F08A12",
+  "#2457E6",
+  "#1F9D55",
+  "#7A3FF2",
+  "#E6B325",
+  "#DB2777",
+  "#0F766E",
+  "#92400E",
+  "#64748B",
+  "#BE185D",
+  "#0369A1",
+  "#65A30D",
+  "#9A3412",
+] as const;
 
 export const BRUSH_SIZES = [0.02, 0.052] as const;
 
@@ -31,7 +47,9 @@ export const REACTIONS = ["😂", "💀", "🔥", "❤️"] as const;
 
 export type ReactionEmoji = (typeof REACTIONS)[number];
 
-export const ROUND_MS = 20_000;
+export const ROUND_MS = 25_000;
+/** Notes each player may send on one shared drawing. */
+export const COMMENT_LIMIT = 10;
 /** How long a lone player waits before a ghost artist takes the other half. */
 export const MATCH_TIMEOUT_MS = 420;
 

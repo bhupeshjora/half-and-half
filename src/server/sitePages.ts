@@ -71,8 +71,8 @@ export const ABOUT_HTML = page(
   `<h1>About <span>Half &amp; Half</span></h1>
   <p class="lede">Half &amp; Half is a drawing game on halfandhalf.art. Two people share one picture. Each of you draws only your half, and neither of you can see the other side until the timer runs out.</p>
   <h2>A round</h2>
-  <p>You get a prompt, a blank half of the card, and 20 seconds. The seam down the middle is the only hint of the other player. Draw with the brushes, fill a shape, erase, undo, or clear your side. When the time is up, both halves are shown together as one card.</p>
-  <p>After the reveal you can react with an emoji, download a PNG, or post the card. If you were paired with another person, you can also leave up to three short notes. Messages that look like links are not delivered, so the chat stays a comment and not an address book.</p>
+  <p>You get a prompt, a blank half of the card, and 25 seconds. The seam down the middle is the only hint of the other player. Draw with the brushes, fill a shape, erase, undo, or clear your side. When the time is up, both halves are shown together as one card. If you both press Done, the reveal starts right away.</p>
+  <p>After the reveal you can react with an emoji, download a PNG, or post the card. If you were paired with another person, you can also leave up to ten short notes. Messages that look like links are not delivered, so the chat stays a comment and not an address book.</p>
   <h2>Strangers and friends</h2>
   <p><strong>Draw with a Stranger</strong> puts you in a queue with whoever else is waiting. You do not make an account, and you do not pick your partner. If nobody is waiting, the round still starts after a brief moment and the other half is drawn for you, so you get a finished card instead of a spinner.</p>
   <p><strong>Play with a friend</strong> opens a private room. You get a short code and an invite link. The round begins when your friend joins. A private room can rematch, so the two of you can draw again without going back to the public queue. The room is unlisted: only someone with the code can enter, and it holds two players.</p>
@@ -80,7 +80,7 @@ export const ABOUT_HTML = page(
     <p>Nothing here asks you to sign up. Pick a country flag if you want one on your half. That choice stays in your browser.</p>
   </div>
   <h2>The prompt bank</h2>
-  <p>Live matches draw from ${PROMPT_COUNT} drawing prompts: animals in odd jobs, objects doing something they should not, small scenes you can suggest in a few strokes. The game remembers prompts you have seen recently so the next card is less likely to repeat. Simple subjects work best. Twenty seconds is enough for a cat in a hat, and not quite enough for a city skyline.</p>
+  <p>Live matches draw from ${PROMPT_COUNT} drawing prompts: animals in odd jobs, objects doing something they should not, small scenes you can suggest in a few strokes. The game remembers prompts you have seen recently so the next card is less likely to repeat. Simple subjects work best. Twenty-five seconds is enough for a cat in a hat, and not quite enough for a city skyline.</p>
   <h2>Tips for a good collab</h2>
   <ul>
     <li>Draw large. Tiny detail disappears when the two halves meet.</li>
@@ -91,7 +91,7 @@ export const ABOUT_HTML = page(
   </ul>
   <h2>Questions</h2>
   <p><strong>Do I need an account?</strong> No. There is no login, email, or password.</p>
-  <p><strong>How long is a drawing?</strong> 20 seconds, then the reveal.</p>
+  <p><strong>How long is a drawing?</strong> 25 seconds, then the reveal. If both players press Done, it ends sooner.</p>
   <p><strong>Can I save the picture?</strong> Yes. Download the PNG from the reveal screen. Posting to X is optional and leaves this site.</p>
   <p><strong>Where do the drawings go?</strong> They live in the round while you are playing. Half &amp; Half does not keep a public gallery. See the <a href="/privacy">privacy policy</a> for what is stored, and the <a href="/terms">terms of use</a> for how to play fairly.</p>
   <h2>Contact and community</h2>
@@ -109,7 +109,7 @@ export const PRIVACY_HTML = page(
   <h2>No account</h2>
   <p>You can play without signing up. We do not ask for your name, email address, phone number, or a password. There is no profile to edit and no friend list stored on the server.</p>
   <h2>What a live round holds</h2>
-  <p>While a round is in progress, the server keeps that room in memory: the prompt, both halves of the drawing, the country flags on the card, and up to three short comments from each person. Comments are capped in length, and anything that looks like a link is dropped.</p>
+  <p>While a round is in progress, the server keeps that room in memory: the prompt, both halves of the drawing, the country flags on the card, and up to ten short comments from each person. Comments are capped in length, and anything that looks like a link is dropped.</p>
   <p>That room state is temporary. It is discarded when the round ends and the players leave, and it is not written into a drawing archive. Restarting the server clears rooms that were only in memory. If you want a copy of a card, download it yourself from the reveal screen. Sharing a card to X, or opening any other outbound link, is your choice and is handled by that other site.</p>
   <h2>On your device</h2>
   <p>If you pick a country flag, the choice is saved in this browser so the next visit can reuse it. We do not receive a separate account record of that choice. The game also remembers recent prompts in the session so it can avoid repeating them.</p>
@@ -135,7 +135,7 @@ export const TERMS_HTML = page(
   <p class="lede">These terms cover the public game at halfandhalf.art. Playing means you agree to them. If you do not, do not use the site.</p>
   <p class="updated">Last updated December 13, 2026.</p>
   <h2>The game</h2>
-  <p>Half &amp; Half lets you draw one half of a card in about 20 seconds, either with a stranger in the public queue or with a friend in a private room. When the public queue is empty, the other half may be drawn for you so the card can still be revealed. We do not promise that a stranger is always waiting, that a private code stays open, or that a round will finish if a connection drops.</p>
+  <p>Half &amp; Half lets you draw one half of a card in about 25 seconds, either with a stranger in the public queue or with a friend in a private room. When the public queue is empty, the other half may be drawn for you so the card can still be revealed. We do not promise that a stranger is always waiting, that a private code stays open, or that a round will finish if a connection drops.</p>
   <h2>Acceptable use</h2>
   <p>Do not draw or write anything illegal. Do not threaten, harass, or abuse another player. Do not create or share sexual content involving minors. Do not use the three-note chat to dump slurs, scams, or anything you would not say if the other person were sitting at the same table.</p>
   <p>Do not attack the service, flood rooms, probe other people’s sessions, or use the site in a way that gets in the way of ordinary play. We may end a session that breaks these rules. There is no separate account to suspend because there are no accounts.</p>

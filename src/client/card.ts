@@ -25,6 +25,8 @@ export type CardData = {
   sponsor?: string;
   /** Baked into the downloaded PNG only, under the drawing. */
   contract?: boolean;
+  /** Prompt text direction. The "Draw:" label stays left to right. */
+  dir?: "ltr" | "rtl";
 };
 
 const PAPER = "#F4EFE4";
@@ -50,6 +52,10 @@ export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: nu
 
   ctx.fillStyle = INK;
   const promptMaxW = CARD_W - 176;
+  const rtl = data.dir === "rtl";
+  ctx.direction = rtl ? "rtl" : "ltr";
+  ctx.textAlign = rtl ? "right" : "left";
+  const promptX = rtl ? CARD_W - 88 : 88;
   let promptSize = 78;
   ctx.font = `700 ${promptSize}px Fraunces, Georgia, serif`;
   let lines = wrap(ctx, data.prompt, promptMaxW);
@@ -59,8 +65,10 @@ export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: nu
     lines = wrap(ctx, data.prompt, promptMaxW);
   }
   lines.forEach((line, index) => {
-    ctx.fillText(line, 88, 148 + index * (promptSize + 6));
+    ctx.fillText(line, promptX, 148 + index * (promptSize + 6));
   });
+  ctx.direction = "ltr";
+  ctx.textAlign = "left";
 
   const frameX = FRAME_X;
   const frameY = FRAME_Y;
@@ -222,7 +230,7 @@ function roundRect(
 
 export function xIntent(prompt: string, leftCountry: string, rightCountry: string): string {
   const text = [
-    "Two strangers. One drawing. 20 seconds.",
+    "Two strangers. One drawing. 25 seconds.",
     "",
     `Draw: ${prompt}`,
     `Left ${flagEmoji(leftCountry)}  ·  Right ${flagEmoji(rightCountry)}`,

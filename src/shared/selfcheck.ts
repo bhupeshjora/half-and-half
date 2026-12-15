@@ -10,6 +10,7 @@ import path from "node:path";
 import express from "express";
 import { WebSocket, WebSocketServer } from "ws";
 import { flagLabel, flagSrc } from "../client/flags.js";
+import { PROMPT_LANGS, resolvePromptLang } from "../client/i18n/promptLang.js";
 import { detectCountry } from "../server/country.js";
 import { COUNTRIES, countryName, flagEmoji, isKnownCountry } from "./countries.js";
 import { Hub, type Socket } from "../server/hub.js";
@@ -32,7 +33,7 @@ import {
 import { botStrokes } from "./doodles.js";
 import { cleanComment } from "./comment.js";
 import { floodFillRGBA } from "./fill.js";
-import { HALF_ASPECT, MAX_FILLS, type Role, type ServerMessage, type Stroke } from "./types.js";
+import { COMMENT_LIMIT, HALF_ASPECT, MAX_FILLS, ROUND_MS, type Role, type ServerMessage, type Stroke } from "./types.js";
 
 function coverage(strokes: Stroke[]) {
   let points = 0;
@@ -67,7 +68,7 @@ if (failures.length) {
 }
 console.log(`doodles ok (${PROMPTS.length} prompts)`);
 
-assert.ok(MATCH_PROMPTS.length >= 350, `prompt bank is ${MATCH_PROMPTS.length}`);
+assert.ok(MATCH_PROMPTS.length >= 790, `prompt bank is ${MATCH_PROMPTS.length}`);
 assert.equal(new Set(MATCH_PROMPTS).size, MATCH_PROMPTS.length);
 for (const prompt of GHOST_PROMPTS) {
   assert.ok((PROMPTS as readonly string[]).includes(prompt), `ghost prompt missing recipe: ${prompt}`);
@@ -150,6 +151,8 @@ const matchedJp = last(japan, "matched");
 const matchedZa = last(africa, "matched");
 assert.ok(matchedJp && matchedJp.type === "matched");
 assert.ok(matchedZa && matchedZa.type === "matched");
+assert.equal(ROUND_MS, 25_000);
+assert.equal(matchedJp.durationMs, 250);
 assert.equal(matchedJp.prompt, matchedZa.prompt);
 assert.notEqual(matchedJp.role, matchedZa.role);
 assert.equal(matchedJp.you.country === "JP" ? matchedJp.partner.country : matchedJp.you.country, "ZA");
@@ -203,10 +206,11 @@ hub.handle(za, { type: "comment", text: "  hello\nthere " });
 hub.handle(za, { type: "comment", text: "see https://nope.test" });
 const jpNotes = japan.sent.filter((msg) => msg.type === "comment");
 const zaNotes = africa.sent.filter((msg) => msg.type === "comment");
-assert.equal(jpNotes.length, 4);
-assert.equal(zaNotes.length, 4);
+assert.equal(jpNotes.length, 5);
+assert.equal(zaNotes.length, 5);
 assert.equal(jpNotes[0]?.type === "comment" && jpNotes[0].text, "one");
-assert.equal(zaNotes[3]?.type === "comment" && zaNotes[3].text, "hello there");
+assert.equal(jpNotes[3]?.type === "comment" && jpNotes[3].text, "four");
+assert.equal(zaNotes[4]?.type === "comment" && zaNotes[4].text, "hello there");
 assert.equal(jpNotes.some((msg) => msg.type === "comment" && msg.text.includes("http")), false);
 hub.handle(jp, { type: "leave" });
 const gone = last(africa, "partner_left");
@@ -230,6 +234,68 @@ assert.ok(botInk && botInk.length > 5);
 
 hub.stop();
 console.log("matchmaking ok");
+
+{
+  const timed = new Hub(40, ROUND_MS);
+  const leftSock = new Fake();
+  const rightSock = new Fake();
+  const leftId = timed.connect(leftSock, "US");
+  const rightId = timed.connect(rightSock, "FR");
+  timed.handle(leftId, { type: "queue" });
+  timed.handle(rightId, { type: "queue" });
+  const matched = last(leftSock, "matched");
+  assert.ok(matched && matched.type === "matched");
+  assert.equal(matched.durationMs, 25_000);
+  timed.handle(leftId, { type: "done" });
+  assert.equal(leftSock.sent.filter((msg) => msg.type === "reveal").length, 0);
+  assert.equal(rightSock.sent.some((msg) => msg.type === "partner_done"), true);
+  const started = Date.now();
+  timed.handle(rightId, { type: "done" });
+  assert.ok(Date.now() - started < 500);
+  assert.equal(leftSock.sent.filter((msg) => msg.type === "reveal").length, 1);
+  assert.equal(rightSock.sent.filter((msg) => msg.type === "reveal").length, 1);
+  timed.stop();
+}
+
+{
+  const race = new Hub(40, 40);
+  const leftSock = new Fake();
+  const rightSock = new Fake();
+  const leftId = race.connect(leftSock, "US");
+  const rightId = race.connect(rightSock, "JP");
+  race.handle(leftId, { type: "queue" });
+  race.handle(rightId, { type: "queue" });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  race.handle(leftId, { type: "done" });
+  race.handle(rightId, { type: "done" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(leftSock.sent.filter((msg) => msg.type === "reveal").length, 1);
+  assert.equal(rightSock.sent.filter((msg) => msg.type === "reveal").length, 1);
+  race.stop();
+  console.log("both-done skip ok");
+}
+
+{
+  const chatHub = new Hub(40, 80);
+  const leftSock = new Fake();
+  const rightSock = new Fake();
+  const leftId = chatHub.connect(leftSock, "US");
+  const rightId = chatHub.connect(rightSock, "DE");
+  chatHub.handle(leftId, { type: "queue" });
+  chatHub.handle(rightId, { type: "queue" });
+  chatHub.handle(leftId, { type: "done" });
+  chatHub.handle(rightId, { type: "done" });
+  const role = last(leftSock, "reveal");
+  assert.ok(role && role.type === "reveal");
+  for (let i = 0; i < COMMENT_LIMIT + 1; i++) chatHub.handle(leftId, { type: "comment", text: `note ${i}` });
+  const mine = leftSock.sent.filter((msg) => msg.type === "comment" && msg.role === role.role);
+  assert.equal(COMMENT_LIMIT, 10);
+  assert.equal(mine.length, 10);
+  assert.equal(mine[0]?.type === "comment" && mine[0].text, "note 0");
+  assert.equal(mine[9]?.type === "comment" && mine[9].text, "note 9");
+  chatHub.stop();
+  console.log("comment limit ok");
+}
 
 const friends = new Hub(40, 250);
 const hostSock = new Fake();
@@ -1342,13 +1408,14 @@ const cardSrc = await readFile(path.resolve("src/client/card.ts"), "utf8");
 assert.match(cardSrc, /loadFlag/);
 assert.match(cardSrc, /fillText\(flagLabel\(code\)/);
 assert.equal(existsSync(path.resolve("src/client/i18n/locale.ts")), false);
-assert.equal(existsSync(path.resolve("src/client/i18n")), false);
+assert.equal(existsSync(path.resolve("src/client/i18n/promptLang.ts")), true);
 assert.equal(landingSrc.includes("useLocale"), false);
-assert.equal(landingSrc.includes("i18n"), false);
+assert.equal(landingSrc.includes("cf-ipcountry"), false);
+assert.equal(landingSrc.includes("navigator.language"), false);
 assert.equal(landingSrc.includes("{row.flag}"), false);
 assert.equal(landingSrc.includes("lang-toggle"), false);
 assert.match(landingSrc, /<Flag code=\{row\.code\}/);
-assert.match(landingSrc, /Draw: \{englishPrompt\}/);
+assert.match(landingSrc, /<span>Draw:<\/span>/);
 assert.match(landingSrc, /FollowXButton/);
 assert.match(landingSrc, /<FollowPrompt \/>/);
 const followSrc = await readFile(path.resolve("src/client/xFollow.tsx"), "utf8");
@@ -1362,4 +1429,23 @@ const drawSrc = landingSrc.slice(landingSrc.indexOf("export function DrawScreen"
 assert.equal(drawSrc.includes("FollowPrompt"), false);
 assert.match(drawSrc, /XHeaderLink/);
 assert.match(drawSrc, /<Flag code=\{match\.you\.country\}/);
+assert.equal(resolvePromptLang(null), "en");
+assert.equal(resolvePromptLang(""), "en");
+assert.equal(resolvePromptLang("JP"), "en");
+assert.equal(resolvePromptLang("ja-JP"), "en");
+assert.equal(resolvePromptLang("ja"), "ja");
+assert.equal(resolvePromptLang("ar"), "ar");
+assert.equal(PROMPT_LANGS.find((lang) => lang.id === "ar")?.dir, "rtl");
+const promptLangSrc = await readFile(path.resolve("src/client/i18n/promptLang.ts"), "utf8");
+assert.equal(promptLangSrc.includes("cf-ipcountry"), false);
+assert.equal(promptLangSrc.includes("navigator"), false);
+assert.equal(promptLangSrc.includes("accept-language"), false);
+assert.match(promptLangSrc, /import\("\.\/prompts\/ja\.json"\)/);
+for (const lang of ["ja", "ar", "ko", "tr", "es", "pt", "fr", "de", "id"]) {
+  const pack = JSON.parse(await readFile(path.resolve(`src/client/i18n/prompts/${lang}.json`), "utf8")) as Record<string, string>;
+  for (const prompt of MATCH_PROMPTS) {
+    assert.equal(typeof pack[prompt], "string", `${lang} missing ${prompt}`);
+    assert.ok(pack[prompt].trim().length > 0, `${lang} empty ${prompt}`);
+  }
+}
 console.log("english and flags ok");
