@@ -26,8 +26,8 @@ function CheckIcon() {
 
 function ChevronDown() {
   return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3 w-3 shrink-0 text-ink/60">
-      <path d="M4 6.5 8 10.5 12 6.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3 w-3 shrink-0 overflow-visible text-ink/60">
+      <path d="M4.25 6 8 9.75 11.75 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

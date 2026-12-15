@@ -620,8 +620,19 @@ export function DrawScreen({
               onClick={() => setMore((value) => !value)}
               className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-ink/20 bg-white"
             >
-              <svg viewBox="0 0 16 16" aria-hidden="true" className={`h-4 w-4 transition ${more ? "rotate-180" : ""}`}>
-                <path d="M4 6.5 8 10.5 12 6.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                className={`h-4 w-4 origin-center overflow-visible transition-transform duration-200 ease-out ${more ? "rotate-180" : ""}`}
+              >
+                <path
+                  d="M6 9.25 12 15.25 18 9.25"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
               </svg>
             </button>
           </div>
@@ -846,7 +857,7 @@ function Timer({ seconds, progress, urgent }: { seconds: number; progress: numbe
 
 function PenIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 20l4.5-1.2L19 8.3 15.7 5 5.2 15.5 4 20z" />
       <path d="M13.5 7.2 16.8 10.5" />
     </svg>
@@ -855,9 +866,9 @@ function PenIcon() {
 
 function RedoIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M15 14l5-5-5-5" />
-      <path d="M20 9H11a7 7 0 1 0 0 14h2" />
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M15.5 6.5 19.5 10.5 15.5 14.5" />
+      <path d="M19.5 10.5H12a5 5 0 1 0 0 10h1.25" />
     </svg>
   );
 }
@@ -888,7 +899,7 @@ function ToolButton({
 
 function BucketIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M14 5l5 5" />
       <path d="M4 14.5 12.5 6l5 5L9 19.5H4v-5z" />
       <path d="M16 19c1.2 1.4 3.2 1.4 4 0 0-1.2-2-2-2-2s-2 .8-2 2z" />
@@ -898,7 +909,7 @@ function BucketIcon() {
 
 function EraserIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 16l8-8 6 6-6 6H8L4 16z" />
       <path d="M9 20h11" />
     </svg>
@@ -907,19 +918,19 @@ function EraserIcon() {
 
 function UndoIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M9 14L4 9l5-5" />
-      <path d="M4 9h9a7 7 0 1 1 0 14h-2" />
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8.5 6.5 4.5 10.5 8.5 14.5" />
+      <path d="M4.5 10.5H12a5 5 0 1 1 0 10H10.75" />
     </svg>
   );
 }
 
 function ClearIcon() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M4 7h16" />
-      <path d="M9 7V5h6v2" />
-      <path d="M7 7l1 13h8l1-13" />
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 7h14" />
+      <path d="M9 7V5.5h6V7" />
+      <path d="M7.5 7l.8 12h7.4l.8-12" />
     </svg>
   );
 }
