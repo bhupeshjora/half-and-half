@@ -1,14 +1,14 @@
 export const PROMPT_LANGS = [
-  { id: "en", label: "English", dir: "ltr" },
-  { id: "ja", label: "日本語", dir: "ltr" },
-  { id: "ar", label: "العربية", dir: "rtl" },
-  { id: "ko", label: "한국어", dir: "ltr" },
-  { id: "tr", label: "Türkçe", dir: "ltr" },
-  { id: "es", label: "Español", dir: "ltr" },
-  { id: "pt", label: "Português", dir: "ltr" },
-  { id: "fr", label: "Français", dir: "ltr" },
-  { id: "de", label: "Deutsch", dir: "ltr" },
-  { id: "id", label: "Indonesia", dir: "ltr" },
+  { id: "en", code: "EN", label: "English", dir: "ltr" },
+  { id: "ja", code: "JA", label: "日本語", dir: "ltr" },
+  { id: "ar", code: "AR", label: "العربية", dir: "rtl" },
+  { id: "ko", code: "KO", label: "한국어", dir: "ltr" },
+  { id: "tr", code: "TR", label: "Türkçe", dir: "ltr" },
+  { id: "es", code: "ES", label: "Español", dir: "ltr" },
+  { id: "pt", code: "PT", label: "Português", dir: "ltr" },
+  { id: "fr", code: "FR", label: "Français", dir: "ltr" },
+  { id: "de", code: "DE", label: "Deutsch", dir: "ltr" },
+  { id: "id", code: "ID", label: "Bahasa Indonesia", dir: "ltr" },
 ] as const;
 
 export type PromptLang = (typeof PROMPT_LANGS)[number]["id"];
@@ -30,20 +30,33 @@ export function promptDir(lang: PromptLang): "ltr" | "rtl" {
   return PROMPT_LANGS.find((item) => item.id === lang)?.dir ?? "ltr";
 }
 
+const listeners = new Set<() => void>();
+let storedLang: PromptLang | null = null;
+
+export function subscribePromptLang(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export function readPromptLang(): PromptLang {
+  if (storedLang) return storedLang;
+  if (typeof localStorage === "undefined") return "en";
   try {
-    return resolvePromptLang(localStorage.getItem(PROMPT_LANG_KEY));
+    storedLang = resolvePromptLang(localStorage.getItem(PROMPT_LANG_KEY));
   } catch {
-    return "en";
+    storedLang = "en";
   }
+  return storedLang;
 }
 
 export function writePromptLang(lang: PromptLang): void {
+  storedLang = lang;
   try {
     localStorage.setItem(PROMPT_LANG_KEY, lang);
   } catch {
     /* private mode */
   }
+  for (const listener of listeners) listener();
 }
 
 type Pack = Record<string, string>;

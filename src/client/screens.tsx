@@ -7,7 +7,8 @@ import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
 import { BrandRail, FeaturedOpenRibbon, LandingPill, LandingSponsorSlot, RevealOpenSpot, RevealSponsor, SHOW_SPONSOR_PLACEMENTS, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
 import { QuietFooter, TokenCaPill } from "./Support";
-import { usePromptLang, usePromptText } from "./i18n/usePromptText";
+import { PromptLangChip } from "./i18n/PromptLangChip";
+import { usePromptText } from "./i18n/usePromptText";
 import { FollowPrompt, FollowUpdatesLink, FollowXButton, XHeaderLink } from "./xFollow";
 import type { ChatLine, Floater, Phase } from "./useGame";
 
@@ -182,13 +183,13 @@ export function Landing({
       </div>
       <header
         data-testid="landing-header"
-        className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 py-1.5 sm:px-8"
+        className="relative z-30 flex shrink-0 flex-nowrap items-center justify-between gap-1.5 px-3 py-1.5 sm:px-8"
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
           <Logo onHome={onHome} />
           <XHeaderLink />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1">
           <span
             data-testid="your-flag"
             className="inline-flex items-center"
@@ -197,6 +198,7 @@ export function Landing({
             <Flag code={country} className="h-5 w-7" />
           </span>
           <OnlinePill count={online} />
+          <PromptLangChip />
         </div>
       </header>
       <div
@@ -240,7 +242,6 @@ export function Landing({
               {notice}
             </p>
           )}
-          <PromptLanguagePicker />
           <FollowXButton className="mt-2" />
           <LandingPodium />
           <p className="mt-2 text-xs font-medium tracking-wide text-ink/45 sm:mt-3">No signup · Instant</p>
@@ -256,28 +257,6 @@ export function Landing({
       <QuietFooter showOpenCredit />
       {friendOpen && <FriendDialog onClose={() => setFriendOpen(false)} onCreate={onFriend} onJoin={onJoin} />}
     </main>
-  );
-}
-
-function PromptLanguagePicker() {
-  const { lang, setLang, options } = usePromptLang();
-  return (
-    <label className="mt-2 flex h-9 w-full max-w-sm items-center justify-between gap-2 rounded-full border border-ink/15 bg-white px-3 text-xs font-semibold">
-      <span className="shrink-0 text-ink/55">Prompts</span>
-      <select
-        data-testid="prompt-lang"
-        aria-label="Prompt language"
-        value={lang}
-        onChange={(event) => setLang(event.target.value)}
-        className="min-w-0 max-w-[12rem] truncate bg-transparent text-right font-semibold outline-none"
-      >
-        {options.map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 
@@ -438,12 +417,17 @@ export function DrawScreen({
       <div className="flex min-h-0 w-full flex-1 justify-center">
       <div
         data-testid="draw-column"
-        className="flex max-h-full w-full min-w-0 flex-col [container-type:inline-size]"
+        className="flex max-h-full w-full min-w-0 flex-col @container [container-type:inline-size]"
         style={{ width: `min(100%, 42rem, calc((100dvh - 23.25rem) * ${HALF_ASPECT}))` }}
       >
         <div className="mb-1 flex shrink-0 items-center justify-between gap-1.5">
           <Logo onHome={onHome} />
-          <XHeaderLink />
+          <div className="flex shrink-0 items-center gap-1">
+            <div className="hidden @[240px]:block">
+              <PromptLangChip />
+            </div>
+            <XHeaderLink />
+          </div>
         </div>
         <header className="mb-1 shrink-0">
           <div data-testid="match-bar" className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -774,9 +758,12 @@ export function RevealScreen({
     >
       <SponsorRibbon />
       <div className="mx-auto flex w-full max-w-lg shrink-0 flex-col items-center">
-        <div className="mb-1 flex w-full shrink-0 items-center justify-between gap-2">
+        <div className="relative z-30 mb-1 flex w-full shrink-0 items-center justify-between gap-2">
           <Logo onHome={onHome} />
-          <XHeaderLink />
+          <div className="flex shrink-0 items-center gap-1">
+            <PromptLangChip />
+            <XHeaderLink />
+          </div>
         </div>
         <div className="mb-2 shrink-0">
           <TokenCaPill compact />
@@ -989,9 +976,12 @@ export function InviteScreen({ code, onCancel, onHome }: { code: string; onCance
   return (
     <main className="flex h-dvh flex-col overflow-hidden px-5 pt-[max(1rem,env(safe-area-inset-top))]">
       <SponsorRibbon />
-      <div className="flex items-center justify-between gap-2">
+      <div className="relative z-30 flex items-center justify-between gap-2">
         <Logo onHome={onHome} />
-        <XHeaderLink />
+        <div className="flex shrink-0 items-center gap-1">
+          <PromptLangChip />
+          <XHeaderLink />
+        </div>
       </div>
       <div className="flex flex-1 flex-col items-center justify-center text-center">
         <h1 className="font-serif text-4xl leading-none tracking-tight sm:text-5xl">Play with a friend</h1>
@@ -1037,9 +1027,12 @@ export function LostScreen({ onHome }: { onHome: () => void }) {
   return (
     <main className="flex h-dvh flex-col overflow-hidden px-6 pt-[max(1.25rem,env(safe-area-inset-top))]">
       <SponsorRibbon />
-      <div className="flex items-center justify-between gap-2">
+      <div className="relative z-30 flex items-center justify-between gap-2">
         <Logo onHome={onHome} />
-        <XHeaderLink />
+        <div className="flex shrink-0 items-center gap-1">
+          <PromptLangChip />
+          <XHeaderLink />
+        </div>
       </div>
       <div className="grid flex-1 place-items-center text-center">
         <div>

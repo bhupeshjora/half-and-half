@@ -52,13 +52,17 @@ export function OnlinePill({ count }: { count: number | null }) {
   return (
     <p
       data-testid="online"
-      className="inline-flex items-center gap-2 rounded-full border border-ink/15 bg-white/80 px-3 py-1.5 text-sm font-medium"
+      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-ink/15 bg-white/80 px-1.5 text-[11px] font-medium sm:gap-1.5 sm:px-2.5 sm:text-sm"
     >
-      <span className="relative flex h-2 w-2">
+      <span className="relative flex h-2 w-2 shrink-0">
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#1F9D55] opacity-60" />
         <span className="relative h-2 w-2 rounded-full bg-[#1F9D55]" />
       </span>
-      {count === null ? "online" : `${count} online`}
+      {count !== null ? <span aria-hidden="true">{count}</span> : null}
+      <span className="hidden sm:inline" aria-hidden="true">
+        online
+      </span>
+      <span className="sr-only">{count === null ? "online" : `${count} online`}</span>
     </p>
   );
 }

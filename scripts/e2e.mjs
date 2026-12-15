@@ -699,9 +699,19 @@ async function runContractShots(browser) {
       if (!icon) hits.push("missing");
       else {
         if (icon.right > innerWidth + 1 || icon.left < -1 || icon.top < -1) hits.push("offscreen");
-        for (const id of ["token-ca", "your-flag", "online", "home"]) {
+        for (const id of ["token-ca", "your-flag", "online", "home", "prompt-lang"]) {
           if (hit(icon, rect(id))) hits.push(id);
         }
+      }
+      const chip = rect("prompt-lang");
+      const logo = rect("home");
+      if (!chip) hits.push("chip-missing");
+      else {
+        if (chip.right > innerWidth + 1 || chip.left < -1) hits.push("chip-offscreen");
+        for (const id of ["home", "x-header", "your-flag", "online", "token-ca"]) {
+          if (hit(chip, rect(id))) hits.push(`chip-${id}`);
+        }
+        if (logo && Math.abs(logo.top - chip.top) > 6) hits.push("header-wrap");
       }
       return { hits, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
     });
@@ -971,11 +981,16 @@ async function runPromptLang(browser) {
   const page = await context.newPage();
   await page.goto(BASE);
   await page.getByTestId("prompt-lang").waitFor();
-  if ((await page.getByTestId("prompt-lang").inputValue()) !== "en") {
+  if (!(await page.getByTestId("prompt-lang").innerText()).includes("EN")) {
     throw new Error("prompt language was chosen from the browser");
   }
-  await page.screenshot({ path: `${ARTIFACTS}/landing-375.png` });
-  await page.getByTestId("prompt-lang").selectOption("ar");
+  await page.screenshot({ path: `${ARTIFACTS}/landing-375-lang-closed.png` });
+  await page.getByTestId("prompt-lang").click();
+  await page.getByRole("option", { name: "Bahasa Indonesia" }).waitFor();
+  if ((await page.getByRole("option").count()) !== 10) throw new Error("language menu is not the full list");
+  await page.screenshot({ path: `${ARTIFACTS}/landing-375-lang-open.png` });
+  await page.getByRole("option", { name: "العربية" }).click();
+  if (!(await page.getByTestId("prompt-lang").innerText()).includes("AR")) throw new Error("chip did not switch to AR");
   await page.getByTestId("start").click();
   await page.getByTestId("prompt").waitFor({ timeout: 2500 });
   await page.waitForFunction(() => {
@@ -1003,8 +1018,43 @@ async function runPromptLang(browser) {
   await stored.addInitScript(() => localStorage.setItem("hh-prompt-lang", "ja"));
   const again = await stored.newPage();
   await again.goto(BASE);
-  if ((await again.getByTestId("prompt-lang").inputValue()) !== "ja") throw new Error("stored prompt language was not restored");
+  if (!(await again.getByTestId("prompt-lang").innerText()).includes("JA")) throw new Error("stored prompt language was not restored");
   await stored.close();
+
+  const narrow = await browser.newContext({ viewport: { width: 320, height: 568 } });
+  const phone = await narrow.newPage();
+  await phone.goto(BASE);
+  await phone.getByTestId("prompt-lang").waitFor();
+  await phone.screenshot({ path: `${ARTIFACTS}/landing-320-lang-closed.png` });
+  await phone.getByTestId("prompt-lang").click();
+  await phone.getByRole("option", { name: "English" }).waitFor();
+  await phone.screenshot({ path: `${ARTIFACTS}/landing-320-lang-open.png` });
+  const narrowFit = await phone.evaluate(() => {
+    const ids = ["home", "x-header", "your-flag", "online", "prompt-lang"];
+    const boxes = ids.map((id) => {
+      const el = document.querySelector(`[data-testid=${id}]`);
+      const box = el.getBoundingClientRect();
+      return { id, top: box.top, bottom: box.bottom, left: box.left, right: box.right };
+    });
+    const hits = [];
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i];
+        const b = boxes[j];
+        const separated = a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5 || a.right <= b.left + 0.5 || b.right <= a.left + 0.5;
+        if (!separated) hits.push(`${a.id} ∩ ${b.id}`);
+      }
+    }
+    return {
+      hits,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      wrapped: Math.abs(boxes[0].top - boxes[4].top) > 6,
+    };
+  });
+  if (narrowFit.hits.length || narrowFit.overflow > 1 || narrowFit.wrapped) {
+    throw new Error(`320 header ${JSON.stringify(narrowFit)}`);
+  }
+  await narrow.close();
   console.log("prompt language ok");
 }
 
