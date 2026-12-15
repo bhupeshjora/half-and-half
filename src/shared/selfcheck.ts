@@ -1429,7 +1429,7 @@ assert.match(followSrc, /Follow for updates/);
 const drawSrc = landingSrc.slice(landingSrc.indexOf("export function DrawScreen"), landingSrc.indexOf("export function RevealScreen"));
 assert.equal(drawSrc.includes("FollowPrompt"), false);
 assert.match(drawSrc, /<ScreenHeader /);
-assert.match(landingSrc, /function ScreenHeader[\s\S]*OnlineDot[\s\S]*HalfChip[\s\S]*PromptLangChip[\s\S]*XHeaderLink/);
+assert.match(landingSrc, /function ScreenHeader[\s\S]*your-flag[\s\S]*OnlineDot[\s\S]*PromptLangChip[\s\S]*XHeaderLink/);
 assert.match(drawSrc, /match\.you\.country/);
 assert.equal(resolvePromptLang(null), "en");
 assert.equal(resolvePromptLang(""), "en");

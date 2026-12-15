@@ -272,19 +272,17 @@ async function runToken(browser) {
   const page = await context.newPage();
   await page.goto(BASE);
   await page.getByTestId("start").waitFor();
-  const shown = await page.getByTestId("token-ca").innerText();
-  if (!shown.includes("$HALF")) throw new Error(`token label missing: ${shown}`);
-  const title = await page.getByTestId("token-ca").getAttribute("title");
+  const shown = await page.getByTestId("ca-strip-address").innerText();
+  if (shown !== ca) throw new Error(`strip CA mismatch: ${shown}`);
+  const title = await page.getByTestId("ca-strip-address").getAttribute("data-full");
   if (title !== ca) throw new Error(`title CA mismatch: ${title}`);
-  await page.getByTestId("token-ca").click();
-  await page.getByTestId("token-ca-address").waitFor();
-  const pump = page.getByTestId("pump-fun");
+  const pump = page.getByTestId("ca-strip-pump");
   if ((await pump.getAttribute("href")) !== `https://pump.fun/coin/${ca}`) throw new Error("pump url mismatch");
   if ((await pump.getAttribute("target")) !== "_blank") throw new Error("pump target mismatch");
   const rel = await pump.getAttribute("rel");
   if (!rel?.includes("noopener") || !rel.includes("noreferrer")) throw new Error(`pump rel mismatch: ${rel}`);
   const fit = await page.evaluate(() => {
-    const pill = document.querySelector("[data-testid=token-ca]");
+    const pill = document.querySelector("[data-testid=ca-strip]");
     const box = pill.getBoundingClientRect();
     return {
       position: getComputedStyle(pill).position,
@@ -296,7 +294,7 @@ async function runToken(browser) {
   if (fit.position === "fixed" || fit.position === "absolute") throw new Error(`token pill out of flow ${fit.position}`);
   if (fit.top < 0) throw new Error(`token pill clipped ${JSON.stringify(fit)}`);
   if (fit.scrollWidth > fit.clientWidth + 1) throw new Error(`horizontal overflow ${JSON.stringify(fit)}`);
-  await page.getByTestId("copy-ca").click();
+  await page.getByTestId("ca-strip-copy").click();
   await page.getByText("Copied").waitFor();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   if (copied !== ca) throw new Error(`copied ${copied}`);
@@ -304,16 +302,16 @@ async function runToken(browser) {
   await page.getByTestId("start").click();
   await page.getByTestId("canvas").waitFor({ timeout: 2500 });
   const drawFit = await page.evaluate(() => {
-    const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
+    const pill = document.querySelector("[data-testid=ca-strip]").getBoundingClientRect();
     const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
     const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
     const you = document.querySelector("[data-testid=you-label]").getBoundingClientRect();
     const partner = document.querySelector("[data-testid=partner-status]").getBoundingClientRect();
     const separated = you.bottom <= partner.top + 0.5 || partner.bottom <= you.top + 0.5 || you.right <= partner.left + 0.5 || partner.right <= you.left + 0.5;
     return {
-      address: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
+      address: document.querySelector("[data-testid=ca-strip-address]").getAttribute("data-full"),
       clipped: false,
-      title: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
+      title: document.querySelector("[data-testid=ca-strip-address]").getAttribute("data-full"),
       pillBottom: pill.bottom,
       boardTop: board.top,
       doneBottom: done.bottom,
@@ -334,12 +332,12 @@ async function runToken(browser) {
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
   const revealFit = await page.evaluate(() => {
-    const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
+    const pill = document.querySelector("[data-testid=ca-strip]").getBoundingClientRect();
     const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
     return {
-      address: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
+      address: document.querySelector("[data-testid=ca-strip-address]").getAttribute("data-full"),
       clipped: false,
-      title: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
+      title: document.querySelector("[data-testid=ca-strip-address]").getAttribute("data-full"),
       pillBottom: pill.bottom,
       cardTop: card.top,
     };
@@ -551,7 +549,7 @@ async function runLandingOverlap(browser) {
           hits.push(`${a.id} ∩ ${b.id}`);
         }
       }
-      const pinned = ["landing-top", "landing-header", "landing-hero", "landing-footer", "token-ca", "open-ribbon", "open-landing", "open-footer"]
+      const pinned = ["landing-top", "landing-header", "landing-hero", "landing-footer", "ca-strip", "open-ribbon", "open-landing", "open-footer"]
         .flatMap((id) => {
           const el = document.querySelector(`[data-testid=${id}]`);
           if (!el) return [];
@@ -698,25 +696,6 @@ async function assertCaStrip(page, where) {
   if (fit.height > 36) throw new Error(`${where} strip tall ${fit.height}`);
 }
 
-async function assertFullAddress(page, where) {
-  const fit = await page.evaluate(() => {
-    const address = document.querySelector("[data-testid=token-ca-address]");
-    const rect = address.getBoundingClientRect();
-    const style = getComputedStyle(address);
-    return {
-      text: address.getAttribute("data-full"),
-      clipped: address.getClientRects().length !== 1,
-      lines: address.getClientRects().length,
-      whiteSpace: style.whiteSpace,
-      right: rect.right,
-      vw: innerWidth,
-    };
-  });
-  if (fit.text !== "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump") throw new Error(`${where} CA text ${fit.text}`);
-  if (fit.lines < 1) throw new Error(`${where} CA not visible ${JSON.stringify(fit)}`);
-  if (fit.right > fit.vw + 1) throw new Error(`${where} CA past the viewport ${JSON.stringify(fit)}`);
-}
-
 async function runContractShots(browser) {
   const ca = "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump";
   const widths = [
@@ -733,10 +712,6 @@ async function runContractShots(browser) {
   for (const size of widths) {
     await page.setViewportSize(size);
     await assertCaStrip(page, `landing ${size.width}`);
-    await page.getByTestId("token-ca").click();
-    await page.getByTestId("token-ca-address").waitFor();
-    await assertFullAddress(page, `landing ${size.width}`);
-    await page.keyboard.press("Escape");
     const chrome = await page.evaluate(() => {
       function rect(id) {
         const el = document.querySelector(`[data-testid=${id}]`);
@@ -753,7 +728,7 @@ async function runContractShots(browser) {
       if (!icon) hits.push("missing");
       else {
         if (icon.right > innerWidth + 1 || icon.left < -1 || icon.top < -1) hits.push("offscreen");
-        for (const id of ["token-ca", "online-compact", "home", "prompt-lang"]) {
+        for (const id of ["your-flag", "online-compact", "home", "prompt-lang"]) {
           if (hit(icon, rect(id))) hits.push(id);
         }
       }
@@ -762,7 +737,7 @@ async function runContractShots(browser) {
       if (!chip) hits.push("chip-missing");
       else {
         if (chip.right > innerWidth + 1 || chip.left < -1) hits.push("chip-offscreen");
-        for (const id of ["home", "x-header", "online-compact", "token-ca"]) {
+        for (const id of ["home", "x-header", "your-flag", "online-compact"]) {
           if (hit(chip, rect(id))) hits.push(`chip-${id}`);
         }
         const mid = (box) => (box.top + box.bottom) / 2;
@@ -784,7 +759,7 @@ async function runContractShots(browser) {
     await page.waitForTimeout(100);
     await assertCaStrip(page, `draw ${size.width}`);
     const fit = await page.evaluate(() => {
-      const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
+      const pill = document.querySelector("[data-testid=ca-strip]").getBoundingClientRect();
       const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
       const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
       const you = document.querySelector("[data-testid=you-label]").getBoundingClientRect();
@@ -809,7 +784,7 @@ async function runContractShots(browser) {
       if (!icon) hits.push("missing");
       else {
         if (icon.right > innerWidth + 1 || icon.left < -1) hits.push("offscreen");
-        for (const id of ["token-ca", "you-label", "partner-status", "you-flag"]) {
+        for (const id of ["prompt-lang", "you-label", "partner-status", "you-flag"]) {
           if (hit(icon, rect(id))) hits.push(id);
         }
         for (const img of document.querySelectorAll("[data-testid=match-bar] img")) {
@@ -824,7 +799,7 @@ async function runContractShots(browser) {
         intoCanvas: swatches.filter((box) => box.top < board.bottom - 1 && box.bottom > board.top + 1).length,
       };
       return {
-        address: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
+        address: document.querySelector("[data-testid=ca-strip-address]").getAttribute("data-full"),
         clipped: false,
         lines: 1,
         gap: board.top - pill.bottom,
@@ -855,11 +830,8 @@ async function runContractShots(browser) {
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
   await page.waitForTimeout(400);
-  await page.getByTestId("token-ca").click();
-  await assertFullAddress(page, "reveal 390");
-  await page.keyboard.press("Escape");
   const reveal = await page.evaluate(() => {
-    const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
+    const pill = document.querySelector("[data-testid=ca-strip]").getBoundingClientRect();
     const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
     return { gap: card.top - pill.bottom, pillTop: pill.top, vh: innerHeight };
   });
@@ -1103,7 +1075,7 @@ async function runPromptLang(browser) {
   await phone.getByRole("option", { name: "English" }).waitFor();
   await phone.screenshot({ path: `${ARTIFACTS}/landing-320-lang-open.png` });
   const narrowFit = await phone.evaluate(() => {
-    const ids = ["home", "x-header", "online-compact", "token-ca", "prompt-lang"];
+    const ids = ["home", "x-header", "your-flag", "online-compact", "prompt-lang"];
     const boxes = ids.map((id) => {
       const el = document.querySelector(`[data-testid=${id}]`);
       const box = el.getBoundingClientRect();
@@ -1119,7 +1091,7 @@ async function runPromptLang(browser) {
         if (!separated) hits.push(`${a.id} ∩ ${b.id}`);
       }
     }
-    const pills = ["online-compact", "token-ca", "prompt-lang"].map((id) => boxes.find((box) => box.id === id));
+    const pills = ["your-flag", "online-compact", "prompt-lang"].map((id) => boxes.find((box) => box.id === id));
     const mids = pills.map((box) => (box.top + box.bottom) / 2);
     return {
       hits,
@@ -1146,7 +1118,7 @@ async function runDesktopShots(browser) {
     const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
     const tools = document.querySelector("[data-testid=draw-tools]").getBoundingClientRect();
     const palette = document.querySelector("[data-testid=palette]").getBoundingClientRect();
-    const ids = ["token-ca", "draw-column", "draw-tools", "palette", "done"];
+    const ids = ["ca-strip", "draw-column", "draw-tools", "palette", "done"];
     const past = ids.filter((id) => {
       const box = document.querySelector(`[data-testid=${id}]`).getBoundingClientRect();
       return box.left < -1 || box.right > innerWidth + 1;
@@ -1214,11 +1186,8 @@ async function runGallery(browser) {
   await page.goto(BASE);
   await page.getByTestId("start").waitFor();
   await page.screenshot({ path: `${ARTIFACTS}/landing-390x844.png` });
-  await page.getByTestId("token-ca").click();
-  await page.getByTestId("token-ca-popover").waitFor();
   await page.screenshot({ path: `${ARTIFACTS}/landing-390-half-open.png` });
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.keyboard.press("Escape");
   await page.screenshot({ path: `${ARTIFACTS}/landing-320.png` });
   const narrow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   if (narrow > 1) throw new Error(`320 landing overflow ${narrow}`);

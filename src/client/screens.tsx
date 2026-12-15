@@ -6,7 +6,7 @@ import { Flag, Logo, OnlineDot } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
 import { BrandRail, FeaturedOpenRibbon, LandingPill, LandingSponsorSlot, RevealSponsor, SHOW_SPONSOR_PLACEMENTS, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
-import { CaStrip, HalfChip, QuietFooter } from "./Support";
+import { CaStrip, QuietFooter } from "./Support";
 import { PromptLangChip } from "./i18n/PromptLangChip";
 import { usePromptText } from "./i18n/usePromptText";
 import { FollowPrompt, FollowXButton, XHeaderLink, XLogo } from "./xFollow";
@@ -161,23 +161,34 @@ function LandingPodium() {
   );
 }
 
-/** Shared top bar. Order is the live count, the token chip, then the prompt language. */
+/** Shared top bar. The homepage adds the flag and live count; drawing and reveal keep the language chip. */
 function ScreenHeader({
-  online,
   onHome,
+  country,
+  online = null,
   className = "",
 }: {
-  online: number | null;
   onHome?: () => void;
+  country?: string;
+  online?: number | null;
   className?: string;
 }) {
   const phone = usePhone();
+  const presence = country !== undefined;
   return (
     <div className={`flex w-full shrink-0 items-center justify-between gap-2 border-b border-ink/10 pb-2 sm:border-0 sm:pb-0 ${className}`}>
       <Logo onHome={onHome} />
       <div className="flex shrink-0 items-center gap-px min-[360px]:gap-1 max-[359px]:[&_button>svg:last-child]:hidden">
-        <OnlineDot count={online} />
-        <HalfChip />
+        {presence ? (
+          <span
+            data-testid="your-flag"
+            title={country && country !== "unknown" ? countryName(country) : "Unknown country"}
+            className="inline-flex h-7 items-center rounded-full border border-ink/15 bg-white px-1.5"
+          >
+            <Flag code={country ?? "unknown"} className="h-3.5 w-5" />
+          </span>
+        ) : null}
+        {presence ? <OnlineDot count={online} /> : null}
         <PromptLangChip caret={phone} />
         <XHeaderLink className="max-sm:hidden" />
       </div>
@@ -216,7 +227,7 @@ export function Landing({
         data-testid="landing-header"
         className="relative z-30 mx-auto w-full max-w-lg shrink-0 px-2 pt-[max(12px,env(safe-area-inset-top))] sm:px-0"
       >
-        <ScreenHeader online={online} onHome={onHome} />
+        <ScreenHeader country={country} online={online} onHome={onHome} />
       </header>
       <div className="@container mx-auto w-full max-w-lg shrink-0 px-[10px] min-[360px]:px-3 sm:px-0">
         <CaStrip />
@@ -421,14 +432,12 @@ export function DrawScreen({
   onStrokes,
   onDone,
   onHome,
-  online,
 }: {
   phase: Extract<Phase, { name: "draw" }>;
   remaining: number;
   onStrokes: (strokes: Stroke[]) => void;
   onDone: () => void;
   onHome: () => void;
-  online: number | null;
 }) {
   const ink = useRef<InkHandle>(null);
   const [color, setColor] = useState<string>(INK_COLORS[0]);
@@ -501,7 +510,7 @@ export function DrawScreen({
         className={`flex min-h-0 w-full flex-col ${phone ? "flex-1" : ""}`}
         style={phone ? undefined : { width: columnWidth }}
       >
-        <ScreenHeader online={online} onHome={onHome} className="mb-2 sm:mb-1" />
+        <ScreenHeader onHome={onHome} className="mb-2 sm:mb-1" />
         <div className="@container mb-1 w-full min-w-0 shrink-0 px-[2px] min-[360px]:px-1 sm:px-0">
           <CaStrip />
         </div>
@@ -926,7 +935,6 @@ export function RevealScreen({
   onRematch,
   onNext,
   onHome,
-  online,
 }: {
   reveal: Phase extends never ? never : Extract<Phase, { name: "reveal" }>["reveal"];
   reactions: Floater[];
@@ -939,7 +947,6 @@ export function RevealScreen({
   onRematch: () => void;
   onNext: () => void;
   onHome: () => void;
-  online: number | null;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [gap, setGap] = useState(52);
@@ -1091,7 +1098,7 @@ export function RevealScreen({
         style={{ ["--card" as string]: cardMax }}
       >
       <div ref={columnRef} data-testid="reveal-column" className="flex w-full min-w-0 max-w-full flex-col items-center">
-        <ScreenHeader online={online} onHome={onHome} className="relative z-30 mb-2" />
+        <ScreenHeader onHome={onHome} className="relative z-30 mb-2" />
         <div className="@container mb-1 w-full min-w-0 shrink-0 px-[2px] min-[360px]:px-1 sm:px-0">
           <CaStrip />
         </div>

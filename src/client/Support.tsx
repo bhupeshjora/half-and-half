@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Flag } from "./FlagMark";
 import { FooterOpenCredit, useFooterCredit } from "./liveSponsors";
 
@@ -275,91 +275,6 @@ export function CaStrip({ className = "" }: { className?: string }) {
           <path d="M9 7h8v8" />
         </svg>
       </a>
-    </div>
-  );
-}
-
-/** Header chip. The full contract opens in a popover; the downloaded card still prints it. */
-export function HalfChip() {
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1600);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    const onPointer = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onPointer);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onPointer);
-    };
-  }, [open]);
-  return (
-    <div className="relative shrink-0" ref={root}>
-      <button
-        type="button"
-        data-testid="token-ca"
-        title={TOKEN_CA}
-        aria-expanded={open}
-        aria-label="$HALF token"
-        onClick={() => setOpen((value) => !value)}
-        className="inline-flex h-7 items-center gap-1 rounded-full border border-ink/20 bg-white px-1.5 text-[11px] font-semibold shadow-[0_1px_0_rgba(26,18,11,0.06)] outline-none sm:h-8 sm:px-2 sm:text-xs"
-      >
-        <TokenMark />
-        $HALF
-        <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3 w-3 text-ink/55">
-          <path d="M4 6.5 8 10.5 12 6.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
-      </button>
-      {open ? (
-        <div
-          data-testid="token-ca-popover"
-          className="absolute right-0 top-[calc(100%+8px)] z-50 w-[min(16rem,calc(100vw-2rem))] rounded-2xl border border-ink/15 bg-white p-3 text-left shadow-[0_10px_28px_rgba(26,18,11,0.1)]"
-        >
-          <p className="flex items-center gap-2 text-sm font-semibold">
-            <TokenMark className="h-5 w-5" />
-            $HALF on Solana
-          </p>
-          <code
-            data-testid="token-ca-address"
-            data-full={TOKEN_CA}
-            className="mt-1.5 block font-mono text-[11px] leading-snug break-all text-ink select-all"
-          >
-            {TOKEN_CA}
-          </code>
-          <div className="mt-2.5 flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="copy-ca"
-              onClick={() => {
-                void copyText(TOKEN_CA).then(() => setCopied(true));
-              }}
-              className="h-8 rounded-full bg-ink px-3 text-xs font-semibold text-paper"
-            >
-              {copied ? "Copied" : "Copy"}
-            </button>
-            <a
-              href={PUMP_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="pump-fun"
-              className="text-xs font-semibold text-ink underline-offset-2 hover:underline"
-            >
-              pump.fun ↗
-            </a>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }
