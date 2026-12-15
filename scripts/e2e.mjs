@@ -190,11 +190,22 @@ async function runHome(browser) {
 }
 
 async function runFill(browser) {
-  const context = await browser.newContext({ viewport: { width: 375, height: 667 }, deviceScaleFactor: 1 });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   const page = await context.newPage();
   await page.goto(BASE);
   await page.getByTestId("start").click();
   await page.getByTestId("canvas").waitFor({ timeout: 2500 });
+  const fillInBar = await page.getByRole("button", { name: "Fill" }).boundingBox();
+  const doneBox = await page.getByTestId("done").boundingBox();
+  if (!fillInBar || !doneBox || Math.abs(fillInBar.y - doneBox.y) > 12) {
+    throw new Error(`fill is not in the main toolbar ${JSON.stringify({ fillInBar, doneBox })}`);
+  }
+  await page.setViewportSize({ width: 320, height: 700 });
+  const narrowFill = await page.getByRole("button", { name: "Fill" }).boundingBox();
+  if (!narrowFill || narrowFill.width < 40 || narrowFill.height < 44) {
+    throw new Error(`fill tap target ${JSON.stringify(narrowFill)}`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByTestId("palette-more").click();
   const tools = await page.evaluate(() => {
     const names = ["Fine brush", "Thin brush", "Medium brush", "Thick brush", "Brush", "Fill", "Eraser", "Undo", "Redo", "Clear"];
@@ -218,6 +229,7 @@ async function runFill(browser) {
   if ((await page.getByRole("button", { name: "Fill" }).getAttribute("aria-pressed")) !== "true") {
     throw new Error("fill did not stay active after picking a color");
   }
+  await page.screenshot({ path: `${ARTIFACTS}/draw-390-bucket.png` });
   const box = await page.getByTestId("canvas").boundingBox();
   if (!box) throw new Error("canvas missing");
   const countRed = () =>
@@ -240,8 +252,34 @@ async function runFill(browser) {
   await page.getByRole("button", { name: "Undo" }).click();
   const undone = await countRed();
   if (undone > 8) throw new Error(`undo left fill pixels (${undone})`);
+  await page.getByRole("button", { name: "Thick brush" }).click();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + 1);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height - 1, { steps: 24 });
+  await page.mouse.up();
   await page.getByRole("button", { name: "Fill" }).click();
-  await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.45);
+  await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.5);
+  const sides = await page.getByTestId("canvas").evaluate((canvas) => {
+    const ctx = canvas.getContext("2d");
+    const { width, height } = canvas;
+    const data = ctx.getImageData(0, 0, width, height).data;
+    let left = 0;
+    let right = 0;
+    const mid = Math.floor(width / 2);
+    for (let y = 8; y < height - 8; y += 4) {
+      for (let x = 8; x < width - 8; x += 4) {
+        const i = (y * width + x) * 4;
+        const isRed = data[i] > 180 && data[i + 1] < 90 && data[i + 2] < 90;
+        if (!isRed) continue;
+        if (x < mid - 14) left += 1;
+        if (x > mid + 14) right += 1;
+      }
+    }
+    return { left, right };
+  });
+  if (sides.left < 30 || sides.right > Math.max(4, sides.left * 0.08)) {
+    throw new Error(`fill crossed the stroke ${JSON.stringify(sides)}`);
+  }
   await page.getByRole("button", { name: "Thin brush" }).click();
   if ((await page.getByRole("button", { name: "Fill" }).getAttribute("aria-pressed")) !== "false") {
     throw new Error("brush did not leave fill mode");
@@ -249,6 +287,7 @@ async function runFill(browser) {
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
   await page.waitForTimeout(400);
+  await page.screenshot({ path: `${ARTIFACTS}/reveal-390-fill.png` });
   const cardRed = await page.getByTestId("card").evaluate((canvas) => {
     const ctx = canvas.getContext("2d");
     const { width, height } = canvas;

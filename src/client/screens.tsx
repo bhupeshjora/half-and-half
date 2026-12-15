@@ -679,16 +679,6 @@ export function DrawScreen({
                   ))}
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <ToolButton
-                    label="Fill"
-                    pressed={fill}
-                    onClick={() => {
-                      setFill(true);
-                      setEraser(false);
-                    }}
-                  >
-                    <BucketIcon />
-                  </ToolButton>
                   <ToolButton label="Redo" onClick={() => ink.current?.redo()}>
                     <RedoIcon />
                   </ToolButton>
@@ -707,6 +697,17 @@ export function DrawScreen({
                 }}
               >
                 <PenIcon />
+              </PillTool>
+              <span className="my-3 w-px bg-ink/10" />
+              <PillTool
+                label="Fill"
+                pressed={fill}
+                onClick={() => {
+                  setFill(true);
+                  setEraser(false);
+                }}
+              >
+                <BucketIcon />
               </PillTool>
               <span className="my-3 w-px bg-ink/10" />
               <PillTool
@@ -734,7 +735,7 @@ export function DrawScreen({
                 ink.current?.flush();
                 onDone();
               }}
-              className="h-14 shrink-0 rounded-full bg-ink px-6 text-base font-semibold text-paper disabled:opacity-40"
+              className="h-14 shrink-0 rounded-full bg-ink px-4 text-base font-semibold text-paper disabled:opacity-40 sm:px-6"
             >
               Done
             </button>
