@@ -145,8 +145,8 @@ async function runHumanMatch(browser) {
   const buf = await readFile(pngPath);
   const width = buf.readUInt32BE(16);
   const height = buf.readUInt32BE(20);
-  const expectW = Number(await p1.getByTestId("card").getAttribute("data-card-w")) * 2;
-  const expectH = Number(await p1.getByTestId("card").getAttribute("data-card-h")) * 2;
+  const expectW = Number(await p1.getByTestId("card").getAttribute("data-png-w")) * 2;
+  const expectH = Number(await p1.getByTestId("card").getAttribute("data-png-h")) * 2;
   if (width !== expectW || height !== expectH) throw new Error(`png ${width}x${height}, expected ${expectW}x${expectH}`);
   if (buf.length < 20_000) throw new Error(`png too small (${buf.length})`);
 
@@ -871,7 +871,7 @@ async function runLeaderboardAndLang(browser) {
   if ((await updates.getAttribute("href")) !== "https://x.com/halfandhalfart") throw new Error("updates href");
   if ((await updates.getAttribute("target")) !== "_blank") throw new Error("updates target");
   if (!(await updates.getAttribute("rel"))?.includes("noopener")) throw new Error("updates rel");
-  if (!(await updates.innerText()).includes("Follow for updates")) throw new Error("updates label");
+  if (!(await updates.innerText()).includes("halfandhalfart")) throw new Error("updates label");
   await page.getByTestId("x-follow-card").waitFor();
   if (!(await page.getByTestId("x-follow-card").innerText()).includes("Follow @halfandhalfart for updates & new prompts")) {
     throw new Error("follow card copy");
@@ -1184,15 +1184,19 @@ async function runGallery(browser) {
     drawing.evaluate(() => {
       const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
       const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
+      const prompt = document.querySelector("[data-testid=prompt]").getBoundingClientRect();
+      const palette = document.querySelector("[data-testid=palette]").getBoundingClientRect();
       return {
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         doneBottom: done.bottom,
         boardH: board.height,
         vh: innerHeight,
+        above: Math.round(board.top - prompt.bottom),
+        below: Math.round(palette.top - board.bottom),
       };
     });
   let closed = await fit();
-  if (closed.overflow > 1 || closed.doneBottom > closed.vh + 1 || closed.boardH < 80) {
+  if (closed.overflow > 1 || closed.doneBottom > closed.vh + 1 || closed.boardH < 80 || closed.above < 8 || closed.above > 20 || closed.below < 4 || closed.below > 28) {
     throw new Error(`390x844 draw fit ${JSON.stringify(closed)}`);
   }
   await drawing.screenshot({ path: `${ARTIFACTS}/draw-390x844.png` });
@@ -1203,14 +1207,49 @@ async function runGallery(browser) {
   await drawing.setViewportSize({ width: 375, height: 667 });
   await drawing.getByTestId("palette-more").click();
   const phone = await fit();
-  if (phone.overflow > 1 || phone.doneBottom > phone.vh + 1) throw new Error(`375 draw fit ${JSON.stringify(phone)}`);
+  if (phone.overflow > 1 || phone.doneBottom > phone.vh + 1 || phone.above < 8 || phone.above > 20 || phone.below < 4 || phone.below > 28) {
+    throw new Error(`375 draw fit ${JSON.stringify(phone)}`);
+  }
   await drawing.screenshot({ path: `${ARTIFACTS}/draw-375.png` });
   await drawing.setViewportSize({ width: 390, height: 560 });
   const squat = await fit();
-  if (squat.overflow > 1 || squat.doneBottom > squat.vh + 1 || squat.boardH < 48) {
+  if (squat.overflow > 1 || squat.doneBottom > squat.vh + 1 || squat.boardH < 48 || squat.above < 8 || squat.above > 20 || squat.below < 4 || squat.below > 28) {
     throw new Error(`390x560 draw fit ${JSON.stringify(squat)}`);
   }
   await draw.close();
+
+  const left = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const right = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const p1 = await left.newPage();
+  const p2 = await right.newPage();
+  await Promise.all([p1.goto(BASE), p2.goto(BASE)]);
+  await Promise.all([p1.getByTestId("start").click(), p2.getByTestId("start").click()]);
+  await p1.getByTestId("canvas").waitFor({ timeout: 2500 });
+  await Promise.all([p1.getByTestId("done").click(), p2.getByTestId("done").click()]);
+  await p1.getByTestId("card").waitFor({ timeout: 8000 });
+  await p1.waitForTimeout(400);
+  await p1.screenshot({ path: `${ARTIFACTS}/reveal-390x844.png` });
+  await p1.setViewportSize({ width: 320, height: 700 });
+  await p1.screenshot({ path: `${ARTIFACTS}/reveal-320.png` });
+  await p1.setViewportSize({ width: 390, height: 844 });
+  await p2.getByTestId("home").click();
+  await p1.getByTestId("partner-left").waitFor({ timeout: 3000 });
+  await p1.screenshot({ path: `${ARTIFACTS}/reveal-partner-left.png` });
+  await left.close();
+  await right.close();
+
+  const wide = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const mate = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const d1 = await wide.newPage();
+  const d2 = await mate.newPage();
+  await Promise.all([d1.goto(BASE), d2.goto(BASE)]);
+  await Promise.all([d1.getByTestId("start").click(), d2.getByTestId("start").click()]);
+  await d1.getByTestId("canvas").waitFor({ timeout: 2500 });
+  await Promise.all([d1.getByTestId("done").click(), d2.getByTestId("done").click()]);
+  await d1.getByTestId("chat").waitFor({ timeout: 8000 });
+  await d1.screenshot({ path: `${ARTIFACTS}/reveal-1280.png` });
+  await wide.close();
+  await mate.close();
 
   const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const home = await desk.newPage();

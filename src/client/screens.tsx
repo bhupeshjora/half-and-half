@@ -1,15 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { countryName } from "../shared/countries";
 import { BRUSH_SIZES, COMMENT_LIMIT, HALF_ASPECT, INK_COLORS, REACTIONS, type Stroke } from "../shared/types";
-import { CARD_H, CARD_W, FRAME_H, FRAME_Y, downloadCard, paintCard, xIntent, type CardData } from "./card";
+import { CARD_H, CARD_W, FRAME_H, FRAME_W, cardFile, downloadCard, paintFrame, xIntent, type CardData } from "./card";
 import { Flag, Logo, OnlineDot, OnlineNow } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
-import { BrandRail, FeaturedOpenRibbon, LandingPill, LandingSponsorSlot, RevealOpenSpot, RevealSponsor, SHOW_SPONSOR_PLACEMENTS, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
+import { BrandRail, FeaturedOpenRibbon, LandingPill, LandingSponsorSlot, RevealSponsor, SHOW_SPONSOR_PLACEMENTS, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
 import { HalfChip, QuietFooter } from "./Support";
 import { PromptLangChip } from "./i18n/PromptLangChip";
 import { usePromptText } from "./i18n/usePromptText";
-import { FollowPrompt, FollowUpdatesLink, FollowXButton, XHeaderLink } from "./xFollow";
+import { FollowPrompt, FollowXButton, XHeaderLink, XLogo } from "./xFollow";
 import type { ChatLine, Floater, Phase } from "./useGame";
 
 type BoardRow = {
@@ -221,10 +221,8 @@ export function Landing({
       >
         <BrandRail side="left" />
         <div className="mx-auto flex w-full max-w-lg flex-col items-center px-5 text-center sm:px-0">
-          <div className="relative">
-            <svg viewBox="0 0 48 20" aria-hidden="true" className="absolute -top-3 -right-2 h-4 w-10 text-ink">
-              <path d="M4 14h10M20 8h8M32 13h10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
+          <div className="relative w-full pt-9">
+            <Spark className="pointer-events-none absolute top-0 right-0" />
             <h1 className="font-serif text-[clamp(2.35rem,8vw,4.4rem)] leading-[0.92] font-bold tracking-[-0.04em]">
               Two strangers.
               <br />
@@ -359,12 +357,21 @@ function FriendDialog({
   );
 }
 
+function Spark({ className = "" }: { className?: string }) {
+  return (
+    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true" className={className}>
+      <path d="M16 28 V6" fill="none" stroke="#1A120B" strokeWidth="3" strokeLinecap="round" />
+      <path d="M16 28 L6 10" fill="none" stroke="#1A120B" strokeWidth="3" strokeLinecap="round" />
+      <path d="M16 28 L26 10" fill="none" stroke="#1A120B" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function SplitSketch({ country }: { country: string }) {
   return (
-    <div className="relative mt-4 w-[min(100%,280px)] overflow-hidden rounded-[22px] border border-ink/20 bg-white shadow-[0_10px_28px_rgba(26,18,11,0.08)] aspect-[5/3]">
-      <svg viewBox="0 0 36 16" aria-hidden="true" className="absolute top-3 -left-1 h-3 w-8 text-ink">
-        <path d="M4 10h8M16 6h7M26 11h7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      </svg>
+    <div className="relative mx-auto mt-5 w-[min(100%,248px)]">
+      <Spark className="pointer-events-none absolute -top-3 -left-5" />
+      <div className="relative aspect-[5/3] overflow-hidden rounded-[22px] border border-ink/20 bg-white shadow-[0_10px_28px_rgba(26,18,11,0.08)]">
       <div className="absolute inset-y-3 left-1/2 border-l-2 border-dashed border-ink/70" />
       <div className="grid h-full grid-cols-2">
         <div className="flex items-center justify-center">
@@ -378,6 +385,7 @@ function SplitSketch({ country }: { country: string }) {
           <Flag code={country} className="h-6 w-9" />
           <span className="font-serif text-4xl leading-none text-ink/80">?</span>
         </div>
+      </div>
       </div>
     </div>
   );
@@ -492,7 +500,7 @@ export function DrawScreen({
             <XHeaderLink className="max-sm:hidden" />
           </div>
         </div>
-        <header className="mb-2 shrink-0 sm:mb-1">
+        <header className="shrink-0 sm:mb-1">
           <div data-testid="match-bar" className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               {phone ? (
@@ -529,17 +537,17 @@ export function DrawScreen({
           </p>
         </header>
 
-        <div className={phone ? "flex min-h-0 w-full flex-1 items-center justify-center [container-type:size]" : "w-full"}>
+        <div className={phone ? "mt-3 flex min-h-0 w-full flex-1 flex-col" : "w-full"}>
         <div
           data-testid="board"
           className={
             phone
-              ? "relative h-[min(100cqh,calc(100cqw/0.8))] max-w-full overflow-hidden rounded-2xl border-2 border-ink bg-white"
+              ? "relative min-h-0 w-full flex-1 overflow-hidden rounded-2xl border-2 border-ink bg-white"
               : `relative w-full overflow-hidden border-2 border-ink bg-white shadow-[8px_8px_0_#1a120b] ${urgent ? "shadow-[8px_8px_0_#e23a2b]" : ""}`
           }
           style={
             phone
-              ? { aspectRatio: "4 / 5", touchAction: "none" }
+              ? { touchAction: "none" }
               : {
                   aspectRatio: HALF_ASPECT,
                   borderRadius: seamRadius,
@@ -971,8 +979,8 @@ export function RevealScreen({
       const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
       canvas.width = Math.max(1, Math.round(cssW * dpr));
       canvas.height = Math.max(1, Math.round(cssH * dpr));
-      ctx.setTransform((cssW / CARD_W) * dpr, 0, 0, (cssH / CARD_H) * dpr, 0, 0);
-      paintCard(
+      ctx.setTransform((cssW / FRAME_W) * dpr, 0, 0, (cssH / FRAME_H) * dpr, 0, 0);
+      paintFrame(
         ctx,
         {
           prompt: shown.text,
@@ -997,6 +1005,48 @@ export function RevealScreen({
 
   const href = xIntent(shown.text, reveal.left.country, reveal.right.country);
   const pngSponsor = usePngSponsor();
+  const [shared, setShared] = useState<"idle" | "copied">("idle");
+  const youCountry = reveal.role === "left" ? reveal.left.country : reveal.right.country;
+  const shareCard = async () => {
+    const url = window.location.origin;
+    const text = `Draw: ${shown.text}`;
+    const file = await cardFile({
+      prompt: shown.text,
+      slug: reveal.prompt,
+      left: reveal.left.strokes,
+      right: reveal.right.strokes,
+      leftCountry: reveal.left.country,
+      rightCountry: reveal.right.country,
+      sponsor: pngSponsor ?? undefined,
+    });
+    const payload = { title: "Half & Half", text, url, files: file ? [file] : undefined };
+    try {
+      if (file && navigator.canShare?.(payload)) {
+        await navigator.share(payload);
+        return;
+      }
+      if (navigator.share) {
+        await navigator.share({ title: "Half & Half", text, url });
+        return;
+      }
+    } catch (error) {
+      if ((error as { name?: string }).name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const field = document.createElement("textarea");
+      field.value = url;
+      field.style.position = "fixed";
+      field.style.left = "-9999px";
+      document.body.appendChild(field);
+      field.select();
+      document.execCommand("copy");
+      field.remove();
+    }
+    setShared("copied");
+    window.setTimeout(() => setShared("idle"), 1600);
+  };
   const columnRef = useRef<HTMLDivElement>(null);
   const cardFrameRef = useRef<HTMLDivElement>(null);
   const [slot, setSlot] = useState({ top: 0, height: 0 });
@@ -1036,14 +1086,12 @@ export function RevealScreen({
         style={{ ["--card" as string]: cardMax }}
       >
       <div ref={columnRef} data-testid="reveal-column" className="flex w-[var(--card)] max-w-full min-w-0 flex-col items-center">
-        <div className="relative z-30 mb-2 flex w-full shrink-0 items-center justify-between gap-2">
+        <div className="relative z-30 mb-3 flex w-full shrink-0 items-center justify-between gap-2">
           <Logo onHome={onHome} />
-          <div className="flex shrink-0 items-center gap-1">
-            <span className="max-[379px]:hidden">
-              <OnlineDot count={online} />
-            </span>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
             <HalfChip />
-            <PromptLangChip />
+            <OnlineNow count={online} />
+            <PromptLangChip caret />
             <XHeaderLink className="max-sm:hidden" />
           </div>
         </div>
@@ -1051,17 +1099,24 @@ export function RevealScreen({
           Draw: {reveal.prompt}. Left {reveal.left.country} {countryName(reveal.left.country)}. Right {reveal.right.country}{" "}
           {countryName(reveal.right.country)}.
         </p>
+        <div className="relative mb-2 w-full pt-8 text-left">
+          <Spark className="pointer-events-none absolute top-0 right-0" />
+          <p className="text-sm font-semibold text-verm">Draw:</p>
+          <p className="font-serif text-[1.65rem] leading-tight font-bold tracking-tight">{shown.text}</p>
+        </div>
         <div className="flex w-full shrink-0 justify-center">
           <div ref={cardFrameRef} className="relative w-full">
           <canvas
             ref={canvasRef}
             data-testid="card"
-            data-card-w={CARD_W}
-            data-card-h={CARD_H}
-            data-frame-y={FRAME_Y}
+            data-card-w={FRAME_W}
+            data-card-h={FRAME_H}
+            data-frame-y={0}
             data-frame-h={FRAME_H}
-            className="block w-full rounded-[18px] shadow-[8px_8px_0_#1a120b]"
-            style={{ aspectRatio: `${CARD_W} / ${CARD_H}` }}
+            data-png-w={CARD_W}
+            data-png-h={CARD_H}
+            className="block w-full rounded-2xl shadow-[0_12px_32px_rgba(26,18,11,0.1)]"
+            style={{ aspectRatio: `${FRAME_W} / ${FRAME_H}` }}
           />
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
             {reactions.map((reaction) => (
@@ -1077,10 +1132,18 @@ export function RevealScreen({
           </div>
           </div>
         </div>
+        <div className="mt-2 flex w-full items-center justify-center gap-1.5 text-sm">
+          <span>Left</span>
+          <Flag code={reveal.left.country} className="h-3.5 w-5" />
+          <span className="text-ink/30">·</span>
+          <span>Right</span>
+          <Flag code={reveal.right.country} className="h-3.5 w-5" />
+        </div>
+        <p className="mt-1 text-[11px] tracking-wide text-ink/35">half & half</p>
 
         <RevealSponsor />
 
-        <div data-testid="reactions" className="@container mt-2 w-full min-w-0">
+        <div data-testid="reactions" className="@container mt-3 w-full min-w-0">
           <div className="grid w-full grid-cols-5 gap-1.5 @[28rem]:grid-cols-10 @[28rem]:gap-1">
           {REACTIONS.map((emoji) => (
             <button
@@ -1089,7 +1152,7 @@ export function RevealScreen({
               data-testid={`react-${emoji}`}
               aria-label={`React ${emoji}`}
               onClick={() => onReact(emoji)}
-              className="grid aspect-square w-full max-w-11 justify-self-center place-items-center rounded-full border-2 border-ink bg-white text-base leading-none shadow-[2px_2px_0_#1a120b] active:translate-y-px @[28rem]:max-w-none @[28rem]:justify-self-stretch @[28rem]:text-lg"
+              className="grid aspect-square w-full max-w-11 justify-self-center place-items-center rounded-full border border-ink/15 bg-white text-base leading-none @[28rem]:max-w-none @[28rem]:justify-self-stretch @[28rem]:text-lg"
             >
               {emoji}
             </button>
@@ -1102,31 +1165,39 @@ export function RevealScreen({
             Partner wants a rematch!
           </p>
         )}
-        <div className={`mt-2 grid w-full shrink-0 gap-2 ${reveal.chat ? "grid-cols-2" : "grid-cols-1"}`}>
+        <div className="mt-3 flex w-full shrink-0 flex-col gap-2">
+          <button
+            type="button"
+            data-testid="next"
+            onClick={onNext}
+            className="flex h-14 w-full items-center justify-center rounded-full bg-ink text-base font-semibold text-paper"
+          >
+            Next stranger
+            <span aria-hidden="true" className="ml-2">→</span>
+          </button>
           {reveal.chat && (
             <button
               type="button"
               data-testid="rematch"
               disabled={partnerLeft || rematch === "waiting"}
               onClick={onRematch}
-              className="h-11 rounded-full border-2 border-ink bg-white px-3 text-sm font-semibold disabled:opacity-50"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-ink/25 bg-white text-sm font-semibold disabled:opacity-50"
             >
+              <svg viewBox="0 0 16 16" aria-hidden="true" className="h-4 w-4">
+                <path d="M13.5 8A5.5 5.5 0 0 1 4 11.2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <path d="M2.5 8A5.5 5.5 0 0 1 12 4.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <path d="M13.5 4.5V8H10M2.5 11.5V8H6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
               {partnerLeft ? "Partner left" : rematch === "waiting" ? "Waiting…" : rematch === "offer" ? "Accept" : "Rematch"}
             </button>
           )}
-          <button
-            type="button"
-            data-testid="next"
-            onClick={onNext}
-            className={`h-11 rounded-full bg-ink text-sm font-semibold text-paper shadow-[0_4px_0_#e23a2b] active:translate-y-[2px] active:shadow-[0_2px_0_#e23a2b] ${reveal.chat ? "" : "shadow-[0_5px_0_#e23a2b]"}`}
-          >
-            Next stranger
-          </button>
         </div>
-        <a href="/leaderboard" data-testid="leaderboard-link" className="mt-3 text-sm font-semibold text-ink hover:underline">
-          🏆 Country leaderboard
+        <a href="/leaderboard" data-testid="leaderboard-link" className="mt-4 flex w-full items-center justify-center gap-2 text-sm font-semibold text-ink">
+          <span className="h-px w-5 bg-ink/20" />
+          <span>🏆 Country leaderboard →</span>
+          <span className="h-px w-5 bg-ink/20" />
         </a>
-        <div className="mt-1 flex w-full shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm text-ink/55">
+        <div className="mt-3 grid w-full shrink-0 grid-cols-3 gap-1 text-xs font-medium text-ink/70">
           <button
             type="button"
             data-testid="download"
@@ -1141,15 +1212,28 @@ export function RevealScreen({
                 sponsor: pngSponsor ?? undefined,
               });
             }}
-            className="h-10 font-medium hover:text-ink"
+            className="flex flex-col items-center gap-1"
           >
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M12 4v10M8 10l4 4 4-4M5 18h14" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
             Download PNG
           </button>
-          <a data-testid="post-x" href={href} target="_blank" rel="noreferrer" className="grid h-10 place-items-center font-medium hover:text-ink">
+          <a data-testid="post-x" href={href} target="_blank" rel="noreferrer" className="flex flex-col items-center gap-1">
+            <XLogo className="h-5 w-5" />
             Post to X
           </a>
-          <FollowUpdatesLink />
+          <button type="button" data-testid="share" onClick={() => void shareCard()} className="flex flex-col items-center gap-1">
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <circle cx="6" cy="12" r="2" />
+              <circle cx="17" cy="7" r="2" />
+              <circle cx="17" cy="17" r="2" />
+              <path d="M8 11.2 15 8.2M8 12.8l7 3" />
+            </svg>
+            {shared === "copied" ? "Link copied" : "Share"}
+          </button>
         </div>
+        <FollowXButton testId="follow-updates" className="mt-3" />
         <FollowPrompt />
       </div>
       {reveal.chat && (
@@ -1170,8 +1254,10 @@ export function RevealScreen({
         </aside>
       )}
       </div>
-      <RevealOpenSpot />
-      <QuietFooter />
+      <div className="mx-auto mt-3 w-full max-w-lg">
+        <LandingSponsorSlot />
+      </div>
+      <QuietFooter showBrand flag={youCountry} />
     </main>
   );
 }
@@ -1199,7 +1285,7 @@ function RevealChat({
     setDraft("");
   };
   return (
-    <div data-testid="chat" className="flex h-full min-h-0 w-full shrink-0 flex-col rounded-2xl border-2 border-ink bg-white p-3 shadow-[4px_4px_0_#1a120b]">
+    <div data-testid="chat" className="flex h-full min-h-0 w-full shrink-0 flex-col rounded-2xl border border-ink/15 bg-white p-3 shadow-[0_8px_24px_rgba(26,18,11,0.06)]">
       <p className="font-serif text-lg leading-none">Partner</p>
       <div className={`${partnerLeft || comments.length > 0 ? "mt-2 " : ""}flex flex-col gap-2 min-[1024px]:mt-2 min-[1024px]:flex-1`}>
       {partnerLeft && (
@@ -1213,10 +1299,11 @@ function RevealChat({
             const mine = line.role === reveal.role;
             const country = line.role === "left" ? reveal.left.country : reveal.right.country;
             return (
-              <li key={line.id} data-testid="chat-line" className="flex items-start gap-1.5">
-                <Flag code={country} className="mt-0.5 h-3 w-4 shrink-0" />
-                <span className="shrink-0 font-semibold">{mine ? "You" : line.role}</span>
-                <span className="min-w-0 break-words">{line.text}</span>
+              <li key={line.id} data-testid="chat-line" className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                <span className={`inline-flex max-w-[85%] items-start gap-1.5 rounded-2xl px-2.5 py-1.5 ${mine ? "bg-ink text-paper" : "bg-[#F4EFE4] text-ink"}`}>
+                  <Flag code={country} className="mt-0.5 h-3 w-4 shrink-0" />
+                  <span className="min-w-0 break-words">{line.text}</span>
+                </span>
               </li>
             );
           })}
@@ -1237,7 +1324,7 @@ function RevealChat({
           disabled={closed}
           placeholder={closed ? (partnerLeft ? "Partner left" : "That's all ten") : `Say something to your partner… (${left} left)`}
           onChange={(event) => setDraft(event.target.value)}
-          className="h-9 min-w-0 flex-1 rounded-full border border-ink/15 bg-white px-3 text-sm outline-none disabled:opacity-50"
+          className="h-11 min-w-0 flex-1 rounded-full border border-ink/15 bg-white px-3 text-sm outline-none disabled:opacity-50"
         />
         <span data-testid="chat-left" className="sr-only">
           {left} left
@@ -1246,7 +1333,7 @@ function RevealChat({
           type="submit"
           data-testid="chat-send"
           disabled={closed || draft.trim().length === 0}
-          className="h-9 shrink-0 rounded-full bg-ink px-3 text-xs font-semibold text-paper disabled:opacity-40"
+          className="h-11 shrink-0 rounded-full bg-ink px-4 text-sm font-semibold text-paper disabled:opacity-40"
         >
           Send
         </button>

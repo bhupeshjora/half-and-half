@@ -123,6 +123,46 @@ export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: nu
   ctx.restore();
 }
 
+/** On-screen drawing only: the two halves, a dashed seam, and a thin frame. */
+export function paintFrame(ctx: CanvasRenderingContext2D, data: CardData, gap: number): void {
+  const device = ctx.getTransform().a || 1;
+  const w = FRAME_W;
+  const h = FRAME_H;
+  const halfW = w / 2;
+  ctx.save();
+  ctx.fillStyle = "#FFFEFB";
+  roundRect(ctx, 0, 0, w, h, 32);
+  ctx.clip();
+  ctx.fillRect(0, 0, w, h);
+  const leftBmp = renderHalf(data.left, halfW, h, device);
+  const rightBmp = renderHalf(data.right, halfW, h, device);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, halfW, h);
+  ctx.clip();
+  ctx.drawImage(leftBmp, -gap, 0, halfW, h);
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(halfW, 0, halfW, h);
+  ctx.clip();
+  ctx.drawImage(rightBmp, halfW + gap, 0, halfW, h);
+  ctx.restore();
+  ctx.restore();
+  ctx.save();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  roundRect(ctx, 1.5, 1.5, w - 3, h - 3, 30);
+  ctx.stroke();
+  ctx.setLineDash([12, 10]);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(halfW, 18);
+  ctx.lineTo(halfW, h - 18);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawFlagRow(ctx: CanvasRenderingContext2D, data: CardData, y: number): void {
   ctx.save();
   ctx.textBaseline = "middle";
@@ -242,7 +282,7 @@ export function xIntent(prompt: string, leftCountry: string, rightCountry: strin
   return `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
 }
 
-export async function downloadCard(data: {
+async function renderCardBlob(data: {
   prompt: string;
   slug?: string;
   left: Stroke[];
@@ -250,7 +290,7 @@ export async function downloadCard(data: {
   leftCountry: string;
   rightCountry: string;
   sponsor?: string;
-}): Promise<void> {
+}): Promise<{ blob: Blob; name: string } | null> {
   await document.fonts.ready;
   await Promise.all([
     document.fonts.load("700 76px Fraunces"),
@@ -264,19 +304,47 @@ export async function downloadCard(data: {
   canvas.width = CARD_W * scale;
   canvas.height = CARD_H * scale;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) return null;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   paintCard(ctx, { ...data, leftFlag, rightFlag, contract: true }, 0);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-  if (!blob) return;
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
+  if (!blob) return null;
   const slug = (data.slug || data.prompt)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  link.download = `half-and-half-${slug || "card"}.png`;
+  return { blob, name: `half-and-half-${slug || "card"}.png` };
+}
+
+export async function downloadCard(data: {
+  prompt: string;
+  slug?: string;
+  left: Stroke[];
+  right: Stroke[];
+  leftCountry: string;
+  rightCountry: string;
+  sponsor?: string;
+}): Promise<void> {
+  const rendered = await renderCardBlob(data);
+  if (!rendered) return;
+  const url = URL.createObjectURL(rendered.blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = rendered.name;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+export async function cardFile(data: {
+  prompt: string;
+  slug?: string;
+  left: Stroke[];
+  right: Stroke[];
+  leftCountry: string;
+  rightCountry: string;
+  sponsor?: string;
+}): Promise<File | null> {
+  const rendered = await renderCardBlob(data);
+  if (!rendered) return null;
+  return new File([rendered.blob], rendered.name, { type: "image/png" });
 }

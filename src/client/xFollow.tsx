@@ -45,13 +45,21 @@ export function XHeaderLink({ className = "" }: { className?: string }) {
   );
 }
 
-export function FollowXButton({ className = "", quiet = false }: { className?: string; quiet?: boolean }) {
+export function FollowXButton({
+  className = "",
+  quiet = false,
+  testId = "follow-x",
+}: {
+  className?: string;
+  quiet?: boolean;
+  testId?: string;
+}) {
   return (
     <a
       href={X_PROFILE}
       target="_blank"
       rel="noopener noreferrer"
-      data-testid="follow-x"
+      data-testid={testId}
       className={
         quiet
           ? `inline-flex items-center gap-1.5 text-xs font-medium text-ink/45 hover:text-ink ${className}`

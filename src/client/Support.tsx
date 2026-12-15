@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Flag } from "./FlagMark";
 import { FooterOpenCredit, useFooterCredit } from "./liveSponsors";
 
 /** Wallet addresses and the official token contract, copied verbatim. */
@@ -23,7 +24,15 @@ async function copyText(value: string): Promise<void> {
   }
 }
 
-export function QuietFooter({ showOpenCredit = false }: { showOpenCredit?: boolean }) {
+export function QuietFooter({
+  showOpenCredit = false,
+  showBrand = false,
+  flag,
+}: {
+  showOpenCredit?: boolean;
+  showBrand?: boolean;
+  flag?: string;
+}) {
   const credit = useFooterCredit();
   const [open, setOpen] = useState(false);
 
@@ -46,6 +55,11 @@ export function QuietFooter({ showOpenCredit = false }: { showOpenCredit?: boole
           </div>
         ) : null}
         <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          {flag ? (
+            <span className="inline-flex h-6 items-center rounded-full border border-ink/10 bg-white px-1.5" title={flag}>
+              <Flag code={flag} className="h-3 w-4" />
+            </span>
+          ) : null}
           <a
             href="https://t.me/halfandhalfupdates"
             target="_blank"
@@ -97,6 +111,13 @@ export function QuietFooter({ showOpenCredit = false }: { showOpenCredit?: boole
           ) : null}
         </div>
         {!credit && showOpenCredit ? <FooterOpenCredit /> : null}
+        {showBrand ? (
+          <div className="flex w-full max-w-sm items-center gap-3 text-[11px] tracking-wide text-ink/35">
+            <span className="h-px flex-1 bg-ink/15" />
+            <span>— Halfandhalf.art —</span>
+            <span className="h-px flex-1 bg-ink/15" />
+          </div>
+        ) : null}
       </footer>
       {open && <SupportDialog onClose={() => setOpen(false)} />}
     </>
