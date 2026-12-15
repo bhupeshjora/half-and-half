@@ -146,7 +146,8 @@ export function useGame() {
           if (message.roomId && message.roomId !== current.match.roomId) return;
           const reveal = hydrateReveal(message, localStrokes.current);
           localStrokes.current = [];
-          setPhase({ name: "reveal", reveal, reactions: [], comments: [], sent: 0, partnerLeft: false, rematch: "idle" });
+          const partnerLeft = current.partnerLeft;
+          setPhase({ name: "reveal", reveal, reactions: [], comments: [], sent: 0, partnerLeft, rematch: "idle" });
           return;
         }
         if (message.type === "rematch") {

@@ -28,6 +28,7 @@ try {
   await runToken(browser);
   await runChat(browser);
   await runFriends(browser);
+  await runRematchVisibility(browser);
   await runSolo(browser);
   await runDesktopLanding(browser);
   await runLandingOverlap(browser);
@@ -390,6 +391,71 @@ async function runChat(browser) {
   console.log("chat ok");
   await left.close();
   await right.close();
+}
+
+async function expectRematch(page, enabled, label) {
+  const button = page.getByTestId("rematch");
+  await button.waitFor({ timeout: 8000 });
+  const isEnabled = await button.isEnabled();
+  if (isEnabled !== enabled) throw new Error(`rematch enabled ${isEnabled}, expected ${enabled}`);
+  const text = (await button.innerText()).replace(/\s+/g, " ").trim();
+  if (!text.includes(label)) throw new Error(`rematch label ${text}, expected ${label}`);
+}
+
+async function pairStrangers(browser) {
+  const left = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const right = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const p1 = await left.newPage();
+  const p2 = await right.newPage();
+  await Promise.all([p1.goto(BASE), p2.goto(BASE)]);
+  await Promise.all([p1.getByTestId("start").click(), p2.getByTestId("start").click()]);
+  await p1.getByTestId("canvas").waitFor({ timeout: 2500 });
+  await p2.getByTestId("canvas").waitFor({ timeout: 2500 });
+  return { left, right, p1, p2 };
+}
+
+async function runRematchVisibility(browser) {
+  {
+    const { left, right, p1, p2 } = await pairStrangers(browser);
+    await Promise.all([p1.getByTestId("done").click(), p2.getByTestId("done").click()]);
+    await p1.getByTestId("reveal").waitFor({ timeout: 8000 });
+    await expectRematch(p1, true, "Rematch");
+    await expectRematch(p2, true, "Rematch");
+    await p1.screenshot({ path: `${ARTIFACTS}/reveal-rematch-390.png` });
+    await left.close();
+    await right.close();
+  }
+  {
+    const { left, right, p1, p2 } = await pairStrangers(browser);
+    await p2.getByTestId("home").click();
+    await p1.getByText("Your stranger vanished").waitFor({ timeout: 3000 });
+    await p1.getByTestId("done").click();
+    await p1.getByTestId("reveal").waitFor({ timeout: 8000 });
+    await expectRematch(p1, false, "Partner left");
+    await left.close();
+    await right.close();
+  }
+  {
+    const { left, right, p1, p2 } = await pairStrangers(browser);
+    await Promise.all([p1.getByTestId("done").click(), p2.getByTestId("done").click()]);
+    await p1.getByTestId("reveal").waitFor({ timeout: 8000 });
+    await expectRematch(p1, true, "Rematch");
+    await p2.getByTestId("home").click();
+    await expectRematch(p1, false, "Partner left");
+    await p1.screenshot({ path: `${ARTIFACTS}/reveal-partner-left-390.png` });
+    await left.close();
+    await right.close();
+  }
+  {
+    const { left, right, p1, p2 } = await pairStrangers(browser);
+    await p1.getByTestId("done").click();
+    await p2.getByTestId("home").click();
+    await p1.getByTestId("reveal").waitFor({ timeout: 8000 });
+    await expectRematch(p1, false, "Partner left");
+    await left.close();
+    await right.close();
+  }
+  console.log("rematch button stays visible");
 }
 
 async function runFriends(browser) {

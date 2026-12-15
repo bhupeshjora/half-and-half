@@ -32,7 +32,7 @@ export const SPONSOR_SLOTS = [
     id: "reveal-card",
     name: "Reveal Screen Sponsor Card",
     startingUsd: 200,
-    where: "Right of the finished drawing on desktop, one row under it on mobile. Never during the 20-second round",
+    where: "Right of the finished drawing on desktop, one row under it on mobile. Never during the 25-second round",
     badge: "Desktop + Mobile",
   },
   {

@@ -68,7 +68,7 @@ ${SITE_HEAD}
   <header>
     <div>
       <p class="hint"><a href="/">Half &amp; Half</a></p>
-      <h1>Sponsor the <span>20-second</span> drawing table.</h1>
+      <h1>Sponsor the <span>25-second</span> drawing table.</h1>
     </div>
   </header>
   <p class="lede">Placements on desktop and on the phone. A day on the site goes to the highest approved bid, in $25 steps. Nothing goes live until we accept it.</p>

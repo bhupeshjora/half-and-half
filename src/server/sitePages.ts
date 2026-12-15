@@ -66,7 +66,7 @@ ${ADSENSE_SCRIPT}
 
 export const ABOUT_HTML = page(
   "About Half &amp; Half",
-  "How Half & Half works: a 20-second blind drawing game with strangers or a friend, a large prompt bank, and no account.",
+  "How Half & Half works: a 25-second blind drawing game with strangers or a friend, a large prompt bank, and no account.",
   "/about",
   `<h1>About <span>Half &amp; Half</span></h1>
   <p class="lede">Half &amp; Half is a drawing game on halfandhalf.art. Two people share one picture. Each of you draws only your half, and neither of you can see the other side until the timer runs out.</p>

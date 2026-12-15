@@ -1184,22 +1184,20 @@ export function RevealScreen({
             Next stranger
             <span aria-hidden="true" className="ml-2">→</span>
           </button>
-          {reveal.chat && (
-            <button
-              type="button"
-              data-testid="rematch"
-              disabled={partnerLeft || rematch === "waiting"}
-              onClick={onRematch}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-ink/25 bg-white text-sm font-semibold disabled:opacity-50"
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true" className="h-4 w-4">
-                <path d="M13.5 8A5.5 5.5 0 0 1 4 11.2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-                <path d="M2.5 8A5.5 5.5 0 0 1 12 4.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-                <path d="M13.5 4.5V8H10M2.5 11.5V8H6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              {partnerLeft ? "Partner left" : rematch === "waiting" ? "Waiting…" : rematch === "offer" ? "Accept" : "Rematch"}
-            </button>
-          )}
+          <button
+            type="button"
+            data-testid="rematch"
+            disabled={partnerLeft || rematch === "waiting"}
+            onClick={onRematch}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-ink/25 bg-white text-sm font-semibold disabled:opacity-50"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true" className="h-4 w-4">
+              <path d="M13.5 8A5.5 5.5 0 0 1 4 11.2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              <path d="M2.5 8A5.5 5.5 0 0 1 12 4.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              <path d="M13.5 4.5V8H10M2.5 11.5V8H6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            {partnerLeft ? "Partner left" : rematch === "waiting" ? "Waiting…" : rematch === "offer" ? "Accept" : "Rematch"}
+          </button>
         </div>
         <a href="/leaderboard" data-testid="leaderboard-link" className="mt-4 flex w-full items-center justify-center gap-2 text-sm font-semibold text-ink">
           <span className="h-px w-5 bg-ink/20" />
