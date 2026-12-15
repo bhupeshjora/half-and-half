@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Flag } from "./FlagMark";
 import { FooterOpenCredit, useFooterCredit } from "./liveSponsors";
 
@@ -201,26 +201,21 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
 /** Footer line baked into the downloaded card. Full address, every character. */
 export const CONTRACT_FOOTER = `$HALF CA: ${TOKEN_CA}`;
 
-function SolanaMark({ gradientId }: { gradientId: string }) {
+/** Site mark, rasterized so the small chip and strip stay sharp. */
+function TokenMark({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3.5 w-3.5 shrink-0">
-      <defs>
-        <linearGradient id={gradientId} x1="0" y1="16" x2="16" y2="0" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#9945FF" />
-          <stop offset="0.5" stopColor="#14F195" />
-          <stop offset="1" stopColor="#00C2FF" />
-        </linearGradient>
-      </defs>
-      <rect width="16" height="16" rx="4" fill={`url(#${gradientId})`} />
-      <path d="M4.2 10.6h7.1l-1.3 1.3H3L4.2 10.6Zm0-3.2h7.1L10 8.7H3l1.2-1.3Zm7.1-1.9H4.2L3 4.2h7.1L11.3 5.5Z" fill="#fff" />
-    </svg>
+    <img
+      src="/half-logo-token.png"
+      alt=""
+      draggable={false}
+      className={`${className} shrink-0 object-contain`}
+    />
   );
 }
 
 /** One-line contract strip. The full address stays visible and copies on tap. */
 export function CaStrip({ className = "" }: { className?: string }) {
   const [copied, setCopied] = useState(false);
-  const gradientId = useId().replace(/:/g, "");
   useEffect(() => {
     if (!copied) return;
     const timer = window.setTimeout(() => setCopied(false), 1600);
@@ -237,15 +232,15 @@ export function CaStrip({ className = "" }: { className?: string }) {
       data-testid="ca-strip"
       className={`flex h-[30px] w-full min-w-0 items-center rounded-full border border-[#2b2118]/15 bg-[#F6F1E7] pl-2 pr-1 ${className}`}
     >
-      <span className="mr-1.5 hidden h-3.5 w-3.5 shrink-0 @[360px]:block" aria-hidden="true">
-        <SolanaMark gradientId={gradientId} />
+      <span className="mr-1.5 hidden h-3.5 w-3.5 shrink-0 @[328px]:block" aria-hidden="true">
+        <TokenMark className="h-3.5 w-3.5" />
       </span>
       <button
         type="button"
         data-testid="ca-strip-address"
         data-full={TOKEN_CA}
         onClick={copy}
-        className="mr-2 min-w-0 flex-1 whitespace-nowrap text-left font-mono text-[9px] leading-none tracking-normal text-[#2b2118] @[336px]:text-[10px] @[440px]:text-[13px]"
+        className="mr-2 min-w-0 flex-1 whitespace-nowrap text-left font-mono text-[9px] leading-none tracking-normal text-[#2b2118] @[364px]:text-[10px] @[448px]:text-[13px]"
         style={{
           fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, 'Roboto Mono', monospace",
           letterSpacing: "0px",
@@ -289,7 +284,6 @@ export function HalfChip() {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const gradientId = useId().replace(/:/g, "");
   useEffect(() => {
     if (!copied) return;
     const timer = window.setTimeout(() => setCopied(false), 1600);
@@ -321,7 +315,7 @@ export function HalfChip() {
         onClick={() => setOpen((value) => !value)}
         className="inline-flex h-7 items-center gap-1 rounded-full border border-ink/20 bg-white px-1.5 text-[11px] font-semibold shadow-[0_1px_0_rgba(26,18,11,0.06)] sm:h-8 sm:px-2 sm:text-xs"
       >
-        <SolanaMark gradientId={gradientId} />
+        <TokenMark />
         $HALF
         <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3 w-3 text-ink/55">
           <path d="M4 6.5 8 10.5 12 6.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -332,7 +326,10 @@ export function HalfChip() {
           data-testid="token-ca-popover"
           className="absolute right-0 top-[calc(100%+8px)] z-50 w-[min(16rem,calc(100vw-2rem))] rounded-2xl border border-ink/15 bg-white p-3 text-left shadow-[0_10px_28px_rgba(26,18,11,0.1)]"
         >
-          <p className="text-sm font-semibold">$HALF on Solana</p>
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <TokenMark className="h-5 w-5" />
+            $HALF on Solana
+          </p>
           <code
             data-testid="token-ca-address"
             data-full={TOKEN_CA}
