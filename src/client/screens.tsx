@@ -1093,7 +1093,7 @@ export function RevealScreen({
         style={{ ["--card" as string]: cardMax }}
       >
       <div ref={columnRef} data-testid="reveal-column" className="flex w-full min-w-0 max-w-full flex-col items-center">
-        <div className="relative z-30 mb-3 flex w-full shrink-0 items-center justify-between gap-2">
+        <div className="relative z-30 mb-2 flex w-full shrink-0 items-center justify-between gap-2">
           <Logo onHome={onHome} />
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-px min-[360px]:gap-1 max-[359px]:[&_button>svg:last-child]:hidden">
             <HalfChip />
@@ -1102,17 +1102,19 @@ export function RevealScreen({
             <XHeaderLink className="max-sm:hidden" />
           </div>
         </div>
+        <div className="@container mb-1 w-full min-w-0 shrink-0 px-[2px] min-[360px]:px-1 sm:px-0">
+          <CaStrip />
+        </div>
         <p className="sr-only" data-testid="reveal-summary">
           Draw: {reveal.prompt}. Left {reveal.left.country} {countryName(reveal.left.country)}. Right {reveal.right.country}{" "}
           {countryName(reveal.right.country)}.
         </p>
-        <div className="relative mb-2 w-full pt-12 text-left">
+        <div className="relative mb-2 mt-2 w-full text-left">
           <Spark className="pointer-events-none absolute top-0 right-0" />
-          <p className="text-sm font-semibold text-verm">Draw:</p>
-          <p className="font-serif text-[1.65rem] leading-tight font-bold tracking-tight">{shown.text}</p>
-        </div>
-        <div className="@container mb-2 w-full min-w-0 shrink-0 px-[2px] min-[360px]:px-1 sm:px-0">
-          <CaStrip />
+          <div className="pr-12">
+            <p className="text-sm font-semibold text-verm">Draw:</p>
+            <p className="font-serif text-[1.65rem] leading-tight font-bold tracking-tight">{shown.text}</p>
+          </div>
         </div>
         <div className="flex w-full shrink-0 justify-center">
           <div ref={cardFrameRef} className="relative w-full">
