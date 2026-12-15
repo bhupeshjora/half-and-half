@@ -151,9 +151,6 @@ export function paintFrame(ctx: CanvasRenderingContext2D, data: CardData, gap: n
   ctx.restore();
   ctx.save();
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 3;
-  roundRect(ctx, 1.5, 1.5, w - 3, h - 3, 30);
-  ctx.stroke();
   ctx.setLineDash([12, 10]);
   ctx.lineWidth = 2;
   ctx.beginPath();

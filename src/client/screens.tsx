@@ -221,7 +221,7 @@ export function Landing({
       >
         <BrandRail side="left" />
         <div className="mx-auto flex w-full max-w-lg flex-col items-center px-5 text-center sm:px-0">
-          <div className="relative w-full pt-9">
+          <div className="relative w-full pt-12">
             <Spark className="pointer-events-none absolute top-0 right-0" />
             <h1 className="font-serif text-[clamp(2.35rem,8vw,4.4rem)] leading-[0.92] font-bold tracking-[-0.04em]">
               Two strangers.
@@ -357,20 +357,22 @@ function FriendDialog({
   );
 }
 
-function Spark({ className = "" }: { className?: string }) {
+function Spark({ className = "", mirror = false }: { className?: string; mirror?: boolean }) {
   return (
-    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true" className={className}>
-      <path d="M16 28 V6" fill="none" stroke="#1A120B" strokeWidth="3" strokeLinecap="round" />
-      <path d="M16 28 L6 10" fill="none" stroke="#1A120B" strokeWidth="3" strokeLinecap="round" />
-      <path d="M16 28 L26 10" fill="none" stroke="#1A120B" strokeWidth="3" strokeLinecap="round" />
+    <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true" className={className}>
+      <g transform={mirror ? "translate(44 0) scale(-1 1)" : undefined}>
+        <line x1="22" y1="40" x2="38" y2="40" stroke="#1A120B" strokeWidth="3" strokeLinecap="round" />
+        <line x1="19.6" y1="31" x2="33.4" y2="23" stroke="#1A120B" strokeWidth="3" strokeLinecap="round" />
+        <line x1="13" y1="24.4" x2="21" y2="10.6" stroke="#1A120B" strokeWidth="3" strokeLinecap="round" />
+      </g>
     </svg>
   );
 }
 
 function SplitSketch({ country }: { country: string }) {
   return (
-    <div className="relative mx-auto mt-5 w-[min(100%,248px)]">
-      <Spark className="pointer-events-none absolute -top-3 -left-5" />
+    <div className="relative mx-auto mt-6 w-[min(100%,220px)]">
+      <Spark mirror className="pointer-events-none absolute top-0 left-0 -translate-x-[78%] -translate-y-1/3" />
       <div className="relative aspect-[5/3] overflow-hidden rounded-[22px] border border-ink/20 bg-white shadow-[0_10px_28px_rgba(26,18,11,0.08)]">
       <div className="absolute inset-y-3 left-1/2 border-l-2 border-dashed border-ink/70" />
       <div className="grid h-full grid-cols-2">
@@ -1082,10 +1084,10 @@ export function RevealScreen({
       <SponsorRibbon />
       <div
         data-testid="reveal-stage"
-        className={`mx-auto grid w-full max-w-[var(--card)] shrink-0 grid-cols-1 items-start ${reveal.chat ? "min-[1024px]:w-fit min-[1024px]:max-w-full min-[1024px]:grid-cols-[minmax(0,var(--card))_20rem] min-[1024px]:gap-x-6" : ""}`}
+        className={`mx-auto grid w-full min-w-0 max-w-lg shrink-0 grid-cols-1 items-start ${reveal.chat ? "min-[1024px]:w-fit min-[1024px]:max-w-[calc(var(--card)+21.5rem)] min-[1024px]:grid-cols-[minmax(0,var(--card))_20rem] min-[1024px]:gap-x-6" : ""}`}
         style={{ ["--card" as string]: cardMax }}
       >
-      <div ref={columnRef} data-testid="reveal-column" className="flex w-[var(--card)] max-w-full min-w-0 flex-col items-center">
+      <div ref={columnRef} data-testid="reveal-column" className="flex w-full min-w-0 max-w-full flex-col items-center">
         <div className="relative z-30 mb-3 flex w-full shrink-0 items-center justify-between gap-2">
           <Logo onHome={onHome} />
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
@@ -1099,7 +1101,7 @@ export function RevealScreen({
           Draw: {reveal.prompt}. Left {reveal.left.country} {countryName(reveal.left.country)}. Right {reveal.right.country}{" "}
           {countryName(reveal.right.country)}.
         </p>
-        <div className="relative mb-2 w-full pt-8 text-left">
+        <div className="relative mb-2 w-full pt-12 text-left">
           <Spark className="pointer-events-none absolute top-0 right-0" />
           <p className="text-sm font-semibold text-verm">Draw:</p>
           <p className="font-serif text-[1.65rem] leading-tight font-bold tracking-tight">{shown.text}</p>
@@ -1115,7 +1117,7 @@ export function RevealScreen({
             data-frame-h={FRAME_H}
             data-png-w={CARD_W}
             data-png-h={CARD_H}
-            className="block w-full rounded-2xl shadow-[0_12px_32px_rgba(26,18,11,0.1)]"
+            className="box-border block w-full max-w-full rounded-2xl border border-ink shadow-[0_4px_10px_rgba(26,18,11,0.08)]"
             style={{ aspectRatio: `${FRAME_W} / ${FRAME_H}` }}
           />
           <div className="pointer-events-none absolute inset-0 overflow-hidden">

@@ -1228,8 +1228,27 @@ async function runGallery(browser) {
   await Promise.all([p1.getByTestId("done").click(), p2.getByTestId("done").click()]);
   await p1.getByTestId("card").waitFor({ timeout: 8000 });
   await p1.waitForTimeout(400);
+  const cardFit = async (label) => {
+    const fit = await p1.evaluate(() => {
+      const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
+      const next = document.querySelector("[data-testid=next]").getBoundingClientRect();
+      return {
+        cardRight: card.right,
+        cardLeft: card.left,
+        nextRight: next.right,
+        nextLeft: next.left,
+        vw: innerWidth,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    if (fit.overflow > 1 || fit.cardRight > fit.nextRight + 1 || fit.cardLeft < fit.nextLeft - 1 || fit.cardRight > fit.vw - 12) {
+      throw new Error(`${label} reveal card ${JSON.stringify(fit)}`);
+    }
+  };
+  await cardFit("390");
   await p1.screenshot({ path: `${ARTIFACTS}/reveal-390x844.png` });
   await p1.setViewportSize({ width: 320, height: 700 });
+  await cardFit("320");
   await p1.screenshot({ path: `${ARTIFACTS}/reveal-320.png` });
   await p1.setViewportSize({ width: 390, height: 844 });
   await p2.getByTestId("home").click();
