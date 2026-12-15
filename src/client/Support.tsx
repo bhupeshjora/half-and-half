@@ -231,17 +231,19 @@ export function CaStrip({ className = "" }: { className?: string }) {
   return (
     <div
       data-testid="ca-strip"
-      className={`flex h-8 w-full min-w-0 items-center gap-1 rounded-full border border-ink/20 bg-white/80 px-1 ${className}`}
+      className={`flex h-[30px] w-full min-w-0 items-center gap-px rounded-full border border-[#2b2118]/15 bg-[#F6F1E7] px-px max-[339px]:gap-0 max-[339px]:px-0 ${className}`}
     >
-      <span className="shrink-0 rounded-full bg-ink px-1 py-0.5 text-[8px] font-bold leading-none tracking-wide text-[#FAF6EE]">
-        $HALF
-      </span>
       <button
         type="button"
         data-testid="ca-strip-address"
         data-full={TOKEN_CA}
         onClick={copy}
-        className="min-w-0 flex-1 whitespace-nowrap text-left font-mono text-[clamp(10px,2.9vw,13px)] leading-none tracking-[-0.14em] text-ink max-[400px]:tracking-[-0.22em] min-[480px]:tracking-normal"
+        className="min-w-0 flex-1 whitespace-nowrap text-left font-mono text-[10px] leading-none tracking-normal text-[#2b2118] max-[339px]:text-[9.5px] min-[480px]:text-[13px]"
+        style={{
+          fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, 'Roboto Mono', monospace",
+          letterSpacing: "0px",
+          transform: "none",
+        }}
       >
         {TOKEN_CA}
       </button>
@@ -250,10 +252,10 @@ export function CaStrip({ className = "" }: { className?: string }) {
         data-testid="ca-strip-copy"
         aria-label={copied ? "Copied" : "Copy contract address"}
         onClick={copy}
-        className="relative grid h-6 w-6 shrink-0 place-items-center rounded-full bg-ink text-[#FAF6EE]"
+        className="relative grid h-6 w-6 shrink-0 place-items-center rounded-full border border-[#2b2118]/20 bg-white text-[#2b2118]"
       >
-        {copied ? <span className="absolute -top-5 left-1/2 -translate-x-1/2 rounded-full bg-ink px-1.5 py-0.5 text-[10px] leading-none font-semibold whitespace-nowrap">Copied</span> : null}
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+        {copied ? <span className="absolute -top-5 left-1/2 -translate-x-1/2 rounded-full bg-[#2b2118] px-1.5 py-0.5 text-[10px] leading-none font-semibold whitespace-nowrap text-[#F6F1E7]">Copied</span> : null}
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
           <rect x="8" y="8" width="12" height="12" rx="2" />
           <path d="M4 16V6a2 2 0 0 1 2-2h10" />
         </svg>
@@ -264,7 +266,7 @@ export function CaStrip({ className = "" }: { className?: string }) {
         rel="noopener noreferrer"
         data-testid="ca-strip-pump"
         aria-label="pump.fun"
-        className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-ink/15 text-[11px] font-bold leading-none text-ink"
+        className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-[#2b2118]/20 bg-white text-[11px] font-bold leading-none text-[#2b2118]"
       >
         ↗
       </a>

@@ -190,7 +190,7 @@ export function Landing({
       </div>
       <header
         data-testid="landing-header"
-        className="relative z-30 mx-auto flex w-full max-w-lg shrink-0 flex-col gap-1.5 px-4 pt-[max(12px,env(safe-area-inset-top))] sm:px-0"
+        className="relative z-30 mx-auto flex w-full max-w-lg shrink-0 flex-col gap-1.5 px-2 pt-[max(12px,env(safe-area-inset-top))] sm:px-0"
       >
         <div className="flex items-center justify-between gap-2">
           <Logo onHome={onHome} large />
@@ -211,7 +211,7 @@ export function Landing({
           <PromptLangChip caret />
         </div>
       </header>
-      <div className="mx-auto w-full max-w-lg shrink-0 px-1">
+      <div className="mx-auto w-full max-w-lg shrink-0 px-2 sm:px-0">
         <CaStrip />
       </div>
       <div
@@ -223,7 +223,7 @@ export function Landing({
         }
       >
         <BrandRail side="left" />
-        <div className="mx-auto flex w-full max-w-lg flex-col items-center px-5 text-center sm:px-0">
+        <div className="mx-auto flex w-full max-w-lg flex-col items-center px-2 text-center sm:px-0">
           <div className="relative w-full pt-12">
             <Spark className="pointer-events-none absolute top-0 right-0" />
             <h1 className="font-serif text-[clamp(2.35rem,8vw,4.4rem)] leading-[0.92] font-bold tracking-[-0.04em]">
@@ -487,7 +487,7 @@ export function DrawScreen({
   const columnWidth = `min(100%, 42rem, calc((100dvh - 23.25rem) * ${HALF_ASPECT}))`;
 
   return (
-    <main className="flex h-dvh flex-col overflow-hidden px-4 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.45rem,env(safe-area-inset-bottom))] sm:px-5">
+    <main className="flex h-dvh flex-col overflow-hidden px-2 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.45rem,env(safe-area-inset-bottom))] sm:px-5">
       <div className={`mx-auto flex min-h-0 w-full flex-1 flex-col ${phone ? "" : "items-center"}`}>
       <div
         data-testid="draw-column"
@@ -496,16 +496,15 @@ export function DrawScreen({
       >
         <div className="mb-2 flex shrink-0 items-center justify-between gap-2 border-b border-ink/10 pb-2 sm:mb-1 sm:border-0 sm:pb-0">
           <Logo onHome={onHome} />
-          <div className="flex shrink-0 items-center gap-1">
-            <span className="max-[379px]:hidden">
-              <OnlineDot count={online} />
-            </span>
+          {/* Chevrons drop off under 360px so the wordmark and the online count both fit. */}
+          <div className="flex shrink-0 items-center gap-px min-[360px]:gap-1 max-[359px]:[&_button>svg:last-child]:hidden">
+            <OnlineDot count={online} />
             <HalfChip />
             <PromptLangChip caret={phone} />
             <XHeaderLink className="max-sm:hidden" />
           </div>
         </div>
-        <div className="mb-1 w-full shrink-0 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)]">
+        <div className="mb-1 w-full min-w-0 shrink-0">
           <CaStrip />
         </div>
         <header className="shrink-0 sm:mb-1">
@@ -1085,7 +1084,7 @@ export function RevealScreen({
   return (
     <main
       data-testid="reveal"
-      className="flex h-auto min-h-dvh w-full flex-col overflow-x-hidden overflow-y-auto px-4 pt-[max(12px,env(safe-area-inset-top))] pb-[max(16px,env(safe-area-inset-bottom))]"
+      className="flex h-auto min-h-dvh w-full flex-col overflow-x-hidden overflow-y-auto px-2 pt-[max(12px,env(safe-area-inset-top))] pb-[max(16px,env(safe-area-inset-bottom))] sm:px-4"
     >
       <SponsorRibbon />
       <div
@@ -1096,7 +1095,7 @@ export function RevealScreen({
       <div ref={columnRef} data-testid="reveal-column" className="flex w-full min-w-0 max-w-full flex-col items-center">
         <div className="relative z-30 mb-3 flex w-full shrink-0 items-center justify-between gap-2">
           <Logo onHome={onHome} />
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-px min-[360px]:gap-1 max-[359px]:[&_button>svg:last-child]:hidden">
             <HalfChip />
             <OnlineNow count={online} />
             <PromptLangChip caret />
@@ -1112,7 +1111,7 @@ export function RevealScreen({
           <p className="text-sm font-semibold text-verm">Draw:</p>
           <p className="font-serif text-[1.65rem] leading-tight font-bold tracking-tight">{shown.text}</p>
         </div>
-        <div className="mb-2 w-full shrink-0 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)]">
+        <div className="mb-2 w-full min-w-0 shrink-0">
           <CaStrip />
         </div>
         <div className="flex w-full shrink-0 justify-center">

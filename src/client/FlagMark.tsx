@@ -53,7 +53,7 @@ export function OnlineNow({ count }: { count: number | null }) {
   return (
     <p
       data-testid="online"
-      className="inline-flex h-7 items-center gap-1 rounded-full border border-ink/15 bg-white px-1.5 text-[11px] font-semibold text-ink"
+      className="inline-flex h-7 items-center gap-1 rounded-full border border-ink/15 bg-white px-1 text-[11px] font-semibold text-ink"
     >
       <span className="relative flex h-1.5 w-1.5 shrink-0">
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#1F9D55] opacity-60" />
@@ -70,7 +70,7 @@ export function OnlineDot({ count }: { count: number | null }) {
   return (
     <p
       data-testid="online-compact"
-      className="inline-flex h-7 items-center gap-1 rounded-full border border-ink/15 bg-white px-1.5 text-[11px] font-semibold text-ink"
+      className="inline-flex h-7 items-center gap-1 rounded-full border border-ink/15 bg-white px-1 text-[11px] font-semibold text-ink"
     >
       <span className="h-1.5 w-1.5 rounded-full bg-[#1F9D55]" />
       {count === null ? "…" : count}

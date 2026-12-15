@@ -1277,7 +1277,7 @@ async function runGallery(browser) {
         overflow: document.documentElement.scrollWidth - innerWidth,
       };
     });
-    if (fit.overflow > 1 || fit.cardRight > fit.nextRight + 1 || fit.cardLeft < fit.nextLeft - 1 || fit.cardRight > fit.vw - 12) {
+    if (fit.overflow > 1 || fit.cardRight > fit.nextRight + 1 || fit.cardLeft < fit.nextLeft - 1 || fit.cardRight > fit.vw - 6) {
       throw new Error(`${label} reveal card ${JSON.stringify(fit)}`);
     }
   };
