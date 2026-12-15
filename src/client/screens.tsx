@@ -835,6 +835,32 @@ export function RevealScreen({
 
   const href = xIntent(shown.text, reveal.left.country, reveal.right.country);
   const pngSponsor = usePngSponsor();
+  const columnRef = useRef<HTMLDivElement>(null);
+  const cardFrameRef = useRef<HTMLDivElement>(null);
+  const [slot, setSlot] = useState({ top: 0, height: 0 });
+  const cardMax = `min(32rem, calc((100dvh - 17.5rem) * ${CARD_W} / ${CARD_H}))`;
+
+  useLayoutEffect(() => {
+    const column = columnRef.current;
+    const card = cardFrameRef.current;
+    if (!column || !card) return;
+    const measure = () => {
+      const columnBox = column.getBoundingClientRect();
+      const cardBox = card.getBoundingClientRect();
+      const top = cardBox.top - columnBox.top;
+      const height = cardBox.height;
+      setSlot((prev) => (Math.abs(prev.top - top) < 0.5 && Math.abs(prev.height - height) < 0.5 ? prev : { top, height }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(column);
+    observer.observe(card);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [reveal.chat, shown.text]);
 
   return (
     <main
@@ -842,8 +868,12 @@ export function RevealScreen({
       className="flex h-auto min-h-dvh w-full flex-col overflow-x-hidden overflow-y-auto px-4 pt-[max(12px,env(safe-area-inset-top))] pb-[max(16px,env(safe-area-inset-bottom))]"
     >
       <SponsorRibbon />
-      <div className="mx-auto flex w-full max-w-6xl shrink-0 flex-col items-center gap-3 min-[1024px]:flex-row min-[1024px]:items-start min-[1024px]:justify-center">
-      <div className="flex w-full max-w-lg flex-col items-center">
+      <div
+        data-testid="reveal-stage"
+        className={`mx-auto grid w-full max-w-[var(--card)] shrink-0 grid-cols-1 items-start ${reveal.chat ? "min-[1024px]:w-fit min-[1024px]:max-w-full min-[1024px]:grid-cols-[minmax(0,var(--card))_20rem] min-[1024px]:gap-x-6" : ""}`}
+        style={{ ["--card" as string]: cardMax }}
+      >
+      <div ref={columnRef} data-testid="reveal-column" className="flex w-[var(--card)] max-w-full min-w-0 flex-col items-center">
         <div className="relative z-30 mb-1 flex w-full shrink-0 items-center justify-between gap-2">
           <Logo onHome={onHome} />
           <div className="flex shrink-0 items-center gap-1">
@@ -859,10 +889,7 @@ export function RevealScreen({
           {countryName(reveal.right.country)}.
         </p>
         <div className="flex w-full shrink-0 justify-center">
-          <div
-            className="relative w-full"
-            style={{ maxWidth: `min(100%, calc((100dvh - 17.5rem) * ${CARD_W} / ${CARD_H}))` }}
-          >
+          <div ref={cardFrameRef} className="relative w-full">
           <canvas
             ref={canvasRef}
             data-testid="card"
@@ -890,7 +917,8 @@ export function RevealScreen({
 
         <RevealSponsor />
 
-        <div data-testid="reactions" className="mt-2 grid w-full max-w-full grid-cols-5 justify-items-center gap-1.5 min-[480px]:grid-cols-10">
+        <div data-testid="reactions" className="@container mt-2 w-full min-w-0">
+          <div className="grid w-full grid-cols-5 gap-1.5 @[28rem]:grid-cols-10 @[28rem]:gap-1">
           {REACTIONS.map((emoji) => (
             <button
               key={emoji}
@@ -898,11 +926,12 @@ export function RevealScreen({
               data-testid={`react-${emoji}`}
               aria-label={`React ${emoji}`}
               onClick={() => onReact(emoji)}
-              className="grid h-8 w-8 place-items-center rounded-full border-2 border-ink bg-white text-base shadow-[2px_2px_0_#1a120b] active:translate-y-px sm:h-10 sm:w-10 sm:text-lg"
+              className="grid aspect-square w-full max-w-11 justify-self-center place-items-center rounded-full border-2 border-ink bg-white text-base leading-none shadow-[2px_2px_0_#1a120b] active:translate-y-px @[28rem]:max-w-none @[28rem]:justify-self-stretch @[28rem]:text-lg"
             >
               {emoji}
             </button>
           ))}
+          </div>
         </div>
 
         {reveal.chat && rematch === "offer" && !partnerLeft && (
@@ -961,7 +990,13 @@ export function RevealScreen({
         <FollowPrompt />
       </div>
       {reveal.chat && (
-        <aside className="mt-1 w-full max-w-lg shrink-0 min-[1024px]:sticky min-[1024px]:top-3 min-[1024px]:mt-8 min-[1024px]:w-80">
+        <aside
+          className="mt-1 w-full min-w-0 min-[1024px]:mt-[var(--slot-top)] min-[1024px]:h-[var(--slot-h)] min-[1024px]:w-80"
+          style={{
+            ["--slot-top" as string]: `${slot.top}px`,
+            ["--slot-h" as string]: slot.height > 0 ? `${slot.height}px` : "auto",
+          }}
+        >
           <RevealChat
             reveal={reveal}
             comments={comments}
@@ -1001,7 +1036,7 @@ function RevealChat({
     setDraft("");
   };
   return (
-    <div data-testid="chat" className="flex w-full shrink-0 flex-col rounded-2xl border-2 border-ink bg-white p-3 shadow-[4px_4px_0_#1a120b] min-[1024px]:min-h-[28rem]">
+    <div data-testid="chat" className="flex h-full min-h-0 w-full shrink-0 flex-col rounded-2xl border-2 border-ink bg-white p-3 shadow-[4px_4px_0_#1a120b]">
       <p className="font-serif text-lg leading-none">Partner</p>
       <div className={`${partnerLeft || comments.length > 0 ? "mt-2 " : ""}flex flex-col gap-2 min-[1024px]:mt-2 min-[1024px]:flex-1`}>
       {partnerLeft && (

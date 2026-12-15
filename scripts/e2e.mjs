@@ -1021,10 +1021,11 @@ async function runPromptLang(browser) {
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
   await page.screenshot({ path: `${ARTIFACTS}/reveal-375.png`, fullPage: true });
   const reactFit = await page.evaluate(() => {
+    const column = document.querySelector("[data-testid=reveal-column]").getBoundingClientRect();
     const boxes = [...document.querySelectorAll("[data-testid^=react-]")].map((el) => el.getBoundingClientRect());
     return {
       count: boxes.length,
-      off: boxes.filter((box) => box.right > innerWidth + 1 || box.left < -1 || box.bottom > document.documentElement.scrollHeight + 1).length,
+      off: boxes.filter((box) => box.right > column.right + 1 || box.left < column.left - 1 || box.right > innerWidth + 1 || box.left < -1).length,
     };
   });
   if (reactFit.count !== 10 || reactFit.off) throw new Error(`reactions overflow ${JSON.stringify(reactFit)}`);
@@ -1082,15 +1083,66 @@ async function runDesktopShots(browser) {
   await Promise.all([p1.goto(BASE), p2.goto(BASE)]);
   await Promise.all([p1.getByTestId("start").click(), p2.getByTestId("start").click()]);
   await p1.getByTestId("canvas").waitFor({ timeout: 2500 });
+  const drawFit = await p1.evaluate(() => {
+    const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
+    const tools = document.querySelector("[data-testid=draw-tools]").getBoundingClientRect();
+    const palette = document.querySelector("[data-testid=palette]").getBoundingClientRect();
+    const ids = ["token-ca", "draw-column", "draw-tools", "palette", "done"];
+    const past = ids.filter((id) => {
+      const box = document.querySelector(`[data-testid=${id}]`).getBoundingClientRect();
+      return box.left < -1 || box.right > innerWidth + 1;
+    });
+    return {
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      past,
+      boardLeft: board.left,
+      boardRight: board.right,
+      toolsLeft: tools.left,
+      toolsRight: tools.right,
+      paletteLeft: palette.left,
+      paletteRight: palette.right,
+    };
+  });
+  if (drawFit.overflow > 1 || drawFit.past.length) throw new Error(`desktop draw overflow ${JSON.stringify(drawFit)}`);
+  if (Math.abs(drawFit.toolsLeft - drawFit.boardLeft) > 2 || Math.abs(drawFit.toolsRight - drawFit.boardRight) > 2) {
+    throw new Error(`desktop toolbar is not the canvas width ${JSON.stringify(drawFit)}`);
+  }
+  if (drawFit.paletteLeft < drawFit.boardLeft - 1 || drawFit.paletteRight > drawFit.boardRight + 1) {
+    throw new Error(`desktop palette overhangs the canvas ${JSON.stringify(drawFit)}`);
+  }
   await p1.screenshot({ path: `${ARTIFACTS}/draw-toolbar-1280.png` });
   await Promise.all([p1.getByTestId("done").click(), p2.getByTestId("done").click()]);
   await p1.getByTestId("chat").waitFor({ timeout: 8000 });
   const side = await p1.evaluate(() => {
     const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
     const chat = document.querySelector("[data-testid=chat]").getBoundingClientRect();
-    return { cardRight: card.right, chatLeft: chat.left, vw: innerWidth };
+    const stage = document.querySelector("[data-testid=reveal-stage]").getBoundingClientRect();
+    const column = document.querySelector("[data-testid=reveal-column]").getBoundingClientRect();
+    const reactions = [...document.querySelectorAll("[data-testid^=react-]")].map((el) => el.getBoundingClientRect());
+    return {
+      cardTop: card.top,
+      chatTop: chat.top,
+      cardHeight: card.height,
+      chatHeight: chat.height,
+      gap: chat.left - card.right,
+      stageLeft: stage.left,
+      stageRight: innerWidth - stage.right,
+      columnLeft: column.left,
+      columnRight: column.right,
+      reactionLeft: Math.min(...reactions.map((box) => box.left)),
+      reactionRight: Math.max(...reactions.map((box) => box.right)),
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
   });
+  if (side.overflow > 1) throw new Error(`desktop reveal overflow ${JSON.stringify(side)}`);
   if (side.chatLeft < side.cardRight - 8) throw new Error(`desktop chat is not beside the card ${JSON.stringify(side)}`);
+  if (Math.abs(side.chatTop - side.cardTop) > 2) throw new Error(`desktop chat top ${JSON.stringify(side)}`);
+  if (Math.abs(side.chatHeight - side.cardHeight) > 2) throw new Error(`desktop chat height ${JSON.stringify(side)}`);
+  if (Math.abs(side.gap - 24) > 2) throw new Error(`desktop chat gap ${JSON.stringify(side)}`);
+  if (Math.abs(side.stageLeft - side.stageRight) > 2) throw new Error(`desktop reveal group is off center ${JSON.stringify(side)}`);
+  if (side.reactionLeft < side.columnLeft - 1 || side.reactionRight > side.columnRight + 1) {
+    throw new Error(`desktop reactions overhang the column ${JSON.stringify(side)}`);
+  }
   await p1.screenshot({ path: `${ARTIFACTS}/reveal-chat-1280.png` });
   await left.close();
   await right.close();
