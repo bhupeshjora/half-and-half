@@ -24,8 +24,16 @@ function CheckIcon() {
   );
 }
 
+function ChevronDown() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3 w-3 shrink-0 text-ink/60">
+      <path d="M4 6.5 8 10.5 12 6.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /** Compact header control for the prompt language. The rest of the UI stays English. */
-export function PromptLangChip() {
+export function PromptLangChip({ caret = false }: { caret?: boolean }) {
   const { lang, setLang } = usePromptLang();
   const current = PROMPT_LANGS.find((option) => option.id === lang) ?? PROMPT_LANGS[0];
   const [open, setOpen] = useState(false);
@@ -65,10 +73,15 @@ export function PromptLangChip() {
           setOpen((value) => !value);
           setQuery("");
         }}
-        className="inline-flex h-7 items-center gap-1 rounded-full border border-ink/15 bg-white/80 px-1.5 text-[11px] font-semibold tracking-wide"
+        className={
+          caret
+            ? "inline-flex h-7 items-center gap-1 rounded-full border border-ink/15 bg-white px-1.5 text-[11px] font-semibold"
+            : "inline-flex h-7 items-center gap-1 rounded-full border border-ink/15 bg-white/80 px-1.5 text-[11px] font-semibold tracking-wide"
+        }
       >
         <GlobeIcon />
         {current.code}
+        {caret ? <ChevronDown /> : null}
       </button>
       {open ? (
         <div

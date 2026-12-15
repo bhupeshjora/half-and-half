@@ -30,7 +30,7 @@ export function XLogo({ className = "h-4 w-4" }: { className?: string }) {
   );
 }
 
-export function XHeaderLink() {
+export function XHeaderLink({ className = "" }: { className?: string }) {
   return (
     <a
       href={X_PROFILE}
@@ -38,21 +38,25 @@ export function XHeaderLink() {
       rel="noopener noreferrer"
       data-testid="x-header"
       aria-label="Follow @halfandhalfart on X"
-      className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-ink/15 bg-white text-ink"
+      className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border border-ink/15 bg-white text-ink ${className}`}
     >
       <XLogo className="h-3.5 w-3.5" />
     </a>
   );
 }
 
-export function FollowXButton({ className = "" }: { className?: string }) {
+export function FollowXButton({ className = "", quiet = false }: { className?: string; quiet?: boolean }) {
   return (
     <a
       href={X_PROFILE}
       target="_blank"
       rel="noopener noreferrer"
       data-testid="follow-x"
-      className={`inline-flex h-11 w-full max-w-sm items-center justify-center gap-2 rounded-full border-2 border-ink bg-white px-3 text-sm font-semibold ${className}`}
+      className={
+        quiet
+          ? `inline-flex items-center gap-1.5 text-xs font-medium text-ink/45 hover:text-ink ${className}`
+          : `inline-flex h-11 w-full max-w-sm items-center justify-center gap-2 rounded-full border-2 border-ink bg-white px-3 text-sm font-semibold ${className}`
+      }
     >
       <XLogo className="h-4 w-4 shrink-0" />
       Follow @halfandhalfart on X

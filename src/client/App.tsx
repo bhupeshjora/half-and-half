@@ -12,6 +12,7 @@ export function App() {
         onStrokes={(strokes) => game.sendStrokes(strokes)}
         onDone={game.finish}
         onHome={game.goHome}
+        online={game.online}
       />
     );
   }
@@ -29,6 +30,7 @@ export function App() {
         onRematch={game.askRematch}
         onNext={game.next}
         onHome={game.goHome}
+        online={game.online}
       />
     );
   }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { FooterOpenCredit, useFooterCredit } from "./liveSponsors";
 
 /** Wallet addresses and the official token contract, copied verbatim. */
@@ -33,6 +33,18 @@ export function QuietFooter({ showOpenCredit = false }: { showOpenCredit?: boole
         data-testid={showOpenCredit ? "landing-footer" : undefined}
         className="flex shrink-0 flex-col items-center gap-2 px-4 pt-4 pb-[max(20px,env(safe-area-inset-bottom))] text-[13px] text-ink/45 min-[1024px]:flex-row min-[1024px]:flex-wrap min-[1024px]:justify-center"
       >
+        {showOpenCredit ? (
+          <div className="flex w-full max-w-sm flex-col items-center gap-2 text-[11px] tracking-wide text-ink/35">
+            <div className="flex w-full items-center gap-3">
+              <span className="h-px flex-1 bg-ink/15" />
+              <span>— Halfandhalf.art —</span>
+              <span className="h-px flex-1 bg-ink/15" />
+            </div>
+            <svg viewBox="0 0 240 16" aria-hidden="true" className="h-3 w-40 text-ink/15">
+              <path d="M0 10c20-8 30 6 50 0s30-8 50 0 30 8 50 0 30-8 50 0 30 8 40 0" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <a
             href="https://t.me/halfandhalfupdates"
@@ -168,74 +180,102 @@ function SupportDialog({ onClose }: { onClose: () => void }) {
 /** Footer line baked into the downloaded card. Full address, every character. */
 export const CONTRACT_FOOTER = `$HALF CA: ${TOKEN_CA}`;
 
-const SHORT_CA = `${TOKEN_CA.slice(0, 6)}...${TOKEN_CA.slice(-7)}`;
+function SolanaMark({ gradientId }: { gradientId: string }) {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3.5 w-3.5 shrink-0">
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="16" x2="16" y2="0" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#9945FF" />
+          <stop offset="0.5" stopColor="#14F195" />
+          <stop offset="1" stopColor="#00C2FF" />
+        </linearGradient>
+      </defs>
+      <rect width="16" height="16" rx="4" fill={`url(#${gradientId})`} />
+      <path d="M4.2 10.6h7.1l-1.3 1.3H3L4.2 10.6Zm0-3.2h7.1L10 8.7H3l1.2-1.3Zm7.1-1.9H4.2L3 4.2h7.1L11.3 5.5Z" fill="#fff" />
+    </svg>
+  );
+}
 
-export function TokenCaPill({ compact = false }: { compact?: boolean }) {
+/** Header chip. The full contract opens in a popover; the downloaded card still prints it. */
+export function HalfChip() {
+  const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [wide, setWide] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const gradientId = useId().replace(/:/g, "");
   useEffect(() => {
     if (!copied) return;
     const timer = window.setTimeout(() => setCopied(false), 1600);
     return () => window.clearTimeout(timer);
   }, [copied]);
   useEffect(() => {
-    const media = window.matchMedia("(min-width: 900px)");
-    const apply = () => setWide(media.matches);
-    apply();
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, []);
-  const shown = wide ? TOKEN_CA : SHORT_CA;
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    const onPointer = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointer);
+    };
+  }, [open]);
   return (
-    <div className="flex w-full shrink-0 justify-center">
-      <div
+    <div className="relative shrink-0" ref={root}>
+      <button
+        type="button"
         data-testid="token-ca"
         title={TOKEN_CA}
-        className={`flex h-8 w-full items-center gap-1 rounded-full border border-ink/50 bg-white px-1 shadow-[2px_2px_0_#1a120b] ${compact ? "max-w-lg" : "max-w-xl"}`}
+        aria-expanded={open}
+        aria-label="$HALF token"
+        onClick={() => setOpen((value) => !value)}
+        className="inline-flex h-7 items-center gap-1 rounded-full border border-ink/20 bg-white px-1.5 text-[11px] font-semibold shadow-[0_1px_0_rgba(26,18,11,0.06)] sm:h-8 sm:px-2 sm:text-xs"
       >
-        <span className="shrink-0 rounded-full bg-ink px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-[#FAF6EE]">
-          $HALF
-        </span>
-        <code
-          data-testid="token-ca-address"
-          data-full={TOKEN_CA}
-          title={TOKEN_CA}
-          className="min-w-0 flex-1 truncate text-center font-mono text-[11px] leading-none text-ink select-all"
+        <SolanaMark gradientId={gradientId} />
+        $HALF
+        <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3 w-3 text-ink/55">
+          <path d="M4 6.5 8 10.5 12 6.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      </button>
+      {open ? (
+        <div
+          data-testid="token-ca-popover"
+          className="absolute right-0 top-[calc(100%+8px)] z-50 w-[min(16rem,calc(100vw-2rem))] rounded-2xl border border-ink/15 bg-white p-3 text-left shadow-[0_10px_28px_rgba(26,18,11,0.1)]"
         >
-          {shown}
-        </code>
-        <button
-          type="button"
-          data-testid="copy-ca"
-          aria-label={copied ? "Copied" : "Copy contract address"}
-          onClick={() => {
-            void copyText(TOKEN_CA).then(() => setCopied(true));
-          }}
-          className={`grid shrink-0 place-items-center rounded-full bg-ink font-semibold whitespace-nowrap text-[#FAF6EE] ${copied ? "h-6 px-2 text-[10px]" : "h-6 w-6"}`}
-        >
-          {copied ? "Copied" : <CopyIcon />}
-        </button>
-        <a
-          href={PUMP_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          data-testid="pump-fun"
-          aria-label="pump.fun"
-          className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-ink/20 text-[11px] font-bold text-ink"
-        >
-          ↗
-        </a>
-      </div>
+          <p className="text-sm font-semibold">$HALF on Solana</p>
+          <code
+            data-testid="token-ca-address"
+            data-full={TOKEN_CA}
+            className="mt-1.5 block font-mono text-[11px] leading-snug break-all text-ink select-all"
+          >
+            {TOKEN_CA}
+          </code>
+          <div className="mt-2.5 flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="copy-ca"
+              onClick={() => {
+                void copyText(TOKEN_CA).then(() => setCopied(true));
+              }}
+              className="h-8 rounded-full bg-ink px-3 text-xs font-semibold text-paper"
+            >
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <a
+              href={PUMP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="pump-fun"
+              className="text-xs font-semibold text-ink underline-offset-2 hover:underline"
+            >
+              pump.fun ↗
+            </a>
+          </div>
+        </div>
+      ) : null}
     </div>
-  );
-}
-
-function CopyIcon() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
-      <rect x="8" y="8" width="12" height="12" rx="2" />
-      <path d="M4 16V6a2 2 0 0 1 2-2h10" />
-    </svg>
   );
 }
 

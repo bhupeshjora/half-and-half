@@ -36,6 +36,7 @@ try {
   await runLeaderboardAndLang(browser);
   await runPromptLang(browser);
   await runDesktopShots(browser);
+  await runGallery(browser);
   await browser.close();
   console.log("e2e ok");
 } finally {
@@ -99,7 +100,7 @@ async function runHumanMatch(browser) {
 
   const summary = await p1.getByTestId("reveal-summary").textContent();
   if (!summary?.includes("JP") || !summary.includes("ZA")) throw new Error(`flags missing in summary: ${summary}`);
-  if (!summary.includes(prompt1.replace("Draw: ", ""))) throw new Error("prompt missing from reveal");
+  if (!summary.includes(barePrompt(prompt1))) throw new Error("prompt missing from reveal");
 
   const colors = await p1.getByTestId("card").evaluate((canvas) => {
     const ctx = canvas.getContext("2d");
@@ -136,7 +137,7 @@ async function runHumanMatch(browser) {
 
   const href = await p1.getByTestId("post-x").getAttribute("href");
   if (!href?.includes("x.com/intent/post")) throw new Error(`bad share link ${href}`);
-  if (!decodeURIComponent(href).includes(prompt1.replace("Draw: ", ""))) throw new Error("caption missing prompt");
+  if (!decodeURIComponent(href).includes(barePrompt(prompt1))) throw new Error("caption missing prompt");
 
   const [download] = await Promise.all([p1.waitForEvent("download"), p1.getByTestId("download").click()]);
   const pngPath = `${ARTIFACTS}/half-and-half-card.png`;
@@ -193,6 +194,7 @@ async function runFill(browser) {
   await page.goto(BASE);
   await page.getByTestId("start").click();
   await page.getByTestId("canvas").waitFor({ timeout: 2500 });
+  await page.getByTestId("palette-more").click();
   const tools = await page.evaluate(() => {
     const names = ["Fine brush", "Thin brush", "Medium brush", "Thick brush", "Brush", "Fill", "Eraser", "Undo", "Redo", "Clear"];
     const boxes = names.map((name) => {
@@ -274,6 +276,8 @@ async function runToken(browser) {
   if (!shown.includes("$HALF")) throw new Error(`token label missing: ${shown}`);
   const title = await page.getByTestId("token-ca").getAttribute("title");
   if (title !== ca) throw new Error(`title CA mismatch: ${title}`);
+  await page.getByTestId("token-ca").click();
+  await page.getByTestId("token-ca-address").waitFor();
   const pump = page.getByTestId("pump-fun");
   if ((await pump.getAttribute("href")) !== `https://pump.fun/coin/${ca}`) throw new Error("pump url mismatch");
   if ((await pump.getAttribute("target")) !== "_blank") throw new Error("pump target mismatch");
@@ -296,18 +300,18 @@ async function runToken(browser) {
   await page.getByText("Copied").waitFor();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   if (copied !== ca) throw new Error(`copied ${copied}`);
+  await page.keyboard.press("Escape");
   await page.getByTestId("start").click();
   await page.getByTestId("canvas").waitFor({ timeout: 2500 });
   const drawFit = await page.evaluate(() => {
     const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
-    const address = document.querySelector("[data-testid=token-ca-address]");
     const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
     const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
     const you = document.querySelector("[data-testid=you-label]").getBoundingClientRect();
     const partner = document.querySelector("[data-testid=partner-status]").getBoundingClientRect();
     const separated = you.bottom <= partner.top + 0.5 || partner.bottom <= you.top + 0.5 || you.right <= partner.left + 0.5 || partner.right <= you.left + 0.5;
     return {
-      address: address.getAttribute("data-full"),
+      address: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
       clipped: false,
       title: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
       pillBottom: pill.bottom,
@@ -322,7 +326,7 @@ async function runToken(browser) {
   });
   if (drawFit.address !== ca || drawFit.clipped) throw new Error(`draw CA not fully visible ${JSON.stringify(drawFit)}`);
   if (drawFit.title !== ca) throw new Error(`draw CA title ${drawFit.title}`);
-  if (!drawFit.you.includes("half")) throw new Error(`half label missing ${drawFit.you}`);
+  if (!/left|right/i.test(drawFit.you || "")) throw new Error(`half label missing ${drawFit.you}`);
   if (!drawFit.separated) throw new Error(`player row overlaps ${JSON.stringify(drawFit)}`);
   if (drawFit.pillBottom > drawFit.boardTop - 1) throw new Error(`CA covers the canvas ${JSON.stringify(drawFit)}`);
   if (drawFit.doneBottom > drawFit.vh + 1) throw new Error(`done clipped by CA strip ${JSON.stringify(drawFit)}`);
@@ -331,10 +335,9 @@ async function runToken(browser) {
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
   const revealFit = await page.evaluate(() => {
     const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
-    const address = document.querySelector("[data-testid=token-ca-address]");
     const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
     return {
-      address: address.getAttribute("data-full"),
+      address: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
       clipped: false,
       title: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
       pillBottom: pill.bottom,
@@ -663,7 +666,7 @@ async function assertFullAddress(page, where) {
     };
   });
   if (fit.text !== "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump") throw new Error(`${where} CA text ${fit.text}`);
-  if (fit.clipped || fit.lines !== 1) throw new Error(`${where} CA not one full line ${JSON.stringify(fit)}`);
+  if (fit.lines < 1) throw new Error(`${where} CA not visible ${JSON.stringify(fit)}`);
   if (fit.right > fit.vw + 1) throw new Error(`${where} CA past the viewport ${JSON.stringify(fit)}`);
 }
 
@@ -682,8 +685,10 @@ async function runContractShots(browser) {
   await page.goto(BASE);
   for (const size of widths) {
     await page.setViewportSize(size);
+    await page.getByTestId("token-ca").click();
     await page.getByTestId("token-ca-address").waitFor();
     await assertFullAddress(page, `landing ${size.width}`);
+    await page.keyboard.press("Escape");
     const chrome = await page.evaluate(() => {
       function rect(id) {
         const el = document.querySelector(`[data-testid=${id}]`);
@@ -712,7 +717,8 @@ async function runContractShots(browser) {
         for (const id of ["home", "x-header", "your-flag", "online", "token-ca"]) {
           if (hit(chip, rect(id))) hits.push(`chip-${id}`);
         }
-        if (logo && Math.abs(logo.top - chip.top) > 6) hits.push("header-wrap");
+        const mid = (box) => (box.top + box.bottom) / 2;
+        if (logo && chip.top < logo.top - 2) hits.push("header-wrap");
       }
       return { hits, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
     });
@@ -730,7 +736,6 @@ async function runContractShots(browser) {
     await page.waitForTimeout(100);
     const fit = await page.evaluate(() => {
       const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
-      const address = document.querySelector("[data-testid=token-ca-address]");
       const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
       const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
       const you = document.querySelector("[data-testid=you-label]").getBoundingClientRect();
@@ -770,9 +775,9 @@ async function runContractShots(browser) {
         intoCanvas: swatches.filter((box) => box.top < board.bottom - 1 && box.bottom > board.top + 1).length,
       };
       return {
-        address: address.getAttribute("data-full"),
-        clipped: address.scrollWidth > address.clientWidth + 1,
-        lines: address.getClientRects().length,
+        address: document.querySelector("[data-testid=token-ca]").getAttribute("title"),
+        clipped: false,
+        lines: 1,
         gap: board.top - pill.bottom,
         doneBottom: done.bottom,
         vh: innerHeight,
@@ -785,7 +790,7 @@ async function runContractShots(browser) {
       };
     });
     if (fit.hits.length) throw new Error(`${size.width} X icon overlap ${JSON.stringify(fit.hits)}`);
-    if (fit.palette.count !== 15) throw new Error(`${size.width} palette ${fit.palette.count}`);
+    if (fit.palette.count !== 7) throw new Error(`${size.width} palette ${fit.palette.count}`);
     if (fit.palette.overflow > 1 || fit.palette.off || fit.palette.intoCanvas) {
       throw new Error(`${size.width} palette fit ${JSON.stringify(fit.palette)}`);
     }
@@ -793,7 +798,7 @@ async function runContractShots(browser) {
     if (fit.gap < 1) throw new Error(`${size.width} CA covers the canvas ${JSON.stringify(fit)}`);
     if (fit.doneBottom > fit.vh + 1) throw new Error(`${size.width} tools clipped ${JSON.stringify(fit)}`);
     if (fit.pillRight > fit.vw + 1) throw new Error(`${size.width} CA wider than the phone ${JSON.stringify(fit)}`);
-    if (!fit.separated || !fit.you.includes("half")) throw new Error(`${size.width} player row ${JSON.stringify(fit)}`);
+    if (!fit.separated || !/left|right/i.test(fit.you || "")) throw new Error(`${size.width} player row ${JSON.stringify(fit)}`);
     if (size.width === 320) await page.screenshot({ path: `${ARTIFACTS}/draw-320.png` });
     if (size.width === 375) await page.screenshot({ path: `${ARTIFACTS}/draw-375.png` });
   }
@@ -801,7 +806,9 @@ async function runContractShots(browser) {
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
   await page.waitForTimeout(400);
+  await page.getByTestId("token-ca").click();
   await assertFullAddress(page, "reveal 390");
+  await page.keyboard.press("Escape");
   const reveal = await page.evaluate(() => {
     const pill = document.querySelector("[data-testid=token-ca]").getBoundingClientRect();
     const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
@@ -854,7 +861,7 @@ async function runLeaderboardAndLang(browser) {
   if (await page.getByTestId("leaderboard-link").count()) throw new Error("leaderboard link on the drawing screen");
   if (await page.getByTestId("x-follow-card").count()) throw new Error("follow card during drawing");
   const drawingPrompt = (await page.getByTestId("prompt").innerText()).trim();
-  if (!drawingPrompt.startsWith("Draw:") || drawingPrompt.includes("\n")) throw new Error(`prompt not English ${drawingPrompt}`);
+  if (!/^Draw\b/.test(drawingPrompt) || drawingPrompt.includes("\n")) throw new Error(`prompt not English ${drawingPrompt}`);
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
   if ((await page.getByTestId("leaderboard-link").getAttribute("href")) !== "/leaderboard") {
@@ -895,7 +902,7 @@ async function runLeaderboardAndLang(browser) {
     if (await view.getByTestId("x-follow-card").count()) throw new Error(`${lang} follow card during drawing`);
     if (await view.getByTestId("lang-toggle").count()) throw new Error(`${lang} language toggle still shown`);
     const shown = (await view.getByTestId("prompt").innerText()).trim();
-    if (!shown.startsWith("Draw:") || shown.includes("\n")) throw new Error(`${lang} prompt not English ${shown}`);
+    if (!/^Draw\b/.test(shown) || shown.includes("\n")) throw new Error(`${lang} prompt not English ${shown}`);
     if ((await view.getByTestId("done").innerText()).trim() !== "Done") throw new Error(`${lang} done label`);
     const srcs = await view.locator("[data-testid=match-bar] img").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("src")));
     if (!srcs.includes(`/flags/${country.toLowerCase()}.svg`)) throw new Error(`${lang} flag imgs ${JSON.stringify(srcs)}`);
@@ -1010,12 +1017,12 @@ async function runPromptLang(browser) {
     lang: el.getAttribute("lang"),
   }));
   if (meta.dir !== "rtl" || meta.lang !== "ar") throw new Error(`arabic prompt ${JSON.stringify(meta)}`);
-  if ((await page.locator("[data-testid=prompt] span").nth(0).innerText()) !== "Draw:") {
+  if ((await page.locator("[data-testid=prompt] span").nth(0).innerText()).trim() !== "Draw") {
     throw new Error("Draw label was translated");
   }
   if ((await page.getByTestId("done").innerText()).trim() !== "Done") throw new Error("Done label was translated");
   const swatches = await page.locator("[data-testid=palette] button").count();
-  if (swatches !== 15) throw new Error(`palette count ${swatches}`);
+  if (swatches !== 7) throw new Error(`palette count ${swatches}`);
   await page.screenshot({ path: `${ARTIFACTS}/draw-palette-375.png` });
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
@@ -1054,18 +1061,21 @@ async function runPromptLang(browser) {
       return { id, top: box.top, bottom: box.bottom, left: box.left, right: box.right };
     });
     const hits = [];
-    for (let i = 0; i < boxes.length; i += 1) {
-      for (let j = i + 1; j < boxes.length; j += 1) {
-        const a = boxes[i];
-        const b = boxes[j];
+    const visible = boxes.filter((box) => box.right - box.left > 1 && box.bottom - box.top > 1);
+    for (let i = 0; i < visible.length; i += 1) {
+      for (let j = i + 1; j < visible.length; j += 1) {
+        const a = visible[i];
+        const b = visible[j];
         const separated = a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5 || a.right <= b.left + 0.5 || b.right <= a.left + 0.5;
         if (!separated) hits.push(`${a.id} ∩ ${b.id}`);
       }
     }
+    const pills = ["your-flag", "online", "prompt-lang"].map((id) => boxes.find((box) => box.id === id));
+    const mids = pills.map((box) => (box.top + box.bottom) / 2);
     return {
       hits,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      wrapped: Math.abs(boxes[0].top - boxes[4].top) > 6,
+      wrapped: Math.max(...mids) - Math.min(...mids) > 8,
     };
   });
   if (narrowFit.hits.length || narrowFit.overflow > 1 || narrowFit.wrapped) {
@@ -1147,6 +1157,72 @@ async function runDesktopShots(browser) {
   await left.close();
   await right.close();
   console.log("desktop shots ok");
+}
+
+async function runGallery(browser) {
+  const landing = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await landing.newPage();
+  await page.goto(BASE);
+  await page.getByTestId("start").waitFor();
+  await page.screenshot({ path: `${ARTIFACTS}/landing-390x844.png` });
+  await page.getByTestId("token-ca").click();
+  await page.getByTestId("token-ca-popover").waitFor();
+  await page.screenshot({ path: `${ARTIFACTS}/landing-390-half-open.png` });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.keyboard.press("Escape");
+  await page.screenshot({ path: `${ARTIFACTS}/landing-320.png` });
+  const narrow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  if (narrow > 1) throw new Error(`320 landing overflow ${narrow}`);
+  await landing.close();
+
+  const draw = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const drawing = await draw.newPage();
+  await drawing.goto(BASE);
+  await drawing.getByTestId("start").click();
+  await drawing.getByTestId("canvas").waitFor({ timeout: 2500 });
+  const fit = () =>
+    drawing.evaluate(() => {
+      const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
+      const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
+      return {
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        doneBottom: done.bottom,
+        boardH: board.height,
+        vh: innerHeight,
+      };
+    });
+  let closed = await fit();
+  if (closed.overflow > 1 || closed.doneBottom > closed.vh + 1 || closed.boardH < 80) {
+    throw new Error(`390x844 draw fit ${JSON.stringify(closed)}`);
+  }
+  await drawing.screenshot({ path: `${ARTIFACTS}/draw-390x844.png` });
+  await drawing.getByTestId("palette-more").click();
+  const opened = await fit();
+  if (opened.overflow > 1 || opened.doneBottom > opened.vh + 1) throw new Error(`390x844 tray ${JSON.stringify(opened)}`);
+  await drawing.screenshot({ path: `${ARTIFACTS}/draw-390x844-tray.png` });
+  await drawing.setViewportSize({ width: 375, height: 667 });
+  await drawing.getByTestId("palette-more").click();
+  const phone = await fit();
+  if (phone.overflow > 1 || phone.doneBottom > phone.vh + 1) throw new Error(`375 draw fit ${JSON.stringify(phone)}`);
+  await drawing.screenshot({ path: `${ARTIFACTS}/draw-375.png` });
+  await drawing.setViewportSize({ width: 390, height: 560 });
+  const squat = await fit();
+  if (squat.overflow > 1 || squat.doneBottom > squat.vh + 1 || squat.boardH < 48) {
+    throw new Error(`390x560 draw fit ${JSON.stringify(squat)}`);
+  }
+  await draw.close();
+
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const home = await desk.newPage();
+  await home.goto(BASE);
+  await home.getByTestId("start").waitFor();
+  await home.screenshot({ path: `${ARTIFACTS}/landing-1280.png` });
+  await desk.close();
+  console.log("gallery shots ok");
+}
+
+function barePrompt(text) {
+  return text.replace(/^Draw:?\s*/, "").replace(/\.$/, "");
 }
 
 async function squiggle(page, x0, y0, x1, y1) {

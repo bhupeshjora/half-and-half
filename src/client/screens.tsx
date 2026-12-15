@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { countryName } from "../shared/countries";
 import { BRUSH_SIZES, COMMENT_LIMIT, HALF_ASPECT, INK_COLORS, REACTIONS, type Stroke } from "../shared/types";
 import { CARD_H, CARD_W, FRAME_H, FRAME_Y, downloadCard, paintCard, xIntent, type CardData } from "./card";
-import { Flag, Logo, OnlinePill } from "./FlagMark";
+import { Flag, Logo, OnlineDot, OnlineNow } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
 import { BrandRail, FeaturedOpenRibbon, LandingPill, LandingSponsorSlot, RevealOpenSpot, RevealSponsor, SHOW_SPONSOR_PLACEMENTS, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
-import { QuietFooter, TokenCaPill } from "./Support";
+import { HalfChip, QuietFooter } from "./Support";
 import { PromptLangChip } from "./i18n/PromptLangChip";
 import { usePromptText } from "./i18n/usePromptText";
 import { FollowPrompt, FollowUpdatesLink, FollowXButton, XHeaderLink } from "./xFollow";
@@ -119,9 +119,21 @@ function LandingPodium() {
     <a
       href="/leaderboard"
       data-testid="leaderboard-link"
-      className="mt-3 w-full max-w-sm rounded-2xl border border-ink/10 bg-white px-3 py-2 text-ink no-underline shadow-[0_4px_0_#e23a2b]"
+      className="relative mt-4 w-full max-w-sm overflow-hidden rounded-3xl border border-ink/10 bg-white px-2 pt-3 pb-3 text-ink no-underline shadow-[0_10px_28px_rgba(26,18,11,0.06)]"
     >
-      <div className="flex items-end justify-center gap-1.5">
+      <svg viewBox="0 0 36 36" aria-hidden="true" className="pointer-events-none absolute -left-1 -top-1 h-9 w-9 text-verm">
+        <path d="M6 30a22 22 0 0 1 24-24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+      </svg>
+      <div className="flex items-center justify-between px-2 pb-2">
+        <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
+          <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3.5 w-3.5">
+            <path d="M2 13V8h3v5H2Zm4.5 0V3h3v10h-3ZM11 13V6h3v7h-3Z" fill="currentColor" />
+          </svg>
+          Leaderboard
+        </span>
+        <span className="text-xs font-semibold text-ink/70">See more →</span>
+      </div>
+      <div className="grid grid-cols-3 divide-x divide-ink/10">
         {order.map((row) =>
           row ? (
             <div
@@ -130,22 +142,21 @@ function LandingPodium() {
                 if (node) spotRefs.current.set(row.code, node);
                 else spotRefs.current.delete(row.code);
               }}
-              className={`flex min-w-0 flex-1 flex-col items-center ${row.rank === 1 ? "-mt-1.5" : ""}`}
+              className="flex min-w-0 flex-col items-center px-1 py-1"
             >
-              <Flag code={row.code} className={row.rank === 1 ? "h-[1.65rem] w-[2.48rem]" : "h-5 w-[1.875rem]"} />
+              <Flag code={row.code} className="h-4 w-6" />
               <span className="mt-1 w-full truncate text-center text-[11px] font-semibold">{row.name}</span>
               <TickDrawings value={row.drawings} />
               <span
-                className={`mt-1 grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${row.rank === 1 ? "bg-verm text-white" : "bg-ink/10 text-ink"}`}
+                className={`mt-1.5 grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${row.rank === 1 ? "bg-verm text-white" : "bg-ink/10 text-ink"}`}
               >
                 {row.rank}
               </span>
             </div>
           ) : null,
         )}
-        {rows && rows.length === 0 && <span className="py-2 text-xs text-ink/50">No drawings yet today</span>}
+        {rows && rows.length === 0 && <span className="col-span-3 py-2 text-center text-xs text-ink/50">No drawings yet today</span>}
       </div>
-      <p className="mt-1.5 text-center text-xs font-semibold">See full leaderboard →</p>
     </a>
   );
 }
@@ -173,32 +184,31 @@ export function Landing({
       data-testid="landing"
       className="flex h-auto min-h-dvh w-full flex-col gap-2 overflow-x-hidden overflow-y-auto"
     >
-      <div
-        data-testid="landing-top"
-        className="flex shrink-0 flex-col items-center gap-2 px-3 pt-[max(12px,env(safe-area-inset-top))]"
-      >
-        <TokenCaPill />
+      <div data-testid="landing-top" className="h-0 shrink-0 overflow-hidden">
         <FeaturedOpenRibbon />
         <SponsorRibbon inset={false} />
       </div>
       <header
         data-testid="landing-header"
-        className="relative z-30 flex shrink-0 flex-nowrap items-center justify-between gap-1.5 px-3 py-1.5 sm:px-8"
+        className="relative z-30 mx-auto flex w-full max-w-lg shrink-0 flex-col gap-1.5 px-4 pt-[max(12px,env(safe-area-inset-top))] sm:px-0"
       >
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Logo onHome={onHome} />
-          <XHeaderLink />
+        <div className="flex items-center justify-between gap-2">
+          <Logo onHome={onHome} large />
+          <div className="flex shrink-0 items-center gap-1">
+            <XHeaderLink className="max-sm:hidden" />
+            <HalfChip />
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex items-center justify-end gap-1">
           <span
             data-testid="your-flag"
-            className="inline-flex items-center"
             title={country && country !== "unknown" ? countryName(country) : "Unknown country"}
+            className="inline-flex h-7 items-center rounded-full border border-ink/15 bg-white px-1.5"
           >
-            <Flag code={country} className="h-5 w-7" />
+            <Flag code={country} className="h-3.5 w-5" />
           </span>
-          <OnlinePill count={online} />
-          <PromptLangChip />
+          <OnlineNow count={online} />
+          <PromptLangChip caret />
         </div>
       </header>
       <div
@@ -210,41 +220,50 @@ export function Landing({
         }
       >
         <BrandRail side="left" />
-        <div className="flex w-full flex-col items-center px-4 text-center">
-          <h1 className="font-serif text-[clamp(2.05rem,7vw,4.4rem)] leading-[0.9] tracking-[-0.04em]">
-            Two strangers.
-            <br />
-            One drawing.
-          </h1>
-          <p className="mt-2 max-w-md text-sm text-ink/70 sm:mt-3 sm:text-lg">
-            <span className="font-serif text-[1.15em] italic text-verm">25 seconds.</span>{" "}
-            <span className="mt-1 block sm:mt-0 sm:inline">Draw your half blind. See what you made.</span>
+        <div className="mx-auto flex w-full max-w-lg flex-col items-center px-5 text-center sm:px-0">
+          <div className="relative">
+            <svg viewBox="0 0 48 20" aria-hidden="true" className="absolute -top-3 -right-2 h-4 w-10 text-ink">
+              <path d="M4 14h10M20 8h8M32 13h10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+            <h1 className="font-serif text-[clamp(2.35rem,8vw,4.4rem)] leading-[0.92] font-bold tracking-[-0.04em]">
+              Two strangers.
+              <br />
+              One drawing.
+            </h1>
+          </div>
+          <p className="mt-3 max-w-md text-sm text-ink/60 sm:text-lg">
+            <span className="block font-serif text-[1.35rem] italic text-verm">25 seconds.</span>
+            <span className="mt-1 block">Draw your half blind. See what you made.</span>
           </p>
           <SplitSketch country={country} />
           <button
             type="button"
             data-testid="start"
             onClick={onStart}
-            className="mt-2 h-12 w-full max-w-sm rounded-full bg-ink text-base font-semibold text-paper shadow-[0_5px_0_#e23a2b] transition active:translate-y-[2px] active:shadow-[0_2px_0_#e23a2b] sm:mt-3 sm:h-12 sm:text-base"
+            className="mt-4 flex h-14 w-full max-w-sm items-center justify-center rounded-full bg-ink text-base font-semibold text-paper"
           >
             Draw with a Stranger
+            <span aria-hidden="true" className="ml-2">→</span>
           </button>
           <button
             type="button"
             data-testid="friend"
             onClick={() => setFriendOpen(true)}
-            className="mt-2 h-11 w-full max-w-sm rounded-full border-2 border-ink bg-white text-sm font-semibold"
+            className="mt-2 flex h-12 w-full max-w-sm items-center justify-center gap-2 rounded-full border border-ink/25 bg-white text-sm font-semibold"
           >
-            Play with a friend
+            <svg viewBox="0 0 16 16" aria-hidden="true" className="h-4 w-4">
+              <path d="M8 2.2 9.4 6H13l-2.8 2.2 1 3.6L8 9.8 4.8 11.8l1-3.6L3 6h3.6L8 2.2Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+            </svg>
+            Play with a Friend
           </button>
           {notice && (
             <p data-testid="room-error" className="mt-3 max-w-sm text-sm font-medium text-verm">
               {notice}
             </p>
           )}
-          <FollowXButton className="mt-2" />
           <LandingPodium />
-          <p className="mt-2 text-xs font-medium tracking-wide text-ink/45 sm:mt-3">No signup · Instant</p>
+          <FollowXButton className="mt-3" />
+          <p className="mt-3 text-xs font-medium tracking-wide text-ink/35">No signup · Instant</p>
           <LandingPill />
           <UnderPlayOpen />
           <BrandRail side="row" />
@@ -342,7 +361,10 @@ function FriendDialog({
 
 function SplitSketch({ country }: { country: string }) {
   return (
-    <div className="relative mt-2 w-[min(100%,220px)] overflow-hidden rounded-[22px] border-2 border-ink bg-card shadow-[6px_6px_0_#1a120b] aspect-[5/3] sm:mt-3 sm:w-[min(100%,280px)] min-[1024px]:mt-4 min-[1024px]:w-[min(100%,320px)]">
+    <div className="relative mt-4 w-[min(100%,280px)] overflow-hidden rounded-[22px] border border-ink/20 bg-white shadow-[0_10px_28px_rgba(26,18,11,0.08)] aspect-[5/3]">
+      <svg viewBox="0 0 36 16" aria-hidden="true" className="absolute top-3 -left-1 h-3 w-8 text-ink">
+        <path d="M4 10h8M16 6h7M26 11h7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
       <div className="absolute inset-y-3 left-1/2 border-l-2 border-dashed border-ink/70" />
       <div className="grid h-full grid-cols-2">
         <div className="flex items-center justify-center">
@@ -361,18 +383,32 @@ function SplitSketch({ country }: { country: string }) {
   );
 }
 
+function usePhone() {
+  const [phone, setPhone] = useState(() => window.matchMedia("(max-width: 639px)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 639px)");
+    const apply = () => setPhone(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
+  return phone;
+}
+
 export function DrawScreen({
   phase,
   remaining,
   onStrokes,
   onDone,
   onHome,
+  online,
 }: {
   phase: Extract<Phase, { name: "draw" }>;
   remaining: number;
   onStrokes: (strokes: Stroke[]) => void;
   onDone: () => void;
   onHome: () => void;
+  online: number | null;
 }) {
   const ink = useRef<InkHandle>(null);
   const [color, setColor] = useState<string>(INK_COLORS[0]);
@@ -381,6 +417,8 @@ export function DrawScreen({
   const [eraser, setEraser] = useState(false);
   const [fill, setFill] = useState(false);
   const { match, done, partnerDone, partnerLeft } = phase;
+  const phone = usePhone();
+  const [more, setMore] = useState(false);
   const total = match.durationMs;
   const seconds = Math.max(0, Math.ceil(remaining / 1000 - 1e-6));
   const urgent = seconds <= 3 && seconds > 0 && !done;
@@ -431,65 +469,85 @@ export function DrawScreen({
   }, []);
 
   const seamRadius = role === "left" ? "26px 0 0 26px" : "0 26px 26px 0";
+  const leftCountry = role === "left" ? match.you.country : match.partner.country;
+  const rightCountry = role === "right" ? match.you.country : match.partner.country;
+  const columnWidth = `min(100%, 42rem, calc((100dvh - 23.25rem) * ${HALF_ASPECT}))`;
 
   return (
-    <main className="flex h-dvh flex-col items-center overflow-hidden px-3 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.4rem,env(safe-area-inset-bottom))] sm:px-5 sm:pt-[max(1.15rem,env(safe-area-inset-top))] sm:pb-[max(0.7rem,env(safe-area-inset-bottom))]">
-      <div className="mb-1.5 w-full max-w-3xl shrink-0">
-        <TokenCaPill compact />
-      </div>
-      <div className="flex min-h-0 w-full justify-center">
+    <main className="flex h-dvh flex-col overflow-hidden px-4 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.45rem,env(safe-area-inset-bottom))] sm:px-5">
+      <div className={`mx-auto flex min-h-0 w-full flex-1 flex-col ${phone ? "" : "items-center"}`}>
       <div
         data-testid="draw-column"
-        className="flex max-h-full w-full min-w-0 flex-col @container [container-type:inline-size]"
-        style={{ width: `min(100%, 42rem, calc((100dvh - 23.25rem) * ${HALF_ASPECT}))` }}
+        className={`flex min-h-0 w-full flex-col ${phone ? "flex-1" : ""}`}
+        style={phone ? undefined : { width: columnWidth }}
       >
-        <div className="mb-1 flex shrink-0 items-center justify-between gap-1.5">
+        <div className="mb-2 flex shrink-0 items-center justify-between gap-2 border-b border-ink/10 pb-2 sm:mb-1 sm:border-0 sm:pb-0">
           <Logo onHome={onHome} />
           <div className="flex shrink-0 items-center gap-1">
-            <div className="hidden @[240px]:block">
-              <PromptLangChip />
-            </div>
-            <XHeaderLink />
+            <span className="max-[379px]:hidden">
+              <OnlineDot count={online} />
+            </span>
+            <HalfChip />
+            <PromptLangChip caret={phone} />
+            <XHeaderLink className="max-sm:hidden" />
           </div>
         </div>
-        <header className="mb-1 shrink-0">
-          <div data-testid="match-bar" className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Timer seconds={seconds} progress={remaining / total} urgent={urgent} />
-              <p className="flex items-center gap-1 text-[13px] text-ink/70">
-                <span data-testid="you-flag" className="inline-flex shrink-0">
-                  <Flag code={match.you.country} className="h-3.5 w-5" />
-                </span>
-                <span data-testid="you-label" className="whitespace-nowrap">
-                  <span data-testid="role">{role}</span> half
-                </span>
-              </p>
+        <header className="mb-2 shrink-0 sm:mb-1">
+          <div data-testid="match-bar" className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {phone ? (
+                <p className={`flex items-center gap-1.5 text-base font-medium ${urgent ? "text-verm" : "text-ink"}`}>
+                  <svg viewBox="0 0 16 16" aria-hidden="true" className="h-4 w-4">
+                    <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                    <path d="M8 4.5V8l2.2 1.4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                  </svg>
+                  <span data-testid="timer">{seconds}s left</span>
+                </p>
+              ) : (
+                <Timer seconds={seconds} progress={remaining / total} urgent={urgent} />
+              )}
             </div>
-            <div data-testid="partner-status" className="flex shrink-0 items-center gap-1">
-              <Flag code={match.partner.country} className="h-4 w-6 shrink-0 sm:h-6 sm:w-9" />
-              <p className={`whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.08em] sm:text-[11px] sm:tracking-[0.14em] ${partnerLeft ? "text-verm" : "text-ink/55"}`}>
-                {partnerLeft ? "left" : partnerDone ? "done" : "drawing"}
-              </p>
+            <div className="flex shrink-0 items-center gap-1 text-[13px]">
+              <FlagMarkSide code={leftCountry} you={role === "left"} />
+              <span data-testid="you-label" className={role === "left" ? "font-semibold capitalize" : "capitalize text-ink/60"}>
+                {role === "left" ? <span data-testid="role">left</span> : "left"}
+              </span>
+              <span className="text-ink/30">·</span>
+              <FlagMarkSide code={rightCountry} you={role === "right"} />
+              <span data-testid="partner-status" className={role === "right" ? "font-semibold capitalize" : `capitalize ${partnerLeft ? "text-verm" : "text-ink/60"}`}>
+                {role === "right" ? <span data-testid="role">right</span> : "right"}
+                <span className="sr-only">{partnerLeft ? " left" : partnerDone ? " done" : " drawing"}</span>
+              </span>
             </div>
           </div>
-          <p data-testid="prompt" className="mt-1 font-serif text-[clamp(1.05rem,4.4vw,1.45rem)] leading-tight tracking-tight">
-            <span>Draw:</span>{" "}
+          <p data-testid="prompt" className="mt-2 text-left font-serif text-[1.6rem] leading-tight font-bold tracking-tight sm:mt-1 sm:text-[clamp(1.15rem,2.4vw,1.7rem)]">
+            <span>Draw </span>
             <span dir={shown.dir} lang={shown.lang}>
               {shown.text}
+              {shown.text.endsWith(".") ? "" : "."}
             </span>
           </p>
         </header>
 
+        <div className={phone ? "flex min-h-0 w-full flex-1 items-center justify-center [container-type:size]" : "w-full"}>
         <div
           data-testid="board"
-          className={`relative w-full overflow-hidden border-2 border-ink bg-white shadow-[8px_8px_0_#1a120b] ${urgent ? "shadow-[8px_8px_0_#e23a2b]" : ""}`}
-          style={{
-            aspectRatio: HALF_ASPECT,
-            borderRadius: seamRadius,
-            touchAction: "none",
-            borderRightColor: role === "left" ? "transparent" : undefined,
-            borderLeftColor: role === "right" ? "transparent" : undefined,
-          }}
+          className={
+            phone
+              ? "relative h-[min(100cqh,calc(100cqw/0.8))] max-w-full overflow-hidden rounded-2xl border-2 border-ink bg-white"
+              : `relative w-full overflow-hidden border-2 border-ink bg-white shadow-[8px_8px_0_#1a120b] ${urgent ? "shadow-[8px_8px_0_#e23a2b]" : ""}`
+          }
+          style={
+            phone
+              ? { aspectRatio: "4 / 5", touchAction: "none" }
+              : {
+                  aspectRatio: HALF_ASPECT,
+                  borderRadius: seamRadius,
+                  touchAction: "none",
+                  borderRightColor: role === "left" ? "transparent" : undefined,
+                  borderLeftColor: role === "right" ? "transparent" : undefined,
+                }
+          }
         >
             <InkCanvas
               ref={ink}
@@ -502,120 +560,149 @@ export function DrawScreen({
               className={`pointer-events-none absolute inset-y-0 border-ink/80 ${role === "left" ? "right-0 border-r-2 border-dashed" : "left-0 border-l-2 border-dashed"}`}
             />
             <span
-              className={`pointer-events-none absolute top-3 rounded-full bg-paper/95 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/70 ${role === "left" ? "right-3" : "left-3"}`}
+              className={`pointer-events-none absolute top-2.5 rounded-full bg-[#F3EDE3] px-2.5 py-1 text-[11px] font-medium text-ink/75 ${role === "left" ? "right-2.5" : "left-2.5"}`}
             >
-              {role === "left" ? "their half →" : "← their half"}
+              {role === "left" ? "Their half →" : "← Their half"}
             </span>
         </div>
-      </div>
+        </div>
       </div>
       <div
         data-testid="draw-tools"
-        className="mx-auto mt-1.5 w-full shrink-0"
-        style={{ width: `min(100%, 42rem, max(16rem, calc((100dvh - 23.25rem) * ${HALF_ASPECT})))` }}
+        className="mt-3 w-full shrink-0"
+        style={phone ? undefined : { width: `min(100%, 42rem, max(16rem, calc((100dvh - 23.25rem) * ${HALF_ASPECT})))` }}
       >
           {partnerLeft && <p className="mb-1 text-center text-sm text-verm">Your stranger vanished. Finish your half anyway.</p>}
           {locked && !partnerLeft && (
             <p className="mb-1 text-center text-sm text-ink/60">{done ? "Holding still for the reveal." : "Time. Hold for the reveal."}</p>
           )}
-          <div data-testid="palette" className="grid w-full grid-cols-8 justify-items-center gap-1">
-            {INK_COLORS.map((inkColor) => (
-              <button
-                key={inkColor}
-                type="button"
-                aria-label={`Ink ${inkColor}`}
-                aria-pressed={!eraser && !fill && color === inkColor}
-                onClick={() => {
-                  setColor(inkColor);
-                  setEraser(false);
-                }}
-                className={`h-6 w-6 shrink-0 rounded-full border-2 border-ink sm:h-7 sm:w-7 ${!eraser && !fill && color === inkColor ? "ring-2 ring-inset ring-verm" : ""}`}
-                style={{ background: inkColor }}
-              />
-            ))}
-            <label
-              aria-label="Custom color"
-              className={`grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-full border-2 border-dashed border-ink text-[12px] font-bold sm:h-7 sm:w-7 ${custom && !eraser && !fill && color === custom ? "ring-2 ring-inset ring-verm" : ""}`}
-              style={custom ? { background: custom, color: "#fff" } : undefined}
+          <div className="flex w-full items-center gap-2">
+            <div data-testid="palette" className="grid min-w-0 flex-1 grid-cols-7 justify-items-center">
+              {INK_COLORS.slice(0, 7).map((inkColor) => (
+                <Swatch
+                  key={inkColor}
+                  inkColor={inkColor}
+                  selected={!eraser && color === inkColor}
+                  onPick={() => {
+                    setColor(inkColor);
+                    setEraser(false);
+                  }}
+                />
+              ))}
+            </div>
+            <button
+              type="button"
+              data-testid="palette-more"
+              aria-expanded={more}
+              aria-label="More colors"
+              onClick={() => setMore((value) => !value)}
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-ink/20 bg-white"
             >
-              {custom ? "" : "+"}
-              <input
-                type="color"
-                aria-label="Custom color"
-                value={custom ?? "#E23A2B"}
-                className="sr-only"
-                onChange={(event) => {
-                  const next = event.target.value.toUpperCase();
-                  setCustom(next);
-                  setColor(next);
-                  setEraser(false);
-                }}
-              />
-            </label>
+              <svg viewBox="0 0 16 16" aria-hidden="true" className={`h-4 w-4 transition ${more ? "rotate-180" : ""}`}>
+                <path d="M4 6.5 8 10.5 12 6.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+            </button>
           </div>
-          <div className="mt-1 flex w-full items-center justify-between gap-1">
-            <div className="flex items-center gap-1">
-            {BRUSH_SIZES.map((brush, index) => (
-              <button
-                key={brush}
-                type="button"
-                aria-label={["Fine brush", "Thin brush", "Medium brush", "Thick brush"][index]}
-                aria-pressed={!eraser && !fill && size === brush}
+          {more ? (
+            <div data-testid="tool-tray" className="mt-2 rounded-2xl border border-ink/10 bg-white px-3 py-2.5">
+              <div className="flex flex-wrap justify-center gap-2">
+                {INK_COLORS.slice(7).map((inkColor) => (
+                  <Swatch
+                    key={inkColor}
+                    inkColor={inkColor}
+                    selected={!eraser && color === inkColor}
+                    onPick={() => {
+                      setColor(inkColor);
+                      setEraser(false);
+                    }}
+                  />
+                ))}
+                <label
+                  aria-label="Custom color"
+                  className={`grid h-8 w-8 cursor-pointer place-items-center rounded-full border border-dashed border-ink text-sm font-bold ${custom && !eraser && color === custom ? "ring-2 ring-ink/40 ring-offset-2 ring-offset-paper" : ""}`}
+                  style={custom ? { background: custom, color: "#fff" } : undefined}
+                >
+                  {custom ? "" : "+"}
+                  <input
+                    type="color"
+                    aria-label="Custom color"
+                    value={custom ?? "#E23A2B"}
+                    className="sr-only"
+                    onChange={(event) => {
+                      const next = event.target.value.toUpperCase();
+                      setCustom(next);
+                      setColor(next);
+                      setEraser(false);
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  {BRUSH_SIZES.map((brush, index) => (
+                    <button
+                      key={brush}
+                      type="button"
+                      aria-label={["Fine brush", "Thin brush", "Medium brush", "Thick brush"][index]}
+                      aria-pressed={!eraser && !fill && size === brush}
+                      onClick={() => {
+                        setSize(brush);
+                        setEraser(false);
+                        setFill(false);
+                      }}
+                      className={`grid h-8 w-8 place-items-center rounded-full border border-ink/20 bg-white ${!eraser && !fill && size === brush ? "ring-2 ring-ink/50 ring-offset-1 ring-offset-paper" : ""}`}
+                    >
+                      <span className={`block rounded-full bg-ink ${["h-1 w-1", "h-1.5 w-1.5", "h-2.5 w-2.5", "h-3.5 w-3.5"][index]}`} />
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <ToolButton
+                    label="Fill"
+                    pressed={fill}
+                    onClick={() => {
+                      setFill(true);
+                      setEraser(false);
+                    }}
+                  >
+                    <BucketIcon />
+                  </ToolButton>
+                  <ToolButton label="Redo" onClick={() => ink.current?.redo()}>
+                    <RedoIcon />
+                  </ToolButton>
+                </div>
+              </div>
+            </div>
+          ) : null}
+          <div className="mt-2 flex items-center gap-2">
+            <div className="flex h-14 min-w-0 flex-1 items-stretch overflow-hidden rounded-full border border-ink/15 bg-white">
+              <PillTool
+                label="Brush"
+                pressed={!eraser && !fill}
                 onClick={() => {
-                  setSize(brush);
                   setEraser(false);
                   setFill(false);
                 }}
-                className={`grid h-7 w-7 place-items-center rounded-full border-2 border-ink bg-white sm:h-8 sm:w-8 ${!eraser && !fill && size === brush ? "ring-2 ring-verm ring-offset-1 ring-offset-paper" : ""}`}
               >
-                <span className={`block rounded-full bg-ink ${["h-1 w-1", "h-1.5 w-1.5", "h-2.5 w-2.5", "h-3.5 w-3.5"][index]}`} />
-              </button>
-            ))}
-            </div>
-            <div className="flex items-center gap-1">
-            <ToolButton
-              label="Brush"
-              pressed={!eraser && !fill}
-              onClick={() => {
-                setEraser(false);
-                setFill(false);
-              }}
-            >
-              <PenIcon />
-            </ToolButton>
-            <ToolButton
-              label="Eraser"
-              pressed={eraser}
-              onClick={() => {
-                setEraser(true);
-                setFill(false);
-              }}
-            >
-              <EraserIcon />
-            </ToolButton>
-            <ToolButton
-              label="Fill"
-              pressed={fill}
-              onClick={() => {
-                setFill(true);
-                setEraser(false);
-              }}
-            >
-              <BucketIcon />
-            </ToolButton>
-            </div>
-          </div>
-          <div className="mt-1 flex w-full items-center justify-between gap-1">
-            <div className="flex items-center gap-1">
-            <ToolButton label="Undo" onClick={() => ink.current?.undo()}>
-              <UndoIcon />
-            </ToolButton>
-            <ToolButton label="Redo" onClick={() => ink.current?.redo()}>
-              <RedoIcon />
-            </ToolButton>
-            <ToolButton label="Clear" onClick={() => ink.current?.clear()}>
-              <ClearIcon />
-            </ToolButton>
+                <PenIcon />
+              </PillTool>
+              <span className="my-3 w-px bg-ink/10" />
+              <PillTool
+                label="Eraser"
+                pressed={eraser}
+                onClick={() => {
+                  setEraser(true);
+                  setFill(false);
+                }}
+              >
+                <EraserIcon />
+              </PillTool>
+              <span className="my-3 w-px bg-ink/10" />
+              <UndoHold onUndo={() => ink.current?.undo()} onRedo={() => ink.current?.redo()} />
+              <span className="my-3 w-px bg-ink/10" />
+              <PillTool label="Clear" onClick={() => ink.current?.clear()}>
+                <ClearIcon />
+              </PillTool>
             </div>
             <button
               type="button"
@@ -625,13 +712,86 @@ export function DrawScreen({
                 ink.current?.flush();
                 onDone();
               }}
-              className="h-7 rounded-full bg-ink px-3 text-sm font-semibold text-paper disabled:opacity-40 sm:h-8 sm:px-4"
+              className="h-14 shrink-0 rounded-full bg-ink px-6 text-base font-semibold text-paper disabled:opacity-40"
             >
               Done
             </button>
           </div>
       </div>
+      </div>
     </main>
+  );
+}
+
+function FlagMarkSide({ code, you }: { code: string; you: boolean }) {
+  const flag = <Flag code={code} className="h-3.5 w-5" />;
+  return you ? <span data-testid="you-flag" className="inline-flex">{flag}</span> : flag;
+}
+
+function Swatch({ inkColor, selected, onPick }: { inkColor: string; selected: boolean; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Ink ${inkColor}`}
+      aria-pressed={selected}
+      onClick={onPick}
+      className={`h-7 w-7 rounded-full border border-ink/15 sm:h-8 sm:w-8 ${selected ? "ring-2 ring-ink/40 ring-offset-2 ring-offset-paper" : ""}`}
+      style={{ background: inkColor }}
+    />
+  );
+}
+
+function PillTool({
+  label,
+  pressed,
+  onClick,
+  children,
+}: {
+  label: string;
+  pressed?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      className="relative grid flex-1 place-items-center text-ink"
+    >
+      {children}
+      <span className={`absolute bottom-2 h-1 w-1 rounded-full ${pressed ? "bg-ink" : "bg-transparent"}`} />
+    </button>
+  );
+}
+
+function UndoHold({ onUndo, onRedo }: { onUndo: () => void; onRedo: () => void }) {
+  const timer = useRef<number | null>(null);
+  const held = useRef(false);
+  return (
+    <button
+      type="button"
+      aria-label="Undo"
+      className="relative grid flex-1 place-items-center text-ink"
+      onContextMenu={(event) => event.preventDefault()}
+      onPointerDown={() => {
+        held.current = false;
+        timer.current = window.setTimeout(() => {
+          held.current = true;
+          onRedo();
+        }, 480);
+      }}
+      onPointerUp={() => {
+        if (timer.current) window.clearTimeout(timer.current);
+        if (!held.current) onUndo();
+      }}
+      onPointerCancel={() => {
+        if (timer.current) window.clearTimeout(timer.current);
+      }}
+    >
+      <UndoIcon />
+    </button>
   );
 }
 
@@ -753,6 +913,7 @@ export function RevealScreen({
   onRematch,
   onNext,
   onHome,
+  online,
 }: {
   reveal: Phase extends never ? never : Extract<Phase, { name: "reveal" }>["reveal"];
   reactions: Floater[];
@@ -765,6 +926,7 @@ export function RevealScreen({
   onRematch: () => void;
   onNext: () => void;
   onHome: () => void;
+  online: number | null;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [gap, setGap] = useState(52);
@@ -874,15 +1036,16 @@ export function RevealScreen({
         style={{ ["--card" as string]: cardMax }}
       >
       <div ref={columnRef} data-testid="reveal-column" className="flex w-[var(--card)] max-w-full min-w-0 flex-col items-center">
-        <div className="relative z-30 mb-1 flex w-full shrink-0 items-center justify-between gap-2">
+        <div className="relative z-30 mb-2 flex w-full shrink-0 items-center justify-between gap-2">
           <Logo onHome={onHome} />
           <div className="flex shrink-0 items-center gap-1">
+            <span className="max-[379px]:hidden">
+              <OnlineDot count={online} />
+            </span>
+            <HalfChip />
             <PromptLangChip />
-            <XHeaderLink />
+            <XHeaderLink className="max-sm:hidden" />
           </div>
-        </div>
-        <div className="mb-2 shrink-0">
-          <TokenCaPill compact />
         </div>
         <p className="sr-only" data-testid="reveal-summary">
           Draw: {reveal.prompt}. Left {reveal.left.country} {countryName(reveal.left.country)}. Right {reveal.right.country}{" "}
