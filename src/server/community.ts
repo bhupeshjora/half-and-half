@@ -359,6 +359,42 @@ export class Community {
     return true;
   }
 
+  /** Fields a visitor can see. No reports, client ids, or voice cooldowns. */
+  publicView(at = Date.now()) {
+    const hall = this.hallView(at);
+    const battle = this.battleView(at);
+    return {
+      hall: hall.entries.map((entry) => ({
+        image: entry.image,
+        prompt: entry.prompt,
+        leftCountry: entry.leftCountry,
+        rightCountry: entry.rightCountry,
+        reactions: entry.reactions,
+        date: entry.day,
+      })),
+      winners: this.winners.map((row) => ({ day: row.day, country: row.country, drawings: row.drawings })),
+      hour: this.hour ? { day: this.hour.day, counts: { ...this.hour.counts } } : null,
+      battle: {
+        phase: battle.phase,
+        top: battle.top,
+        winner: battle.winner
+          ? { day: battle.winner.day, country: battle.winner.country, drawings: battle.winner.drawings }
+          : null,
+      },
+      leading: hall.leading
+        ? {
+            image: hall.leading.image,
+            prompt: hall.leading.prompt,
+            leftCountry: hall.leading.leftCountry,
+            rightCountry: hall.leading.rightCountry,
+            reactions: hall.leading.reactions,
+            date: utcDayKey(at),
+            label: hall.leading.label,
+          }
+        : null,
+    };
+  }
+
   battleView(at = Date.now()) {
     this.tick(at);
     const phase = battlePhase(at);

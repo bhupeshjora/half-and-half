@@ -66,34 +66,41 @@ app.get("/api/country", (req, res) => {
   res.json({ country: visitorCountry(req.headers) });
 });
 
-app.post("/api/admin/stats/restore", express.json({ limit: "64kb" }), (req, res) => {
-  const key = process.env.SPONSOR_ADMIN_KEY;
-  if (!key) {
-    res.status(503).json({ error: "Sponsor admin is not configured." });
-    return;
-  }
-  if (!adminAuthorized(req, key)) {
-    res.status(401).json({ error: "Unauthorized." });
-    return;
-  }
-  const result = stats.restore(req.body);
-  if (!result.ok) {
-    res.status(400).json({ error: result.error });
-    return;
-  }
-  const extra = req.body as { community?: unknown };
-  if (extra && typeof extra === "object" && extra.community !== undefined) {
-    const restored = community.restore(extra.community);
-    if (!restored.ok) {
-      res.status(400).json({ error: restored.error });
+app.post(
+  "/api/admin/stats/restore",
+  (req, res, next) => {
+    const key = process.env.SPONSOR_ADMIN_KEY;
+    if (!key) {
+      res.status(503).json({ error: "Sponsor admin is not configured." });
       return;
     }
-  }
-  void stats.flush();
-  void community.flush();
-  res.setHeader("Cache-Control", "no-store");
-  res.json({ ok: true, stats: stats.snapshot(hub.online) });
-});
+    if (!adminAuthorized(req, key)) {
+      res.status(401).json({ error: "Unauthorized." });
+      return;
+    }
+    next();
+  },
+  express.json({ limit: "32mb" }),
+  (req, res) => {
+    const result = stats.restore(req.body);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    const extra = req.body as { community?: unknown };
+    if (extra && typeof extra === "object" && extra.community !== undefined) {
+      const restored = community.restore(extra.community);
+      if (!restored.ok) {
+        res.status(400).json({ error: restored.error });
+        return;
+      }
+    }
+    void stats.flush();
+    void community.flush();
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, stats: stats.snapshot(hub.online) });
+  },
+);
 
 let shuttingDown = false;
 async function shutdown(): Promise<void> {

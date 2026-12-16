@@ -24,6 +24,12 @@ export function attachCommunity(app: Express, community: Community, adminKey: st
   };
 
   app.get("/api/community", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(community.publicView());
+  });
+
+  app.get("/api/admin/community", (req, res) => {
+    if (!guard(req, res)) return;
     community.tick();
     res.setHeader("Cache-Control", "no-store");
     res.json(community.snapshot());

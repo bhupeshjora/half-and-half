@@ -14,6 +14,7 @@ import { applyRedo, applyUndo } from "../client/history.js";
 import { filterPromptLangs, PROMPT_LANGS, resolvePromptLang } from "../client/i18n/promptLang.js";
 import { detectCountry } from "../server/country.js";
 import { Community } from "../server/community.js";
+import { attachCommunity } from "../server/hall.js";
 import { battlePhase, utcDayKey } from "./battle.js";
 import { applyStreak, previousDay, visibleStreak } from "./streak.js";
 import { canOfferVoice, voiceOfferOpen, voiceRemainingMs, VOICE_CAP_MS } from "./voiceGate.js";
@@ -1561,4 +1562,129 @@ assert.equal(voiceOfferOpen(1_000, 1_000 + 20_001), false);
 assert.equal(voiceRemainingMs(5_000, 5_000 + VOICE_CAP_MS), 0);
 assert.equal(voiceRemainingMs(5_000, 5_000 + 1_000), VOICE_CAP_MS - 1_000);
 console.log("community features ok");
+}
+
+{
+  const secretClient = "client-secret-aaa";
+  const otherClient = "client-secret-bbb";
+  const secretReporter = "reporter-secret-1";
+  const secrets = [secretClient, otherClient, secretReporter, "reporter-secret-2", "reporter-secret-3"];
+  const forbidden = ["reports", "voiceCool", "clientIds", "clientId", "seen", "reporterId", "reportedClientId", "blocks", "partnerClientId"];
+  const walk = (value: unknown, path: string): void => {
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => walk(item, `${path}[${index}]`));
+      return;
+    }
+    if (value && typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) {
+        assert.equal(forbidden.includes(key), false, `${path}.${key}`);
+        walk(child, `${path}.${key}`);
+      }
+      return;
+    }
+    if (typeof value === "string") {
+      for (const secret of secrets) assert.equal(value.includes(secret), false, path);
+    }
+  };
+  const store = new Community();
+  const liveAt = Date.UTC(2026, 5, 15, 15, 20);
+  store.openDrawing({
+    id: "fame-drawing",
+    prompt: "a public cat",
+    leftCountry: "jp",
+    rightCountry: "za",
+    human: true,
+    clientIds: [secretClient, otherClient],
+    at: Date.UTC(2026, 5, 14, 18),
+  });
+  store.react("fame-drawing", secretClient, "🔥");
+  store.react("fame-drawing", otherClient, "🔥");
+  store.openDrawing({
+    id: "today-drawing",
+    prompt: "a public dog",
+    leftCountry: "us",
+    rightCountry: "fr",
+    human: true,
+    clientIds: [secretClient],
+    at: liveAt,
+  });
+  store.react("today-drawing", secretReporter, "❤️");
+  store.noteDrawings(["jp", "za"], liveAt);
+  for (const reporter of ["reporter-secret-1", "reporter-secret-2", "reporter-secret-3"]) {
+    const filed = store.report({
+      drawingId: "today-drawing",
+      reportedClientId: secretClient,
+      reporterId: reporter,
+      reason: "Spam",
+      at: liveAt,
+    });
+    assert.equal(filed.ok, true);
+  }
+  assert.equal(store.voiceCooled(secretClient, liveAt), true);
+  store.battleView(Date.UTC(2026, 5, 15, 16, 5));
+  const view = store.publicView(Date.UTC(2026, 5, 15, 16, 10));
+  assert.equal(view.hall[0]?.prompt, "a public cat");
+  assert.equal(view.hall[0]?.reactions, 2);
+  assert.equal(typeof view.hall[0]?.date, "string");
+  assert.equal(view.winners[0]?.country, "JP");
+  assert.ok(view.hour);
+  assert.equal(view.battle.phase, "after");
+  assert.equal(view.battle.winner?.country, "JP");
+  assert.equal(view.leading, null);
+  walk(view, "public");
+
+  const app = express();
+  attachCommunity(app, store, "privacy-key");
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}`;
+  for (const path of ["/api/community", "/api/hall", "/api/battle"]) {
+    const response = await fetch(base + path);
+    assert.equal(response.status, 200, path);
+    const body: unknown = await response.json();
+    walk(body, path);
+  }
+  const page = await fetch(`${base}/hall-of-fame`);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  for (const secret of secrets) assert.equal(html.includes(secret), false);
+  const locked = await fetch(`${base}/api/admin/community`);
+  assert.equal(locked.status, 401);
+  assert.equal((await locked.text()).includes(secretClient), false);
+  const admin = await fetch(`${base}/api/admin/community`, { headers: { authorization: "Bearer privacy-key" } });
+  assert.equal(admin.status, 200);
+  const backup = (await admin.json()) as {
+    reports: unknown[];
+    voiceCool: { id: string }[];
+    drawings: { clientIds: string[] }[];
+  };
+  assert.ok(backup.reports.length >= 3);
+  assert.ok(backup.voiceCool.some((row) => row.id === secretClient));
+  assert.ok(backup.drawings.some((row) => row.clientIds.includes(secretClient)));
+
+  const fresh = new Community();
+  const restoreApp = express();
+  restoreApp.use(express.json({ limit: "1mb" }));
+  restoreApp.post("/api/admin/stats/restore", (req, res) => {
+    const restored = fresh.restore((req.body as { community?: unknown }).community);
+    if (!restored.ok) {
+      res.status(400).json(restored);
+      return;
+    }
+    res.json({ ok: true });
+  });
+  const restoreServer = createServer(restoreApp);
+  await new Promise<void>((resolve) => restoreServer.listen(0, "127.0.0.1", resolve));
+  const restorePort = (restoreServer.address() as AddressInfo).port;
+  const posted = await fetch(`http://127.0.0.1:${restorePort}/api/admin/stats/restore`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ today: {}, community: backup }),
+  });
+  assert.equal(posted.status, 200);
+  assert.equal(JSON.stringify(fresh.snapshot()), JSON.stringify(backup));
+  server.close();
+  restoreServer.close();
+  console.log("community privacy ok");
 }
