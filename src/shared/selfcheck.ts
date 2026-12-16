@@ -13,6 +13,10 @@ import { flagLabel, flagSrc } from "../client/flags.js";
 import { applyRedo, applyUndo } from "../client/history.js";
 import { filterPromptLangs, PROMPT_LANGS, resolvePromptLang } from "../client/i18n/promptLang.js";
 import { detectCountry } from "../server/country.js";
+import { Community } from "../server/community.js";
+import { battlePhase, utcDayKey } from "./battle.js";
+import { applyStreak, previousDay, visibleStreak } from "./streak.js";
+import { canOfferVoice, voiceOfferOpen, voiceRemainingMs, VOICE_CAP_MS } from "./voiceGate.js";
 import { COUNTRIES, countryName, flagEmoji, isKnownCountry } from "./countries.js";
 import { Hub, type Socket } from "../server/hub.js";
 import { LEADERBOARD_CACHE_MS, cachedLeaderboard, clearLeaderboardCache, leaderboardLists, rankDrawings } from "../server/leaderboard.js";
@@ -1477,3 +1481,84 @@ for (const lang of PROMPT_LANGS) {
   }
 }
 console.log("english and flags ok");
+
+{
+const today = "2026-06-15";
+const first = applyStreak(null, today);
+assert.equal(first.state.count, 1);
+assert.equal(first.milestone, null);
+const same = applyStreak(first.state, today);
+assert.equal(same.state.count, 1);
+const next = applyStreak(first.state, "2026-06-16");
+assert.equal(next.state.count, 2);
+const third = applyStreak(next.state, "2026-06-17");
+assert.equal(third.state.count, 3);
+assert.equal(third.milestone, 3);
+const week = applyStreak({ count: 6, lastDay: previousDay("2026-07-01") }, "2026-07-01");
+assert.equal(week.state.count, 7);
+assert.equal(week.milestone, 7);
+const skipped = applyStreak({ count: 9, lastDay: "2026-06-01" }, "2026-06-04");
+assert.equal(skipped.state.count, 1);
+assert.equal(visibleStreak({ count: 4, lastDay: "2026-06-01" }, "2026-06-03"), 0);
+assert.equal(visibleStreak({ count: 4, lastDay: "2026-06-02" }, "2026-06-03"), 4);
+
+assert.equal(battlePhase(Date.UTC(2026, 5, 15, 13, 59)), "after");
+assert.equal(battlePhase(Date.UTC(2026, 5, 15, 14, 0)), "before");
+assert.equal(battlePhase(Date.UTC(2026, 5, 15, 14, 59)), "before");
+assert.equal(battlePhase(Date.UTC(2026, 5, 15, 15, 0)), "live");
+assert.equal(battlePhase(Date.UTC(2026, 5, 15, 15, 59)), "live");
+assert.equal(battlePhase(Date.UTC(2026, 5, 15, 16, 0)), "after");
+assert.equal(utcDayKey(Date.UTC(2026, 5, 15, 23, 30)), "2026-06-15");
+assert.equal(utcDayKey(Date.UTC(2026, 5, 16, 0, 5)), "2026-06-16");
+
+const fame = new Community();
+const noon = Date.UTC(2026, 0, 2, 12);
+fame.openDrawing({ id: "early", prompt: "a cat", leftCountry: "jp", rightCountry: "za", human: true, clientIds: ["a", "b"], at: noon });
+fame.openDrawing({ id: "later", prompt: "a dog", leftCountry: "us", rightCountry: "fr", human: true, clientIds: ["c", "d"], at: noon + 1000 });
+fame.react("later", "p1", "🔥");
+fame.react("later", "p1", "🔥");
+fame.react("early", "p1", "❤️");
+fame.react("early", "p2", "❤️");
+fame.tick(Date.UTC(2026, 0, 3, 1));
+const hall = fame.hallView(Date.UTC(2026, 0, 3, 1));
+assert.equal(hall.entries[0]?.id, "early");
+assert.equal(hall.entries[0]?.reactions, 2);
+fame.report({ drawingId: "later", reportedClientId: "c", reporterId: "r1", reason: "Spam", at: noon });
+fame.report({ drawingId: "later", reportedClientId: "c", reporterId: "r1", reason: "Spam", at: noon });
+fame.report({ drawingId: "later", reportedClientId: "c", reporterId: "r2", reason: "Spam", at: noon });
+const hidden = fame.report({ drawingId: "later", reportedClientId: "c", reporterId: "r3", reason: "Spam", at: noon });
+assert.equal(hidden.ok, true);
+assert.equal(fame.hallView(Date.UTC(2026, 0, 3, 1)).entries.some((row) => row.id === "later"), false);
+assert.equal(fame.voiceCooled("c", noon), true);
+assert.equal(fame.resolveReport(hidden.ok ? hidden.id : ""), true);
+assert.equal(fame.unhide("later"), true);
+assert.equal(fame.removeHall("early"), true);
+
+const battle = new Community();
+const live = Date.UTC(2026, 5, 15, 15, 10);
+battle.noteDrawings(["jp", "jp"], live);
+battle.noteDrawings(["za"], live);
+battle.noteDrawings(["jp"], live);
+const during = battle.battleView(Date.UTC(2026, 5, 15, 15, 30));
+assert.equal(during.phase, "live");
+assert.equal(during.top[0]?.country, "JP");
+assert.equal(during.top[0]?.drawings, 2);
+const after = battle.battleView(Date.UTC(2026, 5, 15, 16, 5));
+assert.equal(after.phase, "after");
+assert.equal(after.winner?.country, "JP");
+const restored = new Community();
+const snap = battle.snapshot();
+assert.equal(restored.restore(snap).ok, true);
+assert.equal(restored.battleView(Date.UTC(2026, 5, 15, 16, 5)).winner?.country, "JP");
+assert.equal(restored.restore(null).ok, true);
+
+assert.equal(canOfferVoice({ human: false, confirmed18: true, cooled: false }), false);
+assert.equal(canOfferVoice({ human: true, confirmed18: false, cooled: false }), false);
+assert.equal(canOfferVoice({ human: true, confirmed18: true, cooled: true }), false);
+assert.equal(canOfferVoice({ human: true, confirmed18: true, cooled: false }), true);
+assert.equal(voiceOfferOpen(1_000, 1_000 + 20_000), true);
+assert.equal(voiceOfferOpen(1_000, 1_000 + 20_001), false);
+assert.equal(voiceRemainingMs(5_000, 5_000 + VOICE_CAP_MS), 0);
+assert.equal(voiceRemainingMs(5_000, 5_000 + 1_000), VOICE_CAP_MS - 1_000);
+console.log("community features ok");
+}
