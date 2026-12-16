@@ -10,6 +10,8 @@ import { attachLeaderboard } from "./leaderboard.js";
 import { attachSitePages } from "./sitePages.js";
 import { attachClient } from "./static.js";
 import { attachStats, isHtmlVisit, Stats, visitorCountry } from "./stats.js";
+import { Community } from "./community.js";
+import { attachCommunity } from "./hall.js";
 
 const port = Number(process.env.PORT) || 3000;
 const matchTimeoutMs = Number(process.env.MATCH_TIMEOUT_MS) || MATCH_TIMEOUT_MS;
@@ -30,7 +32,22 @@ const dataDir = process.env.DATA_DIR || "/tmp/halfandhalf-data";
 const stats = new Stats({ dir: dataDir });
 await stats.load();
 stats.startAutosave();
-const hub = new Hub(matchTimeoutMs, roundMs, (kind, countries) => stats.noteRound(kind, Date.now(), countries));
+const community = new Community(dataDir);
+await community.load();
+community.startAutosave();
+const hub = new Hub(
+  matchTimeoutMs,
+  roundMs,
+  (kind, countries) => {
+    stats.noteRound(kind, Date.now(), countries);
+    community.noteDrawings(countries, Date.now());
+  },
+  {
+    onReveal: (info) => community.openDrawing(info),
+    onReact: (drawingId, clientId, emoji) => community.react(drawingId, clientId, emoji),
+    voiceCooled: (clientId) => community.voiceCooled(clientId),
+  },
+);
 hub.start();
 attachStats(app, stats, () => hub.online);
 const sponsors = new SponsorBoard({ dir: dataDir });
@@ -64,7 +81,16 @@ app.post("/api/admin/stats/restore", express.json({ limit: "64kb" }), (req, res)
     res.status(400).json({ error: result.error });
     return;
   }
+  const extra = req.body as { community?: unknown };
+  if (extra && typeof extra === "object" && extra.community !== undefined) {
+    const restored = community.restore(extra.community);
+    if (!restored.ok) {
+      res.status(400).json({ error: restored.error });
+      return;
+    }
+  }
   void stats.flush();
+  void community.flush();
   res.setHeader("Cache-Control", "no-store");
   res.json({ ok: true, stats: stats.snapshot(hub.online) });
 });
@@ -75,6 +101,7 @@ async function shutdown(): Promise<void> {
   shuttingDown = true;
   try {
     await stats.flush();
+    await community.flush();
     await sponsors.flushed();
   } finally {
     process.exit(0);
@@ -133,6 +160,9 @@ async function attachFrontend(): Promise<void> {
 
 attachSitePages(app);
 attachLeaderboard(app, stats);
+app.use("/api/drawings", express.json({ limit: "256kb" }));
+app.use("/api/reports", express.json({ limit: "256kb" }));
+attachCommunity(app, community, process.env.SPONSOR_ADMIN_KEY);
 
 await attachFrontend();
 

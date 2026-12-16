@@ -55,11 +55,14 @@ export const MATCH_TIMEOUT_MS = 420;
 
 export type ClientMessage =
   | { type: "hello"; country: string }
-  | { type: "queue" }
+  | { type: "queue"; clientId?: string; blocks?: string[] }
   | { type: "cancel" }
   | { type: "strokes"; strokes: Stroke[] }
   | { type: "done" }
-  | { type: "react"; emoji: string }
+  | { type: "react"; emoji: string; clientId?: string }
+  | { type: "voice_join"; clientId?: string }
+  | { type: "voice_signal"; payload?: unknown }
+  | { type: "voice_end" }
   | { type: "comment"; text: string }
   | { type: "rematch" }
   | { type: "host" }
@@ -75,6 +78,8 @@ export type MatchedMessage = {
   promptId?: string;
   you: { country: string };
   partner: { country: string };
+  /** Stable id of the other browser, when they sent one. */
+  partnerClientId?: string;
   startedAt: number;
   durationMs: number;
   serverNow: number;
@@ -91,6 +96,7 @@ export type RevealMessage = {
   /** Present when both players are human, so the reveal chat can open. */
   chat?: boolean;
   roomId?: string;
+  partnerClientId?: string;
 };
 
 export type ServerMessage =
@@ -106,6 +112,12 @@ export type ServerMessage =
   | { type: "reaction"; emoji: ReactionEmoji; role: Role; id: string }
   | { type: "comment"; id: string; role: Role; text: string }
   | { type: "rematch"; status: "waiting" | "offer"; roomId: string }
+  | { type: "voice_wait" }
+  | { type: "voice_start"; role: Role }
+  | { type: "voice_signal"; payload?: unknown }
+  | { type: "voice_end" }
+  | { type: "voice_denied" }
+  | { type: "voice_expired" }
   | { type: "invite"; code: string }
   | { type: "room_error" }
   | { type: "error"; message: string };

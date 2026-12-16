@@ -36,6 +36,9 @@ type Player = {
   bytesAt: number;
   bytes: number;
   inviteCode?: string;
+  /** Stable browser id. Used for reports, reaction dedupe, and blocks. */
+  clientId?: string;
+  blocks?: Set<string>;
 };
 
 type Side = {
@@ -64,6 +67,7 @@ type Room = {
   botTimer?: ReturnType<typeof setTimeout>;
   reactionTimers: ReturnType<typeof setTimeout>[];
   revealAt?: number;
+  voice?: { left?: number; right?: number; started?: boolean };
 };
 
 /** Coalesce presence fan-out. Landing pills update within this window. */
@@ -97,6 +101,19 @@ export class Hub {
     private readonly matchTimeoutMs: number,
     private readonly roundMs: number,
     private readonly onRound?: (kind: "human" | "bot", countries: string[]) => void,
+    private readonly hooks?: {
+      onReveal?: (info: {
+        id: string;
+        prompt: string;
+        leftCountry: string;
+        rightCountry: string;
+        human: boolean;
+        clientIds: string[];
+        at: number;
+      }) => void;
+      onReact?: (drawingId: string, clientId: string, emoji: string) => void;
+      voiceCooled?: (clientId: string) => boolean;
+    },
   ) {}
 
   start(): void {
@@ -203,6 +220,10 @@ export class Hub {
     if (type === "hello" || type === "flag") return;
 
     if (type === "queue") {
+      if (typeof fields.clientId === "string") player.clientId = fields.clientId.slice(0, 80);
+      if (Array.isArray(fields.blocks)) {
+        player.blocks = new Set(fields.blocks.filter((item) => typeof item === "string").slice(0, 200) as string[]);
+      }
       this.dropInviteFor(id);
       this.enqueue(id);
       return;
@@ -297,7 +318,66 @@ export class Hub {
         },
         CASUAL_BUFFER_BYTES,
       );
+      const clientId = typeof fields.clientId === "string" && fields.clientId ? fields.clientId.slice(0, 80) : player.clientId || player.id;
+      this.hooks?.onReact?.(room.id, clientId, fields.emoji);
+      return;
     }
+
+    if (type === "voice_join" || type === "voice_signal" || type === "voice_end") {
+      this.voice(player, room, side, type, fields);
+    }
+  }
+
+  private blockedPair(aId: string, bId: string): boolean {
+    const a = this.players.get(aId);
+    const b = this.players.get(bId);
+    if (!a || !b) return false;
+    if (a.clientId && b.blocks?.has(a.clientId)) return true;
+    if (b.clientId && a.blocks?.has(b.clientId)) return true;
+    return false;
+  }
+
+  private voice(player: Player, room: Room, side: Side, type: string, fields: Record<string, unknown>): void {
+    const human = !room.left.isBot && !room.right.isBot;
+    if (!human || room.phase !== "reveal") {
+      this.send(player, { type: "voice_denied" });
+      return;
+    }
+    const role: Role = side === room.left ? "left" : "right";
+    if (type === "voice_end") {
+      if (room.voice) room.voice.started = false;
+      const other = role === "left" ? room.right : room.left;
+      this.sendSide(other, { type: "voice_end" });
+      return;
+    }
+    if (type === "voice_signal") {
+      if (!room.voice?.started) return;
+      const other = role === "left" ? room.right : room.left;
+      this.sendSide(other, { type: "voice_signal", payload: fields.payload });
+      return;
+    }
+    const clientId = player.clientId || player.id;
+    if (this.hooks?.voiceCooled?.(clientId)) {
+      this.send(player, { type: "voice_denied" });
+      return;
+    }
+    const now = Date.now();
+    const voice = room.voice ?? {};
+    room.voice = voice;
+    const first = voice.left ?? voice.right ?? null;
+    if (first != null && now - first > 20_000) {
+      this.send(player, { type: "voice_expired" });
+      return;
+    }
+    if (role === "left") voice.left = voice.left ?? now;
+    else voice.right = voice.right ?? now;
+    if (voice.left != null && voice.right != null && Math.abs(voice.left - voice.right) <= 20_000) {
+      voice.started = true;
+      this.sendSide(room.left, { type: "voice_start", role: "left" });
+      this.sendSide(room.right, { type: "voice_start", role: "right" });
+      return;
+    }
+    this.send(player, { type: "voice_wait" });
   }
 
   private noteBadMessage(err: unknown): void {
@@ -311,7 +391,7 @@ export class Hub {
   private enqueue(id: string): void {
     const player = this.players.get(id);
     if (!player || player.roomId || this.queue.includes(id)) return;
-    const other = this.queue.find((queued) => queued !== id && this.players.has(queued));
+    const other = this.queue.find((queued) => queued !== id && this.players.has(queued) && !this.blockedPair(id, queued));
     if (other) {
       this.queue = this.queue.filter((queued) => queued !== other);
       this.clearQueueTimer(other);
@@ -348,7 +428,7 @@ export class Hub {
     this.queue = this.queue.filter((queued) => queued !== id);
     const player = this.players.get(id);
     if (!player || player.roomId) return;
-    const other = this.queue.find((queued) => this.players.has(queued));
+    const other = this.queue.find((queued) => this.players.has(queued) && !this.blockedPair(id, queued));
     if (other) {
       this.queue = this.queue.filter((queued) => queued !== other);
       this.clearQueueTimer(other);
@@ -510,6 +590,7 @@ export class Hub {
         promptId: prompt,
         you: { country: side.country },
         partner: { country: side === left ? right.country : left.country },
+        partnerClientId: (side === left ? this.players.get(right.id) : this.players.get(left.id))?.clientId,
         startedAt,
         durationMs: this.roundMs,
         serverNow: Date.now(),
@@ -564,6 +645,7 @@ export class Hub {
         role: viewer,
         roomId: room.id,
         ...(humanMatch ? { chat: true } : {}),
+        partnerClientId: (viewer === "left" ? this.players.get(room.right.id) : this.players.get(room.left.id))?.clientId,
         left: {
           country: room.left.country,
           strokes: viewer === "left" ? [] : packStrokes(room.left.strokes),
@@ -575,6 +657,18 @@ export class Hub {
       });
     this.sendIfStillHere(room, room.left, revealFor("left"));
     this.sendIfStillHere(room, room.right, revealFor("right"));
+    this.hooks?.onReveal?.({
+      id: room.id,
+      prompt: room.prompt,
+      leftCountry: room.left.country,
+      rightCountry: room.right.country,
+      human: humanMatch,
+      clientIds: [room.left, room.right].flatMap((side) => {
+        const id = this.players.get(side.id)?.clientId;
+        return id ? [id] : [];
+      }),
+      at: room.revealAt,
+    });
     const countries = [room.left, room.right].flatMap((side) => (side.isBot ? [] : [side.origin ?? "unknown"]));
     this.onRound?.(humanMatch ? "human" : "bot", countries);
     if (room.left.isBot || room.right.isBot) {
