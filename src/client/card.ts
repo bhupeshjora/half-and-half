@@ -332,6 +332,30 @@ export async function downloadCard(data: {
   URL.revokeObjectURL(url);
 }
 
+/** Small JPEG for the Hall of Fame. Audio and full-size cards stay on the device. */
+export async function cardDataUrl(data: {
+  prompt: string;
+  left: Stroke[];
+  right: Stroke[];
+  leftCountry: string;
+  rightCountry: string;
+}): Promise<string | null> {
+  await document.fonts.ready.catch(() => undefined);
+  const [leftFlag, rightFlag] = await Promise.all([loadFlag(data.leftCountry), loadFlag(data.rightCountry)]);
+  const width = 480;
+  const height = Math.round((CARD_H / CARD_W) * width);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.setTransform(width / CARD_W, 0, 0, height / CARD_H, 0, 0);
+  paintCard(ctx, { ...data, leftFlag, rightFlag, contract: true }, 0);
+  let url = canvas.toDataURL("image/jpeg", 0.62);
+  if (url.length > 170_000) url = canvas.toDataURL("image/jpeg", 0.42);
+  return url.length > 170_000 ? null : url;
+}
+
 export async function cardFile(data: {
   prompt: string;
   slug?: string;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { clientId, readBlocks } from "./id";
 import type { ClientMessage, MatchedMessage, RevealMessage, ServerMessage, Stroke } from "../shared/types";
 import { decodeStrokes, packStrokes } from "../shared/wire";
 
@@ -74,6 +75,7 @@ export function useGame() {
   const wsRef = useRef<WebSocket | null>(null);
   const pending = useRef<ClientMessage[]>([]);
   const localStrokes = useRef<Stroke[]>([]);
+  const extras = useRef(new Set<(message: ServerMessage) => void>());
   const offset = useRef(0);
   const connectRef = useRef<() => void>(() => {});
 
@@ -104,6 +106,7 @@ export function useGame() {
         } catch {
           return;
         }
+        for (const extra of extras.current) extra(message);
         if (message.type === "welcome") {
           offset.current = message.serverNow - Date.now();
           setOnline(message.online);
@@ -236,7 +239,7 @@ export function useGame() {
   }, [phase.name]);
 
   const start = useCallback(() => {
-    send({ type: "queue" });
+    send({ type: "queue", clientId: clientId(), blocks: readBlocks() });
   }, [send]);
 
   const sendStrokes = useCallback(
@@ -252,13 +255,13 @@ export function useGame() {
     send({ type: "done" });
   }, [send]);
 
-  const react = useCallback((emoji: string) => send({ type: "react", emoji }), [send]);
+  const react = useCallback((emoji: string) => send({ type: "react", emoji, clientId: clientId() }), [send]);
 
   const comment = useCallback((text: string) => send({ type: "comment", text }), [send]);
 
   const next = useCallback(() => {
     send({ type: "leave" });
-    send({ type: "queue" });
+    send({ type: "queue", clientId: clientId(), blocks: readBlocks() });
   }, [send]);
 
   const hostFriend = useCallback(() => {
@@ -309,5 +312,10 @@ export function useGame() {
     askRematch,
     notice,
     goHome,
+    send,
+    subscribe: useCallback((fn: (message: ServerMessage) => void) => {
+      extras.current.add(fn);
+      return () => extras.current.delete(fn);
+    }, []),
   };
 }

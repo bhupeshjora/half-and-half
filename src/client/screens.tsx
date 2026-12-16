@@ -1,7 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { countryName } from "../shared/countries";
 import { BRUSH_SIZES, COMMENT_LIMIT, HALF_ASPECT, INK_COLORS, REACTIONS, type Stroke } from "../shared/types";
-import { CARD_H, CARD_W, FRAME_H, FRAME_W, cardFile, downloadCard, paintFrame, xIntent, type CardData } from "./card";
+import { CARD_H, CARD_W, FRAME_H, FRAME_W, cardDataUrl, cardFile, downloadCard, paintFrame, xIntent, type CardData } from "./card";
+import { BattleStrip, ReportButton, StreakMark, StreakNote } from "./extras";
+import { clientId } from "./id";
+import { recordRound, readStreak } from "./streakStore";
+import { VoiceCall } from "./voiceCall";
 import { Flag, Logo, OnlineDot } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
@@ -11,6 +15,7 @@ import { PromptLangChip } from "./i18n/PromptLangChip";
 import { usePromptText } from "./i18n/usePromptText";
 import { FollowPrompt, FollowXButton, XHeaderLink, XLogo } from "./xFollow";
 import type { ChatLine, Floater, Phase } from "./useGame";
+import type { ClientMessage, ServerMessage } from "../shared/types";
 
 type BoardRow = {
   rank: number;
@@ -166,18 +171,23 @@ function ScreenHeader({
   onHome,
   country,
   online = null,
+  streak = 0,
   className = "",
 }: {
   onHome?: () => void;
   country?: string;
   online?: number | null;
+  streak?: number;
   className?: string;
 }) {
   const phone = usePhone();
   const presence = country !== undefined;
   return (
     <div className={`flex w-full shrink-0 items-center justify-between gap-2 border-b border-ink/10 pb-2 sm:border-0 sm:pb-0 ${className}`}>
-      <Logo onHome={onHome} />
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Logo onHome={onHome} />
+        <StreakMark count={streak} compact />
+      </div>
       <div className="flex shrink-0 items-center gap-px min-[360px]:gap-1 max-[359px]:[&_button>svg:last-child]:hidden">
         {presence ? (
           <span
@@ -227,10 +237,13 @@ export function Landing({
         data-testid="landing-header"
         className="relative z-30 mx-auto w-full max-w-lg shrink-0 px-2 pt-[max(12px,env(safe-area-inset-top))] sm:px-0"
       >
-        <ScreenHeader country={country} online={online} onHome={onHome} />
+        <ScreenHeader country={country} online={online} onHome={onHome} streak={readStreak()} />
       </header>
       <div className="@container mx-auto w-full max-w-lg shrink-0 px-[10px] min-[360px]:px-3 sm:px-0">
         <CaStrip />
+      </div>
+      <div className="mx-auto w-full max-w-lg shrink-0">
+        <BattleStrip />
       </div>
       <div
         data-testid="landing-hero"
@@ -281,6 +294,9 @@ export function Landing({
             </p>
           )}
           <LandingPodium />
+          <a href="/hall-of-fame" data-testid="hall-link" className="mt-3 text-sm font-semibold text-ink">
+            Hall of Fame →
+          </a>
           <FollowXButton className="mt-3" />
           <p className="mt-3 text-xs font-medium tracking-wide text-ink/35">No signup · Instant</p>
           <LandingPill />
@@ -947,6 +963,8 @@ export function RevealScreen({
   onRematch,
   onNext,
   onHome,
+  send,
+  subscribe,
 }: {
   reveal: Phase extends never ? never : Extract<Phase, { name: "reveal" }>["reveal"];
   reactions: Floater[];
@@ -959,12 +977,40 @@ export function RevealScreen({
   onRematch: () => void;
   onNext: () => void;
   onHome: () => void;
+  send: (message: ClientMessage) => void;
+  subscribe: (fn: (message: ServerMessage) => void) => () => void;
 }) {
+  const [streak, setStreak] = useState(0);
+  const [streakNote, setStreakNote] = useState("");
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [gap, setGap] = useState(52);
   const [flags, setFlags] = useState<Pick<CardData, "leftFlag" | "rightFlag">>({ leftFlag: null, rightFlag: null });
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const shown = usePromptText(reveal.prompt);
+
+  useEffect(() => {
+    const result = recordRound();
+    setStreak(result.count);
+    if (result.milestone) {
+      setStreakNote(`${result.milestone}-day streak. Draw every day, build your streak and keep the flame alive.`);
+    }
+    const id = reveal.roomId;
+    if (!id) return;
+    void cardDataUrl({
+      prompt: reveal.prompt,
+      left: reveal.left.strokes,
+      right: reveal.right.strokes,
+      leftCountry: reveal.left.country,
+      rightCountry: reveal.right.country,
+    }).then((image) => {
+      if (!image) return;
+      void fetch(`/api/drawings/${id}/card`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ image }),
+      });
+    });
+  }, [reveal]);
 
   useEffect(() => {
     let frame = 0;
@@ -1110,10 +1156,19 @@ export function RevealScreen({
         style={{ ["--card" as string]: cardMax }}
       >
       <div ref={columnRef} data-testid="reveal-column" className="flex w-full min-w-0 max-w-full flex-col items-center">
-        <ScreenHeader onHome={onHome} className="relative z-30 mb-2" />
+        <div className="mb-2 flex w-full items-center gap-2">
+          <ScreenHeader onHome={onHome} className="relative z-30 min-w-0 flex-1" />
+          <ReportButton drawingId={reveal.roomId || ""} reportedClientId={reveal.partnerClientId || ""} reporterId={clientId()} />
+        </div>
         <div className="@container mb-1 w-full min-w-0 shrink-0 px-[2px] min-[360px]:px-1 sm:px-0">
           <CaStrip />
         </div>
+        <BattleStrip />
+        {streak > 0 ? (
+          <p className="mt-1 text-xs font-semibold">
+            <StreakMark count={streak} />
+          </p>
+        ) : null}
         <p className="sr-only" data-testid="reveal-summary">
           Draw: {reveal.prompt}. Left {reveal.left.country} {countryName(reveal.left.country)}. Right {reveal.right.country}{" "}
           {countryName(reveal.right.country)}.
@@ -1211,6 +1266,13 @@ export function RevealScreen({
             {partnerLeft ? "Partner left" : rematch === "waiting" ? "Waiting…" : rematch === "offer" ? "Accept" : "Rematch"}
           </button>
         </div>
+        <VoiceCall
+          enabled={Boolean(reveal.chat)}
+          partnerClientId={reveal.partnerClientId}
+          drawingId={reveal.roomId || ""}
+          send={send}
+          subscribe={subscribe}
+        />
         <a href="/leaderboard" data-testid="leaderboard-link" className="mt-4 flex w-full items-center justify-center gap-2 text-sm font-semibold text-ink">
           <span className="h-px w-5 bg-ink/20" />
           <span>🏆 Country leaderboard →</span>
@@ -1254,6 +1316,7 @@ export function RevealScreen({
         </div>
         <FollowXButton testId="follow-updates" className="mt-3" />
         <FollowPrompt />
+        {streakNote ? <StreakNote text={streakNote} onDone={() => setStreakNote("")} /> : null}
       </div>
       {reveal.chat && (
         <aside

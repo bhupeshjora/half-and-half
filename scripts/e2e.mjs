@@ -19,7 +19,7 @@ try {
   await mkdir(ARTIFACTS, { recursive: true });
   const browser = await chromium.launch({
     executablePath: "/usr/bin/google-chrome",
-    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    args: ["--no-sandbox", "--disable-dev-shm-usage", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
   });
 
   await runHumanMatch(browser);
@@ -38,6 +38,7 @@ try {
   await runPromptLang(browser);
   await runDesktopShots(browser);
   await runGallery(browser);
+  await runFeatures(browser);
   await browser.close();
   console.log("e2e ok");
 } finally {
@@ -1410,6 +1411,75 @@ async function runGallery(browser) {
   await home.screenshot({ path: `${ARTIFACTS}/landing-1280.png` });
   await desk.close();
   console.log("gallery shots ok");
+}
+
+async function runFeatures(browser) {
+  const battle = {
+    phase: "live",
+    copy: "A one-hour competition where countries go head-to-head. The country with the most drawings wins.",
+    top: [
+      { country: "JP", drawings: 4 },
+      { country: "ZA", drawings: 3 },
+      { country: "US", drawings: 2 },
+    ],
+    winner: { day: "2026-12-15", country: "ZA", drawings: 9 },
+  };
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  await page.route("**/api/battle", (route) => route.fulfill({ json: battle }));
+  await page.goto(BASE);
+  await page.getByTestId("start").click();
+  await page.getByTestId("role").waitFor({ timeout: 1500 });
+  await page.getByTestId("done").click();
+  await page.getByTestId("reveal").waitFor({ timeout: 8000 });
+  await page.getByTestId("streak").waitFor({ timeout: 3000 });
+  await page.getByTestId("report").waitFor();
+  if (await page.getByTestId("talk").count()) throw new Error("voice offered against the fallback partner");
+  await page.screenshot({ path: `${ARTIFACTS}/reveal-390-streak-report.png` });
+  await page.getByTestId("report").click();
+  await page.getByTestId("report-sheet").waitFor();
+  await page.screenshot({ path: `${ARTIFACTS}/report-sheet-390.png` });
+  await page.getByTestId("report-sheet").getByRole("button", { name: "Close" }).click();
+  await page.getByTestId("home").click();
+  await page.getByTestId("landing").waitFor();
+  await page.getByTestId("streak").waitFor();
+  await page.getByTestId("battle-banner").waitFor();
+  await page.getByTestId("hall-link").waitFor();
+  await page.screenshot({ path: `${ARTIFACTS}/home-390-streak-battle.png` });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.screenshot({ path: `${ARTIFACTS}/home-320.png` });
+  const hall = await page.goto(`${BASE}/hall-of-fame`);
+  if (!hall?.ok()) throw new Error("hall page failed");
+  if (!(await page.getByRole("heading", { name: "Hall of Fame" }).count())) throw new Error("hall heading missing");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: `${ARTIFACTS}/hall-390.png` });
+  await context.close();
+
+  const left = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const right = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const p1 = await left.newPage();
+  const p2 = await right.newPage();
+  await Promise.all([p1.goto(BASE), p2.goto(BASE)]);
+  await Promise.all([p1.getByTestId("start").click(), p2.getByTestId("start").click()]);
+  await p1.getByTestId("role").waitFor({ timeout: 1500 });
+  await p2.getByTestId("role").waitFor({ timeout: 1500 });
+  await Promise.all([p1.getByTestId("done").click(), p2.getByTestId("done").click()]);
+  await p1.getByTestId("reveal").waitFor({ timeout: 8000 });
+  await p2.getByTestId("reveal").waitFor({ timeout: 8000 });
+  await p1.getByTestId("talk").click();
+  await p1.getByTestId("voice-consent").waitFor();
+  await p1.screenshot({ path: `${ARTIFACTS}/voice-consent-390.png` });
+  await Promise.all([
+    p1.getByTestId("voice-confirm").click(),
+    p2.getByTestId("talk").click().then(() => p2.getByTestId("voice-confirm").click()),
+  ]);
+  await p1.getByTestId("voice-call").waitFor({ timeout: 4000 });
+  await p1.screenshot({ path: `${ARTIFACTS}/voice-call-390.png` });
+  const seconds = await p1.getByTestId("voice-call").innerText();
+  if (!seconds.includes("s")) throw new Error(`missing countdown ${seconds}`);
+  await left.close();
+  await right.close();
+  console.log("features ok");
 }
 
 function barePrompt(text) {

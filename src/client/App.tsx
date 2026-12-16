@@ -29,6 +29,8 @@ export function App() {
         onRematch={game.askRematch}
         onNext={game.next}
         onHome={game.goHome}
+        send={game.send}
+        subscribe={game.subscribe}
       />
     );
   }
