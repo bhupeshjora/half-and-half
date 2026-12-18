@@ -14,6 +14,8 @@ import { applyRedo, applyUndo } from "../client/history.js";
 import { filterPromptLangs, PROMPT_LANGS, resolvePromptLang } from "../client/i18n/promptLang.js";
 import { detectCountry } from "../server/country.js";
 import { Community } from "../server/community.js";
+import { relayCandidateLine, relayIceServers, sanitizeSdp, sanitizeVoicePayload } from "./ice.js";
+import { mintIceServers, turnConfigured } from "../server/turn.js";
 import { attachCommunity } from "../server/hall.js";
 import { battlePhase, utcDayKey } from "./battle.js";
 import { applyStreak, previousDay, visibleStreak } from "./streak.js";
@@ -1385,7 +1387,8 @@ assert.equal(LEADERBOARD_CACHE_MS, 2_000);
 const expired = cachedLeaderboard(boardStats, Date.now() + LEADERBOARD_CACHE_MS);
 assert.equal(expired.today.find((row) => row.code === "FR")?.drawings, frDrawings + 1);
 const landingSrc = await readFile(path.resolve("src/client/screens.tsx"), "utf8");
-assert.match(landingSrc, /setTimeout\(load, 5000\)/);
+assert.match(landingSrc, /setTimeout\(load, 20000\)/);
+assert.match(landingSrc, /document\.hidden/);
 assert.match(landingSrc, /visibilitychange/);
 assert.match(landingSrc, /requestAnimationFrame/);
 await new Promise<void>((resolve, reject) => boardServer.close((err) => (err ? reject(err) : resolve())));
@@ -1687,4 +1690,145 @@ console.log("community features ok");
   server.close();
   restoreServer.close();
   console.log("community privacy ok");
+}
+
+{
+  const host = "candidate:1 1 UDP 2122252543 203.0.113.8 50000 typ host";
+  const relay = "candidate:2 1 UDP 41885439 198.51.100.2 3478 typ relay raddr 203.0.113.8 rport 50000";
+  assert.equal(relayCandidateLine(host), null);
+  assert.equal(relayCandidateLine(`a=${host}`), null);
+  const kept = relayCandidateLine(relay);
+  assert.ok(kept);
+  assert.equal(kept.includes("typ relay"), true);
+  assert.equal(kept.includes("203.0.113.8"), false);
+  assert.equal(kept.includes("raddr"), false);
+  assert.equal(kept.includes("rport"), false);
+  const sdp = [
+    "v=0",
+    "c=IN IP4 203.0.113.8",
+    "a=rtcp:9 IN IP4 203.0.113.9",
+    `a=${host}`,
+    `a=${relay}`,
+    "a=end-of-candidates",
+    "",
+  ].join("\r\n");
+  const clean = sanitizeSdp(sdp);
+  assert.equal(clean.includes("203.0.113"), false);
+  assert.equal(clean.includes("typ host"), false);
+  assert.equal(clean.includes("typ relay"), true);
+  assert.equal(clean.includes("c=IN IP4 0.0.0.0"), true);
+  assert.equal(clean.includes("a=end-of-candidates"), true);
+  const dropped = sanitizeVoicePayload({
+    candidate: { candidate: host, sdpMid: "0", sdpMLineIndex: 0, address: "203.0.113.8", relatedAddress: "198.51.100.1" },
+  });
+  assert.equal(dropped, null);
+  const forwarded = sanitizeVoicePayload({
+    candidate: { candidate: relay, sdpMid: "0", sdpMLineIndex: 0, address: "203.0.113.8" },
+    description: { type: "offer", sdp },
+  });
+  assert.ok(forwarded);
+  const packed = JSON.stringify(forwarded);
+  assert.equal(packed.includes("203.0.113"), false);
+  assert.equal(packed.includes("address"), false);
+  assert.equal(packed.includes("typ relay"), true);
+  const servers = relayIceServers({
+    urls: ["stun:stun.l.google.com:19302", "turn:turn.cloudflare.com:3478?transport=udp", "turns:turn.cloudflare.com:5349?transport=tcp"],
+    username: "user",
+    credential: "secret",
+  });
+  assert.deepEqual(servers, [{ urls: ["turn:turn.cloudflare.com:3478?transport=udp", "turns:turn.cloudflare.com:5349?transport=tcp"], username: "user", credential: "secret" }]);
+  assert.deepEqual(relayIceServers({ urls: ["stun:stun.cloudflare.com:3478"], username: "user", credential: "secret" }), []);
+
+  const savedKey = process.env.CLOUDFLARE_TURN_KEY_ID;
+  const savedToken = process.env.CLOUDFLARE_TURN_API_TOKEN;
+  delete process.env.CLOUDFLARE_TURN_KEY_ID;
+  delete process.env.CLOUDFLARE_TURN_API_TOKEN;
+  assert.equal(turnConfigured(), false);
+  assert.equal(await mintIceServers(), null);
+  process.env.CLOUDFLARE_TURN_KEY_ID = "key-1";
+  assert.equal(await mintIceServers(), null);
+  process.env.CLOUDFLARE_TURN_API_TOKEN = "token-1";
+  assert.equal(turnConfigured(), true);
+  let requested = "";
+  let requestBody = "";
+  const failed = await mintIceServers({
+    fetchImpl: async (url, init) => {
+      requested = url;
+      requestBody = String(init?.body ?? "");
+      return { ok: false, status: 401, json: async () => ({}) };
+    },
+  });
+  assert.equal(failed, null);
+  assert.match(requested, /\/v1\/turn\/keys\/key-1\/credentials\/generate-ice-servers$/);
+  assert.equal(JSON.parse(requestBody).ttl, 300);
+  const thrown = await mintIceServers({
+    fetchImpl: async () => {
+      throw new Error("network");
+    },
+  });
+  assert.equal(thrown, null);
+  const minted = await mintIceServers({
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        iceServers: {
+          urls: ["stun:stun.cloudflare.com:3478", "turn:turn.cloudflare.com:3478?transport=udp"],
+          username: "user",
+          credential: "secret",
+        },
+      }),
+    }),
+  });
+  assert.deepEqual(minted, [{ urls: ["turn:turn.cloudflare.com:3478?transport=udp"], username: "user", credential: "secret" }]);
+  const stunOnly = await mintIceServers({
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({ iceServers: [{ urls: ["stun:stun.cloudflare.com:3478"], username: "user", credential: "secret" }] }),
+    }),
+  });
+  assert.equal(stunOnly, null);
+  if (savedKey === undefined) delete process.env.CLOUDFLARE_TURN_KEY_ID;
+  else process.env.CLOUDFLARE_TURN_KEY_ID = savedKey;
+  if (savedToken === undefined) delete process.env.CLOUDFLARE_TURN_API_TOKEN;
+  else process.env.CLOUDFLARE_TURN_API_TOKEN = savedToken;
+
+  const openVoice = new Hub(40, 30_000, undefined, { voiceEnabled: () => true });
+  const leftSock = new Fake();
+  const rightSock = new Fake();
+  const leftId = openVoice.connect(leftSock, "JP");
+  const rightId = openVoice.connect(rightSock, "ZA");
+  openVoice.handle(leftId, { type: "queue", clientId: "c-left" });
+  openVoice.handle(rightId, { type: "queue", clientId: "c-right" });
+  openVoice.handle(leftId, { type: "done" });
+  openVoice.handle(rightId, { type: "done" });
+  assert.equal(last(leftSock, "reveal")?.type, "reveal");
+  openVoice.handle(leftId, { type: "voice_join" });
+  openVoice.handle(rightId, { type: "voice_join" });
+  assert.equal(last(leftSock, "voice_start")?.type, "voice_start");
+  const before = rightSock.sent.length;
+  openVoice.handle(leftId, { type: "voice_signal", payload: { candidate: { candidate: host, sdpMid: "0", sdpMLineIndex: 0, address: "203.0.113.8" } } });
+  assert.equal(rightSock.sent.length, before);
+  openVoice.handle(leftId, { type: "voice_signal", payload: { description: { type: "offer", sdp }, candidate: { candidate: relay, sdpMid: "0", sdpMLineIndex: 0 } } });
+  const signal = last(rightSock, "voice_signal");
+  assert.ok(signal && signal.type === "voice_signal");
+  const signalText = JSON.stringify(signal);
+  assert.equal(signalText.includes("203.0.113"), false);
+  assert.equal(signalText.includes("typ host"), false);
+  assert.equal(signalText.includes("typ relay"), true);
+  openVoice.stop();
+
+  const closedVoice = new Hub(40, 30_000);
+  const aSock = new Fake();
+  const bSock = new Fake();
+  const aId = closedVoice.connect(aSock, "US");
+  const bId = closedVoice.connect(bSock, "FR");
+  closedVoice.handle(aId, { type: "queue" });
+  closedVoice.handle(bId, { type: "queue" });
+  closedVoice.handle(aId, { type: "done" });
+  closedVoice.handle(bId, { type: "done" });
+  closedVoice.handle(aId, { type: "voice_join" });
+  assert.equal(last(aSock, "voice_denied")?.type, "voice_denied");
+  assert.equal(last(bSock, "voice_start"), undefined);
+  closedVoice.stop();
+  console.log("voice relay ok");
 }

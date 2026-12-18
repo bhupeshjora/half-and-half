@@ -67,7 +67,7 @@ function LandingPodium() {
     const schedule = () => {
       window.clearTimeout(timer);
       if (document.hidden) return;
-      timer = window.setTimeout(load, 5000);
+      timer = window.setTimeout(load, 20000);
     };
     const load = () => {
       window.clearTimeout(timer);
@@ -519,7 +519,7 @@ export function DrawScreen({
   const columnWidth = `min(100%, 42rem, calc((100dvh - 23.25rem) * ${HALF_ASPECT}))`;
 
   return (
-    <main className="flex h-dvh flex-col overflow-hidden px-2 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.45rem,env(safe-area-inset-bottom))] sm:px-5">
+    <main className="flex h-dvh flex-col overflow-hidden overscroll-x-none px-2 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.45rem,env(safe-area-inset-bottom))] sm:px-5">
       <div className={`mx-auto flex min-h-0 w-full flex-1 flex-col ${phone ? "" : "items-center"}`}>
       <div
         data-testid="draw-column"

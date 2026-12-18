@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { relayCandidateLine, relayIceServers, sanitizeSdp } from "../shared/ice";
 import { VOICE_CAP_MS } from "../shared/voiceGate";
 import { ReportButton } from "./extras";
 import { blockClient, clientId } from "./id";
 import type { ServerMessage } from "../shared/types";
 
 const CONSENT = "hh-voice-ok";
-const STUN = [{ urls: "stun:stun.l.google.com:19302" }];
 
 export function VoiceCall({
   enabled,
@@ -20,6 +20,7 @@ export function VoiceCall({
   send: (message: { type: "voice_join" | "voice_signal" | "voice_end"; clientId?: string; payload?: unknown }) => void;
   subscribe: (fn: (message: ServerMessage) => void) => () => void;
 }) {
+  const [available, setAvailable] = useState(false);
   const [consent, setConsent] = useState(() => {
     try {
       return localStorage.getItem(CONSENT) === "1";
@@ -35,6 +36,21 @@ export function VoiceCall({
   const pc = useRef<RTCPeerConnection | null>(null);
   const mic = useRef<MediaStream | null>(null);
   const role = useRef<"left" | "right">("left");
+
+  useEffect(() => {
+    let stop = false;
+    void fetch("/api/voice", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { available?: boolean } | null) => {
+        if (!stop) setAvailable(body?.available === true);
+      })
+      .catch(() => {
+        if (!stop) setAvailable(false);
+      });
+    return () => {
+      stop = true;
+    };
+  }, []);
 
   useEffect(() => {
     return subscribe((message) => {
@@ -64,7 +80,7 @@ export function VoiceCall({
     return () => window.clearInterval(timer);
   }, [mode]);
 
-  if (!enabled) return null;
+  if (!enabled || !available) return null;
 
   const join = () => {
     if (!consent) {
@@ -88,17 +104,43 @@ export function VoiceCall({
   };
 
   const begin = async (side: "left" | "right") => {
+    const ice = await fetch("/api/voice/ice", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null);
+    const servers = relayIceServers((ice as { iceServers?: unknown } | null)?.iceServers);
+    if (!servers.length) {
+      send({ type: "voice_end" });
+      setAvailable(false);
+      setMode("idle");
+      return;
+    }
     setMode("call");
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null);
     mic.current = stream;
-    const peer = new RTCPeerConnection({ iceServers: STUN });
+    const peer = new RTCPeerConnection({ iceServers: servers, iceTransportPolicy: "relay" });
     pc.current = peer;
     stream?.getTracks().forEach((track) => {
       track.enabled = false;
       peer.addTrack(track, stream);
     });
     peer.onicecandidate = (event) => {
-      if (event.candidate) send({ type: "voice_signal", payload: { candidate: event.candidate } });
+      if (!event.candidate) {
+        send({ type: "voice_signal", payload: { candidate: null } });
+        return;
+      }
+      const line = relayCandidateLine(event.candidate.candidate);
+      if (!line) return;
+      send({
+        type: "voice_signal",
+        payload: {
+          candidate: {
+            candidate: line,
+            sdpMid: event.candidate.sdpMid,
+            sdpMLineIndex: event.candidate.sdpMLineIndex,
+            usernameFragment: event.candidate.usernameFragment,
+          },
+        },
+      });
     };
     peer.ontrack = (event) => {
       const audio = new Audio();
@@ -108,7 +150,8 @@ export function VoiceCall({
     if (side === "left") {
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
-      send({ type: "voice_signal", payload: { description: peer.localDescription } });
+      const local = peer.localDescription;
+      if (local?.sdp) send({ type: "voice_signal", payload: { description: { type: local.type, sdp: sanitizeSdp(local.sdp) } } });
     }
   };
 
@@ -116,15 +159,24 @@ export function VoiceCall({
     const peer = pc.current;
     if (!peer || !payload || typeof payload !== "object") return;
     const body = payload as { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit };
-    if (body.description) {
-      await peer.setRemoteDescription(body.description);
+    if (body.description?.sdp) {
+      const description = { type: body.description.type, sdp: sanitizeSdp(body.description.sdp) };
+      await peer.setRemoteDescription(description);
       if (body.description.type === "offer") {
         const answer = await peer.createAnswer();
         await peer.setLocalDescription(answer);
-        send({ type: "voice_signal", payload: { description: peer.localDescription } });
+        const local = peer.localDescription;
+        if (local?.sdp) send({ type: "voice_signal", payload: { description: { type: local.type, sdp: sanitizeSdp(local.sdp) } } });
       }
     }
-    if (body.candidate) await peer.addIceCandidate(body.candidate).catch(() => undefined);
+    if (body.candidate?.candidate) {
+      const line = relayCandidateLine(body.candidate.candidate);
+      if (line) {
+        await peer.addIceCandidate({ candidate: line, sdpMid: body.candidate.sdpMid, sdpMLineIndex: body.candidate.sdpMLineIndex }).catch(() => undefined);
+      }
+    } else if (body.candidate) {
+      await peer.addIceCandidate(body.candidate).catch(() => undefined);
+    }
   };
 
   const hangup = (notify: boolean) => {

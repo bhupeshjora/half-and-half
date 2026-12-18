@@ -11,6 +11,7 @@ import {
   type ServerMessage,
   type Stroke,
 } from "../shared/types.js";
+import { sanitizeVoicePayload } from "../shared/ice.js";
 import { decodeStrokes, packStrokes } from "../shared/wire.js";
 
 export type Socket = {
@@ -113,6 +114,8 @@ export class Hub {
       }) => void;
       onReact?: (drawingId: string, clientId: string, emoji: string) => void;
       voiceCooled?: (clientId: string) => boolean;
+      /** Voice stays off unless this returns true. Missing TURN config must not fall open. */
+      voiceEnabled?: () => boolean;
     },
   ) {}
 
@@ -351,9 +354,15 @@ export class Hub {
       return;
     }
     if (type === "voice_signal") {
-      if (!room.voice?.started) return;
+      if (!room.voice?.started || this.hooks?.voiceEnabled?.() !== true) return;
+      const payload = sanitizeVoicePayload(fields.payload);
+      if (!payload) return;
       const other = role === "left" ? room.right : room.left;
-      this.sendSide(other, { type: "voice_signal", payload: fields.payload });
+      this.sendSide(other, { type: "voice_signal", payload });
+      return;
+    }
+    if (this.hooks?.voiceEnabled?.() !== true) {
+      this.send(player, { type: "voice_denied" });
       return;
     }
     const clientId = player.clientId || player.id;

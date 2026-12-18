@@ -1250,6 +1250,12 @@ async function runDesktopShots(browser) {
   await p1.screenshot({ path: `${ARTIFACTS}/draw-toolbar-1280.png` });
   await Promise.all([p1.getByTestId("done").click(), p2.getByTestId("done").click()]);
   await p1.getByTestId("chat").waitFor({ timeout: 8000 });
+  await p1.waitForFunction(() => {
+    const card = document.querySelector("[data-testid=card]");
+    const chat = document.querySelector("[data-testid=chat]");
+    if (!card || !chat) return false;
+    return Math.abs(card.getBoundingClientRect().top - chat.getBoundingClientRect().top) <= 2;
+  }, { timeout: 3000 });
   const side = await p1.evaluate(() => {
     const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
     const chat = document.querySelector("[data-testid=chat]").getBoundingClientRect();
@@ -1466,17 +1472,16 @@ async function runFeatures(browser) {
   await Promise.all([p1.getByTestId("done").click(), p2.getByTestId("done").click()]);
   await p1.getByTestId("reveal").waitFor({ timeout: 8000 });
   await p2.getByTestId("reveal").waitFor({ timeout: 8000 });
-  await p1.getByTestId("talk").click();
-  await p1.getByTestId("voice-consent").waitFor();
-  await p1.screenshot({ path: `${ARTIFACTS}/voice-consent-390.png` });
-  await Promise.all([
-    p1.getByTestId("voice-confirm").click(),
-    p2.getByTestId("talk").click().then(() => p2.getByTestId("voice-confirm").click()),
-  ]);
-  await p1.getByTestId("voice-call").waitFor({ timeout: 4000 });
-  await p1.screenshot({ path: `${ARTIFACTS}/voice-call-390.png` });
-  const seconds = await p1.getByTestId("voice-call").innerText();
-  if (!seconds.includes("s")) throw new Error(`missing countdown ${seconds}`);
+  await p1.waitForTimeout(400);
+  if (await p1.getByTestId("talk").count()) throw new Error("voice shown without TURN");
+  const voiceStatus = await p1.evaluate(async () => {
+    const available = await fetch("/api/voice", { cache: "no-store" });
+    const ice = await fetch("/api/voice/ice", { cache: "no-store" });
+    return { available: available.status, body: await available.json(), ice: ice.status };
+  });
+  if (voiceStatus.available !== 200 || voiceStatus.body.available !== false || voiceStatus.ice !== 503) {
+    throw new Error(`voice fail-open ${JSON.stringify(voiceStatus)}`);
+  }
   await left.close();
   await right.close();
   console.log("features ok");

@@ -12,6 +12,7 @@ import { attachClient } from "./static.js";
 import { attachStats, isHtmlVisit, Stats, visitorCountry } from "./stats.js";
 import { Community } from "./community.js";
 import { attachCommunity } from "./hall.js";
+import { attachVoice, turnConfigured } from "./turn.js";
 
 const port = Number(process.env.PORT) || 3000;
 const matchTimeoutMs = Number(process.env.MATCH_TIMEOUT_MS) || MATCH_TIMEOUT_MS;
@@ -46,6 +47,7 @@ const hub = new Hub(
     onReveal: (info) => community.openDrawing(info),
     onReact: (drawingId, clientId, emoji) => community.react(drawingId, clientId, emoji),
     voiceCooled: (clientId) => community.voiceCooled(clientId),
+    voiceEnabled: () => turnConfigured(),
   },
 );
 hub.start();
@@ -170,6 +172,7 @@ attachLeaderboard(app, stats);
 app.use("/api/drawings", express.json({ limit: "256kb" }));
 app.use("/api/reports", express.json({ limit: "256kb" }));
 attachCommunity(app, community, process.env.SPONSOR_ADMIN_KEY);
+attachVoice(app);
 
 await attachFrontend();
 

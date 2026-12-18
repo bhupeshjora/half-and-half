@@ -121,6 +121,30 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ tool,
     flushSend();
   }, [disabled]);
 
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerId !== pointerRef.current) return;
+      extendStroke(event);
+    };
+    const onPointer = (event: PointerEvent) => {
+      if (pointerRef.current !== event.pointerId) return;
+      endStroke(event.pointerId, event);
+    };
+    const onBlur = () => {
+      if (pointerRef.current !== null) endStroke(pointerRef.current);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onPointer);
+    window.addEventListener("pointercancel", onPointer);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onPointer);
+      window.removeEventListener("pointercancel", onPointer);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
   const pointFrom = (event: { clientX: number; clientY: number }): { x: number; y: number } => {
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
@@ -134,11 +158,12 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ tool,
     <canvas
       ref={canvasRef}
       data-testid="canvas"
-      className="absolute inset-0 h-full w-full touch-none"
-      style={{ touchAction: "none" }}
+      className="absolute inset-0 h-full w-full touch-none overscroll-x-none"
+      style={{ touchAction: "none", overscrollBehaviorX: "none" }}
       onContextMenu={(event) => event.preventDefault()}
       onPointerDown={(event) => {
-        if (disabledRef.current || pointerRef.current !== null) return;
+        if (disabledRef.current) return;
+        if (pointerRef.current !== null && pointerRef.current !== event.pointerId) endStroke(pointerRef.current);
         const active = toolRef.current;
         if (active.fill) {
           const point = pointFrom(event);
@@ -156,7 +181,11 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ tool,
           else flushSend();
           return;
         }
-        event.currentTarget.setPointerCapture(event.pointerId);
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          /* The browser can refuse capture when an edge gesture already owns the touch. */
+        }
         pointerRef.current = event.pointerId;
         currentRef.current = {
           id: crypto.randomUUID(),
@@ -167,37 +196,41 @@ export const InkCanvas = forwardRef<InkHandle, Props>(function InkCanvas({ tool,
         };
         paint();
       }}
-      onPointerMove={(event) => {
-        if (event.pointerId !== pointerRef.current || !currentRef.current) return;
-        const events = event.nativeEvent.getCoalescedEvents?.() ?? [event.nativeEvent];
-        const stroke = currentRef.current;
-        for (const item of events) {
-          const next = pointFrom(item);
-          const prev = stroke.points[stroke.points.length - 1];
-          const canvas = canvasRef.current;
-          const min = 3 / Math.max(canvas?.clientWidth || 1, 1);
-          const dx = next.x - prev.x;
-          const dy = next.y - prev.y;
-          if (dx * dx + dy * dy < min * min) continue;
-          stroke.points.push(next);
-        }
-        paint();
-        scheduleSend();
-      }}
+      onPointerMove={(event) => extendStroke(event.nativeEvent)}
       onPointerUp={(event) => endStroke(event.pointerId, event)}
       onPointerCancel={(event) => endStroke(event.pointerId, event)}
     />
   );
 
-  function endStroke(pointerId: number, event: { clientX: number; clientY: number }) {
+  function extendStroke(event: PointerEvent) {
+    if (event.pointerId !== pointerRef.current || !currentRef.current) return;
+    const events = event.getCoalescedEvents?.() ?? [event];
+    const stroke = currentRef.current;
+    for (const item of events) {
+      const next = pointFrom(item);
+      const prev = stroke.points[stroke.points.length - 1];
+      const canvas = canvasRef.current;
+      const min = 3 / Math.max(canvas?.clientWidth || 1, 1);
+      const dx = next.x - prev.x;
+      const dy = next.y - prev.y;
+      if (dx * dx + dy * dy < min * min) continue;
+      stroke.points.push(next);
+    }
+    paint();
+    scheduleSend();
+  }
+
+  function endStroke(pointerId: number, event?: { clientX: number; clientY: number }) {
     if (pointerId !== pointerRef.current) return;
     pointerRef.current = null;
     const stroke = currentRef.current;
     currentRef.current = null;
     if (stroke && stroke.points.length > 0) {
-      const next = pointFrom(event);
-      const prev = stroke.points[stroke.points.length - 1];
-      if (!prev || next.x !== prev.x || next.y !== prev.y) stroke.points.push(next);
+      if (event) {
+        const next = pointFrom(event);
+        const prev = stroke.points[stroke.points.length - 1];
+        if (!prev || next.x !== prev.x || next.y !== prev.y) stroke.points.push(next);
+      }
       redoRef.current = [];
       strokesRef.current = [...strokesRef.current, stroke];
     }
