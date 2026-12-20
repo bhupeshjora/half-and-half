@@ -10,6 +10,9 @@ const MAX_REPORTS = 400;
 const REPORTS_PER_HOUR = 8;
 const HIDE_AT = 3;
 const VOICE_COOL_MS = 24 * 60 * 60 * 1000;
+/** Hall sealing still ticks every 30s. The ~10 MB snapshot is written less often. */
+export const COMMUNITY_TICK_MS = 30_000;
+export const COMMUNITY_SAVE_MS = 120_000;
 
 const REASONS = new Set(["Inappropriate drawing", "Hate or harassment", "Sexual content", "Spam", "Other"]);
 
@@ -77,6 +80,7 @@ export class Community {
   private dirty = false;
   private writing: Promise<void> = Promise.resolve();
   private autosave?: ReturnType<typeof setInterval>;
+  private ticker?: ReturnType<typeof setInterval>;
 
   constructor(private readonly dir?: string) {}
 
@@ -92,10 +96,16 @@ export class Community {
   }
 
   startAutosave(): void {
+    if (!this.ticker) {
+      this.ticker = setInterval(() => {
+        this.tick();
+      }, COMMUNITY_TICK_MS);
+      this.ticker.unref?.();
+    }
+    if (this.autosave || !this.dir) return;
     this.autosave = setInterval(() => {
       void this.flush();
-      this.tick();
-    }, 30_000);
+    }, COMMUNITY_SAVE_MS);
     this.autosave.unref?.();
   }
 

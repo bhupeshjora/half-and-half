@@ -2,6 +2,17 @@ import type { Express } from "express";
 import { countryName } from "../shared/countries.js";
 import { adminAuthorized } from "./sponsors.js";
 import type { Community } from "./community.js";
+import { sendPacked, TimedPacked } from "./static.js";
+
+/** Public hall/community payloads include drawing images. Rebuild them at most this often. */
+export const COMMUNITY_CACHE_MS = 2_000;
+const JSON_TYPE = "application/json; charset=utf-8";
+const HTML_TYPE = "text/html; charset=utf-8";
+let clearAttachedCache: (() => void) | null = null;
+
+export function clearCommunityResponseCache(): void {
+  clearAttachedCache?.();
+}
 
 function flag(code: string): string {
   const safe = code.toLowerCase().replace(/[^a-z]/g, "").slice(0, 2);
@@ -11,6 +22,18 @@ function flag(code: string): string {
 }
 
 export function attachCommunity(app: Express, community: Community, adminKey: string | undefined): void {
+  const communityJson = new TimedPacked(COMMUNITY_CACHE_MS);
+  const hallJson = new TimedPacked(COMMUNITY_CACHE_MS);
+  const battleJson = new TimedPacked(COMMUNITY_CACHE_MS);
+  const hallPage = new TimedPacked(COMMUNITY_CACHE_MS);
+  const clearPublicCache = () => {
+    communityJson.clear();
+    hallJson.clear();
+    battleJson.clear();
+    hallPage.clear();
+  };
+  clearAttachedCache = clearPublicCache;
+
   const guard = (req: import("express").Request, res: import("express").Response): boolean => {
     if (!adminKey) {
       res.status(503).json({ error: "Sponsor admin is not configured." });
@@ -23,9 +46,13 @@ export function attachCommunity(app: Express, community: Community, adminKey: st
     return true;
   };
 
-  app.get("/api/community", (_req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.json(community.publicView());
+  app.get("/api/community", (req, res) => {
+    sendPacked(
+      req,
+      res,
+      communityJson.get(Date.now(), () => ({ body: JSON.stringify(community.publicView()), type: JSON_TYPE })),
+      "no-store",
+    );
   });
 
   app.get("/api/admin/community", (req, res) => {
@@ -35,14 +62,22 @@ export function attachCommunity(app: Express, community: Community, adminKey: st
     res.json(community.snapshot());
   });
 
-  app.get("/api/hall", (_req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.json(community.hallView());
+  app.get("/api/hall", (req, res) => {
+    sendPacked(
+      req,
+      res,
+      hallJson.get(Date.now(), () => ({ body: JSON.stringify(community.hallView()), type: JSON_TYPE })),
+      "no-store",
+    );
   });
 
-  app.get("/api/battle", (_req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.json(community.battleView());
+  app.get("/api/battle", (req, res) => {
+    sendPacked(
+      req,
+      res,
+      battleJson.get(Date.now(), () => ({ body: JSON.stringify(community.battleView()), type: JSON_TYPE })),
+      "no-store",
+    );
   });
 
   app.post("/api/drawings/:id/card", (req, res) => {
@@ -51,6 +86,7 @@ export function attachCommunity(app: Express, community: Community, adminKey: st
       res.status(400).json({ error: "Card not stored." });
       return;
     }
+    clearPublicCache();
     res.json({ ok: true });
   });
 
@@ -67,6 +103,7 @@ export function attachCommunity(app: Express, community: Community, adminKey: st
       res.status(429).json({ error: result.error });
       return;
     }
+    clearPublicCache();
     res.json({ ok: true, thanks: "Thank you. A person will look at this report." });
   });
 
@@ -90,6 +127,7 @@ export function attachCommunity(app: Express, community: Community, adminKey: st
       res.status(404).json({ error: "Drawing not found." });
       return;
     }
+    clearPublicCache();
     res.json({ ok: true });
   });
 
@@ -99,26 +137,35 @@ export function attachCommunity(app: Express, community: Community, adminKey: st
       res.status(404).json({ error: "Entry not found." });
       return;
     }
+    clearPublicCache();
     res.json({ ok: true });
   });
 
-  app.get("/hall-of-fame", (_req, res) => {
-    const view = community.hallView();
-    const cards = view.entries
-      .map(
-        (entry) => `<article class="card">
+  app.get("/hall-of-fame", (req, res) => {
+    sendPacked(
+      req,
+      res,
+      hallPage.get(Date.now(), () => ({ body: hallHtml(community), type: HTML_TYPE })),
+      "no-store",
+    );
+  });
+}
+
+function hallHtml(community: Community): string {
+  const view = community.hallView();
+  const cards = view.entries
+    .map(
+      (entry) => `<article class="card">
         ${entry.image ? `<img src="${entry.image}" alt="">` : `<div class="empty">No image</div>`}
         <p class="prompt">${escapeHtml(entry.prompt)}</p>
         <p class="meta">${flag(entry.leftCountry)} · ${flag(entry.rightCountry)} · ${entry.reactions} reactions</p>
       </article>`,
-      )
-      .join("");
-    const leading = view.leading
-      ? `<p class="leading" data-testid="leading-today">Leading today · ${escapeHtml(view.leading.prompt)} · ${view.leading.reactions}</p>`
-      : "";
-    res.setHeader("content-type", "text/html; charset=utf-8");
-    res.setHeader("cache-control", "no-store");
-    res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    )
+    .join("");
+  const leading = view.leading
+    ? `<p class="leading" data-testid="leading-today">Leading today · ${escapeHtml(view.leading.prompt)} · ${view.leading.reactions}</p>`
+    : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hall of Fame — Half &amp; Half</title>
 <style>
   body { margin: 0; background: #f4efe4; color: #1a120b; font: 16px/1.4 ui-sans-serif, system-ui, sans-serif; }
@@ -139,8 +186,7 @@ export function attachCommunity(app: Express, community: Community, adminKey: st
   <p class="lede">${view.copy}</p>
   ${leading}
   <div class="grid">${cards || `<p>No drawings have been crowned yet.</p>`}</div>
-</main></body></html>`);
-  });
+</main></body></html>`;
 }
 
 function escapeHtml(value: string): string {

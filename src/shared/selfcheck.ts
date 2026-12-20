@@ -13,17 +13,17 @@ import { flagLabel, flagSrc } from "../client/flags.js";
 import { applyRedo, applyUndo } from "../client/history.js";
 import { filterPromptLangs, PROMPT_LANGS, resolvePromptLang } from "../client/i18n/promptLang.js";
 import { detectCountry } from "../server/country.js";
-import { Community } from "../server/community.js";
+import { COMMUNITY_SAVE_MS, COMMUNITY_TICK_MS, Community } from "../server/community.js";
 import { relayCandidateLine, relayIceServers, sanitizeSdp, sanitizeVoicePayload } from "./ice.js";
 import { mintIceServers, turnConfigured } from "../server/turn.js";
-import { attachCommunity } from "../server/hall.js";
+import { COMMUNITY_CACHE_MS, attachCommunity, clearCommunityResponseCache } from "../server/hall.js";
 import { battlePhase, utcDayKey } from "./battle.js";
 import { applyStreak, previousDay, visibleStreak } from "./streak.js";
 import { canOfferVoice, voiceOfferOpen, voiceRemainingMs, VOICE_CAP_MS } from "./voiceGate.js";
 import { COUNTRIES, countryName, flagEmoji, isKnownCountry } from "./countries.js";
 import { Hub, type Socket } from "../server/hub.js";
 import { LEADERBOARD_CACHE_MS, cachedLeaderboard, clearLeaderboardCache, leaderboardLists, rankDrawings } from "../server/leaderboard.js";
-import { MAX_DAILY_VISITORS, Stats, attachStats, clientAddress, deviceKind, isHtmlVisit, nepalDateKey, visitorCountry, visitorHash } from "../server/stats.js";
+import { MAX_DAILY_VISITORS, STATS_CACHE_MS, Stats, attachStats, clearStatsResponseCache, clientAddress, deviceKind, isHtmlVisit, nepalDateKey, visitorCountry, visitorHash } from "../server/stats.js";
 import { decodeStrokes, packStrokes } from "./wire.js";
 import { BID_INCREMENT_USD, SPONSOR_SLOTS, SponsorBoard, attachSponsors, cleanUrl } from "../server/sponsors.js";
 import { ADMIN_HTML, SPONSOR_HTML } from "../server/sponsorPages.js";
@@ -632,6 +632,15 @@ assert.equal(apiBody.note, "Daily counters are saved on this server and can be c
 assert.equal(apiBody.days[0]?.date, apiBody.today.date);
 assert.equal(JSON.stringify(apiBody).includes("203.0.113.5"), false);
 assert.equal(JSON.stringify(apiBody).includes("Browser"), false);
+assert.equal(STATS_CACHE_MS, 2_000);
+httpStats.notePage(fakeReq({ xff: "203.0.113.9", ua: "Browser" }));
+const cachedStats = (await (await fetch(`http://127.0.0.1:${statsPort}/api/stats`)).json()) as { today: { visits: number } };
+assert.equal(cachedStats.today.visits, apiBody.today.visits);
+clearStatsResponseCache();
+const freshStats = (await (await fetch(`http://127.0.0.1:${statsPort}/api/stats`)).json()) as { today: { visits: number } };
+assert.equal(freshStats.today.visits, apiBody.today.visits + 1);
+const encodedStats = await fetch(`http://127.0.0.1:${statsPort}/api/stats`, { headers: { "accept-encoding": "br" } });
+assert.equal(encodedStats.headers.get("content-encoding"), "br");
 const statsPage = await fetch(`http://127.0.0.1:${statsPort}/stats`);
 assert.equal(statsPage.status, 200);
 assert.match(statsPage.headers.get("content-type") ?? "", /text\/html/);
@@ -1386,6 +1395,11 @@ assert.equal(cachedSecond.today.find((row) => row.code === "FR")?.drawings, frDr
 assert.equal(LEADERBOARD_CACHE_MS, 2_000);
 const expired = cachedLeaderboard(boardStats, Date.now() + LEADERBOARD_CACHE_MS);
 assert.equal(expired.today.find((row) => row.code === "FR")?.drawings, frDrawings + 1);
+const packedBoard = await fetch(`http://127.0.0.1:${boardPort}/api/leaderboard`, {
+  headers: { "cf-ipcountry": "fr", "accept-encoding": "gzip" },
+});
+assert.equal(packedBoard.headers.get("content-encoding"), "gzip");
+assert.equal(((await packedBoard.json()) as { today: { code: string; drawings: number }[] }).today.find((row) => row.code === "FR")?.drawings, frDrawings + 1);
 const landingSrc = await readFile(path.resolve("src/client/screens.tsx"), "utf8");
 assert.match(landingSrc, /setTimeout\(load, 20000\)/);
 assert.match(landingSrc, /document\.hidden/);
@@ -1648,6 +1662,28 @@ console.log("community features ok");
     const body: unknown = await response.json();
     walk(body, path);
   }
+  assert.equal(COMMUNITY_CACHE_MS, 2_000);
+  assert.equal(COMMUNITY_TICK_MS, 30_000);
+  assert.equal(COMMUNITY_SAVE_MS, 120_000);
+  store.openDrawing({
+    id: "cache-today",
+    prompt: "cache me",
+    leftCountry: "us",
+    rightCountry: "np",
+    human: true,
+    clientIds: [],
+    at: Date.now(),
+  });
+  store.react("cache-today", "cache-a", "🔥");
+  clearCommunityResponseCache();
+  const hallBefore = (await (await fetch(`${base}/api/hall`)).json()) as { leading: { reactions: number } | null };
+  assert.equal(hallBefore.leading?.reactions, 1);
+  store.react("cache-today", "cache-b", "😂");
+  const hallCached = (await (await fetch(`${base}/api/hall`)).json()) as { leading: { reactions: number } | null };
+  assert.equal(hallCached.leading?.reactions, 1);
+  clearCommunityResponseCache();
+  const hallFresh = (await (await fetch(`${base}/api/hall`)).json()) as { leading: { reactions: number } | null };
+  assert.equal(hallFresh.leading?.reactions, 2);
   const page = await fetch(`${base}/hall-of-fame`);
   assert.equal(page.status, 200);
   const html = await page.text();
@@ -1831,4 +1867,10 @@ console.log("community features ok");
   assert.equal(last(bSock, "voice_start"), undefined);
   closedVoice.stop();
   console.log("voice relay ok");
+}
+
+{
+  const gameSrc = await readFile(path.resolve("src/client/useGame.ts"), "utf8");
+  assert.match(gameSrc, /setTimeout\(connect, 700 \+ Math\.floor\(Math\.random\(\) \* 800\)\)/);
+  console.log("reconnect jitter ok");
 }

@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Express } from "express";
 import { countryName, flagEmoji, normalizeCountry } from "../shared/countries.js";
 import { SITE_HEAD } from "./head.js";
-import { sendEncoded } from "./static.js";
+import { sendEncoded, sendPacked, TimedPacked } from "./static.js";
 
 /** Nepal has no daylight saving, so Asia/Kathmandu is a fixed UTC+5:45 offset. */
 const NEPAL_OFFSET_MS = (5 * 60 + 45) * 60 * 1000;
@@ -746,9 +746,22 @@ ${SITE_HEAD}
 </html>
 `;
 
+/** /api/stats changes about once a second. Rebuilding and recompressing it on every hit was wasted CPU. */
+export const STATS_CACHE_MS = 2_000;
+const statsResponse = new TimedPacked(STATS_CACHE_MS);
+
+export function clearStatsResponseCache(): void {
+  statsResponse.clear();
+}
+
 export function attachStats(app: Express, stats: Stats, online: () => number): void {
+  clearStatsResponseCache();
   app.get("/api/stats", (req, res) => {
-    sendEncoded(req, res, JSON.stringify(stats.snapshot(online())), "application/json; charset=utf-8", "no-store");
+    const packed = statsResponse.get(Date.now(), () => ({
+      body: JSON.stringify(stats.snapshot(online())),
+      type: "application/json; charset=utf-8",
+    }));
+    sendPacked(req, res, packed, "no-store");
   });
   app.get("/stats", (req, res) => {
     sendEncoded(req, res, STATS_HTML, "text/html; charset=utf-8", "no-store");
