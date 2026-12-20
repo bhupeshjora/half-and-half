@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { MATCH_PROMPTS } from "../shared/prompts.js";
 import { SITE_HEAD } from "./head.js";
+import { htmlForClient } from "./assets.js";
 import { sendEncoded } from "./static.js";
 
 /** Google's AdSense loader. Kept identical in index.html and these pages. */
@@ -153,7 +154,7 @@ export const TERMS_HTML = page(
 );
 
 function sendHtml(_req: Request, res: Response, html: string): void {
-  sendEncoded(_req, res, html, "text/html; charset=utf-8", "public, max-age=300");
+  sendEncoded(_req, res, htmlForClient(html), "text/html; charset=utf-8", "public, max-age=300");
 }
 
 export function attachSitePages(app: Express): void {

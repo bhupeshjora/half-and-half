@@ -5,6 +5,7 @@ import path from "node:path";
 import type { Express, Request, Response } from "express";
 import express from "express";
 import { ADMIN_HTML, SPONSOR_HTML } from "./sponsorPages.js";
+import { htmlForClient } from "./assets.js";
 import { sendEncoded } from "./static.js";
 import { clientAddress } from "./stats.js";
 
@@ -490,11 +491,11 @@ export function attachSponsors(app: Express, board: SponsorBoard, options?: { ad
   });
 
   app.get("/sponsor", (req, res) => {
-    sendEncoded(req, res, SPONSOR_HTML, "text/html; charset=utf-8", "no-store");
+    sendEncoded(req, res, htmlForClient(SPONSOR_HTML), "text/html; charset=utf-8", "no-store");
   });
 
   app.get("/sponsor-admin", (req, res) => {
-    sendEncoded(req, res, ADMIN_HTML, "text/html; charset=utf-8", "no-store");
+    sendEncoded(req, res, htmlForClient(ADMIN_HTML), "text/html; charset=utf-8", "no-store");
   });
 
   app.get("/api/admin/sponsors", (req, res) => {

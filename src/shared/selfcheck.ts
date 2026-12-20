@@ -10,10 +10,12 @@ import path from "node:path";
 import express from "express";
 import { WebSocket, WebSocketServer } from "ws";
 import { flagLabel, flagSrc } from "../client/flags.js";
+import { rewriteHtmlAssets, rewriteManifestAssets } from "./assets.js";
+import { shouldUploadCard } from "./cardUpload.js";
 import { applyRedo, applyUndo } from "../client/history.js";
 import { filterPromptLangs, PROMPT_LANGS, resolvePromptLang } from "../client/i18n/promptLang.js";
 import { detectCountry } from "../server/country.js";
-import { COMMUNITY_SAVE_MS, COMMUNITY_TICK_MS, Community } from "../server/community.js";
+import { COMMUNITY_SAVE_MS, COMMUNITY_TICK_MS, Community, MAX_DRAWINGS, MAX_REACTED_DRAWINGS, PENDING_IMAGE_MS } from "../server/community.js";
 import { relayCandidateLine, relayIceServers, sanitizeSdp, sanitizeVoicePayload } from "./ice.js";
 import { mintIceServers, turnConfigured } from "../server/turn.js";
 import { COMMUNITY_CACHE_MS, attachCommunity, clearCommunityResponseCache } from "../server/hall.js";
@@ -27,6 +29,7 @@ import { MAX_DAILY_VISITORS, STATS_CACHE_MS, Stats, attachStats, clearStatsRespo
 import { decodeStrokes, packStrokes } from "./wire.js";
 import { BID_INCREMENT_USD, SPONSOR_SLOTS, SponsorBoard, attachSponsors, cleanUrl } from "../server/sponsors.js";
 import { ADMIN_HTML, SPONSOR_HTML } from "../server/sponsorPages.js";
+import { attachClient, cacheControlFor } from "../server/static.js";
 import { ABOUT_HTML, ADS_TXT, ADSENSE_SCRIPT, PRIVACY_HTML, TERMS_HTML, attachSitePages } from "../server/sitePages.js";
 import { PROMPTS } from "./recipes.js";
 import {
@@ -1873,4 +1876,150 @@ console.log("community features ok");
   const gameSrc = await readFile(path.resolve("src/client/useGame.ts"), "utf8");
   assert.match(gameSrc, /setTimeout\(connect, 700 \+ Math\.floor\(Math\.random\(\) \* 800\)\)/);
   console.log("reconnect jitter ok");
+}
+
+{
+  assert.equal(shouldUploadCard({ role: "left", chat: true }), true);
+  assert.equal(shouldUploadCard({ role: "right", chat: true }), false);
+  assert.equal(shouldUploadCard({ role: "right" }), true);
+  assert.equal(shouldUploadCard({ role: "left" }), true);
+  const flagsSrc = await readFile(path.resolve("src/client/flags.ts"), "utf8");
+  assert.match(flagsSrc, /crossOrigin = "anonymous"/);
+  const revealSrc = await readFile(path.resolve("src/client/screens.tsx"), "utf8");
+  assert.match(revealSrc, /shouldUploadCard/);
+  assert.match(revealSrc, /CARD_FALLBACK_MS/);
+  const rewritten = rewriteHtmlAssets(
+    `<!doctype html><html><head><link rel="icon" href="/favicon.ico"><link rel="manifest" href="/site.webmanifest"><script type="module" src="/assets/index.js"></script></head><body><img src="/flags/jp.svg"></body></html>`,
+    "https://cdn.halfandhalf.art",
+  );
+  assert.match(rewritten, /https:\/\/cdn\.halfandhalf\.art\/favicon\.ico/);
+  assert.match(rewritten, /https:\/\/cdn\.halfandhalf\.art\/assets\/index\.js/);
+  assert.match(rewritten, /https:\/\/cdn\.halfandhalf\.art\/flags\/jp\.svg/);
+  assert.match(rewritten, /href="\/site\.webmanifest"/);
+  assert.match(rewritten, /window\.__HH_ASSET_BASE__="https:\/\/cdn\.halfandhalf\.art"/);
+  assert.equal(rewriteHtmlAssets(`<img src="/flags/jp.svg">`, ""), `<img src="/flags/jp.svg">`);
+  const leaderboardish = rewriteHtmlAssets(
+    `<html><head></head><script>img.src = (window.__HH_ASSET_BASE__ || "") + "/flags/jp.svg";</script></html>`,
+    "https://cdn.halfandhalf.art",
+  );
+  assert.match(leaderboardish, /window\.__HH_ASSET_BASE__="https:\/\/cdn\.halfandhalf\.art"/);
+  const manifest = rewriteManifestAssets(
+    JSON.stringify({ start_url: "/", icons: [{ src: "/favicon-48x48.png" }] }),
+    "https://cdn.halfandhalf.art",
+  );
+  assert.match(manifest, /"start_url": "\/"/);
+  assert.match(manifest, /https:\/\/cdn\.halfandhalf\.art\/favicon-48x48\.png/);
+  assert.equal(cacheControlFor("/assets/index.js"), "public, max-age=31536000, immutable");
+  assert.match(cacheControlFor("/flags/jp.svg"), /max-age=604800/);
+
+  const cardStore = new Community();
+  const opened = Date.now();
+  cardStore.openDrawing({
+    id: "late-card",
+    prompt: "a kite",
+    leftCountry: "jp",
+    rightCountry: "za",
+    human: true,
+    clientIds: ["a", "b"],
+    at: opened,
+  });
+  for (let i = 0; i < MAX_DRAWINGS; i++) {
+    const id = `filled-${i}`;
+    cardStore.openDrawing({
+      id,
+      prompt: "a filled card",
+      leftCountry: "us",
+      rightCountry: "fr",
+      human: true,
+      clientIds: [],
+      at: opened + i + 1,
+    });
+    assert.equal(cardStore.setImage(id, "data:image/jpeg;base64,abc"), "stored");
+  }
+  assert.equal(cardStore.hasImage("late-card"), false);
+  assert.equal(cardStore.setImage("late-card", "data:image/jpeg;base64,late"), "stored");
+  assert.equal(cardStore.setImage(`filled-${MAX_DRAWINGS - 1}`, "data:image/jpeg;base64,again"), "exists");
+  assert.equal(PENDING_IMAGE_MS, 120_000);
+  assert.equal(MAX_DRAWINGS, 300);
+  assert.equal(MAX_REACTED_DRAWINGS, 400);
+
+  const cardApp = express();
+  cardApp.use("/api/drawings", express.json({ limit: "256kb" }));
+  attachCommunity(cardApp, cardStore, "card-key");
+  const cardServer = createServer(cardApp);
+  await new Promise<void>((resolve) => cardServer.listen(0, "127.0.0.1", resolve));
+  const cardPort = (cardServer.address() as AddressInfo).port;
+  const cardBase = `http://127.0.0.1:${cardPort}`;
+  const keepId = `filled-${MAX_DRAWINGS - 1}`;
+  const first = await fetch(`${cardBase}/api/drawings/${keepId}/card`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ image: "data:image/jpeg;base64,dup" }),
+  });
+  assert.equal(first.status, 200);
+  const second = await fetch(`${cardBase}/api/drawings/${keepId}/card`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ image: "data:image/jpeg;base64,dup" }),
+  });
+  assert.equal(second.status, 200);
+  const stored = (await (await fetch(`${cardBase}/api/drawings/${keepId}/card`)).json()) as { stored: boolean };
+  assert.equal(stored.stored, true);
+  const missing = await fetch(`${cardBase}/api/drawings/missing/card`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ image: "data:image/jpeg;base64,nope" }),
+  });
+  assert.equal(missing.status, 400);
+  await new Promise<void>((resolve, reject) => cardServer.close((err) => (err ? reject(err) : resolve())));
+
+  const clientRoot = mkdtempSync(path.join(tmpdir(), "hh-cdn-"));
+  await writeFile(path.join(clientRoot, "index.html"), `<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head></html>`);
+  await writeFile(path.join(clientRoot, "site.webmanifest"), JSON.stringify({ start_url: "/", icons: [{ src: "/favicon-48x48.png" }] }));
+  const assetDir = path.join(clientRoot, "assets");
+  const flagDir = path.join(clientRoot, "flags");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  mkdirSync(assetDir);
+  mkdirSync(flagDir);
+  writeFileSync(path.join(assetDir, "app.js"), "console.log(1)");
+  writeFileSync(path.join(flagDir, "jp.svg"), "<svg></svg>");
+  const savedAssetBase = process.env.ASSET_BASE_URL;
+  process.env.ASSET_BASE_URL = "https://cdn.halfandhalf.art";
+  const cdnApp = express();
+  attachClient(cdnApp, clientRoot);
+  const cdnServer = createServer(cdnApp);
+  await new Promise<void>((resolve) => cdnServer.listen(0, "127.0.0.1", resolve));
+  const cdnPort = (cdnServer.address() as AddressInfo).port;
+  const cdnOrigin = `http://127.0.0.1:${cdnPort}`;
+  const flagRes = await fetch(`${cdnOrigin}/flags/jp.svg`);
+  assert.equal(flagRes.status, 200);
+  assert.equal(flagRes.headers.get("access-control-allow-origin"), "*");
+  assert.equal(flagRes.headers.get("access-control-allow-headers"), "*");
+  const preflight = await fetch(`${cdnOrigin}/assets/app.js`, {
+    method: "OPTIONS",
+    headers: { origin: "https://halfandhalf.art", "access-control-request-headers": "cf-ipcountry" },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "*");
+  assert.equal(preflight.headers.get("access-control-allow-headers"), "*");
+  assert.match(flagRes.headers.get("cache-control") ?? "", /max-age=604800/);
+  const jsRes = await fetch(`${cdnOrigin}/assets/app.js`);
+  assert.equal(jsRes.headers.get("access-control-allow-origin"), "*");
+  assert.equal(jsRes.headers.get("cache-control"), "public, max-age=31536000, immutable");
+  const indexRes = await fetch(`${cdnOrigin}/`);
+  const indexHtml = await indexRes.text();
+  assert.match(indexHtml, /https:\/\/cdn\.halfandhalf\.art\/assets\/app\.js/);
+  assert.match(indexHtml, /__HH_ASSET_BASE__/);
+  assert.equal(indexRes.headers.get("cache-control"), "no-cache");
+  const manifestRes = await fetch(`${cdnOrigin}/site.webmanifest`);
+  const manifestBody = await manifestRes.text();
+  assert.match(manifestBody, /"start_url":"\/"|"start_url": "\/"/);
+  assert.match(manifestBody, /https:\/\/cdn\.halfandhalf\.art\/favicon-48x48\.png/);
+  const healthSkip = await fetch(`${cdnOrigin}/api/health`);
+  assert.equal(healthSkip.status, 404);
+  await new Promise<void>((resolve, reject) => cdnServer.close((err) => (err ? reject(err) : resolve())));
+  if (savedAssetBase === undefined) delete process.env.ASSET_BASE_URL;
+  else process.env.ASSET_BASE_URL = savedAssetBase;
+  rmSync(clientRoot, { recursive: true, force: true });
+  console.log("cdn assets and card uploads ok");
 }

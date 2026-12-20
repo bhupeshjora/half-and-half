@@ -42,6 +42,7 @@ export function Flag({ code, className = "" }: { code: string; className?: strin
       src={src}
       alt=""
       draggable={false}
+      crossOrigin="anonymous"
       onError={() => setFailed(code)}
       className={`inline-block rounded-[3px] border border-ink/15 object-cover ${className}`}
     />
