@@ -1,7 +1,7 @@
-import type { Express, Request, Response } from "express";
+import type { Express } from "express";
 import { countryName, flagEmoji } from "../shared/countries.js";
 import { SITE_HEAD } from "./head.js";
-import { sendEncoded } from "./static.js";
+import { packText, sendEncoded, sendPacked, type Asset } from "./static.js";
 import { visitorCountry, type Stats, type StatsSnapshot } from "./stats.js";
 
 const CA = "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump";
@@ -68,11 +68,13 @@ function place(rows: BoardRow[], code: string): YouPlace {
 }
 
 let cache: { at: number; lists: LeaderboardLists } | null = null;
+const packedByCountry = new Map<string, Asset>();
 
 function listsFor(stats: Stats, at: number): LeaderboardLists {
   if (cache && at - cache.at < LEADERBOARD_CACHE_MS && at >= cache.at) return cache.lists;
   const lists = leaderboardLists(stats.snapshot(0, at));
   cache = { at, lists };
+  packedByCountry.clear();
   return lists;
 }
 
@@ -84,34 +86,40 @@ export function cachedLeaderboard(stats: Stats, at = Date.now()): LeaderboardLis
 /** Test hook so a later round is not hidden behind a warm cache. */
 export function clearLeaderboardCache(): void {
   cache = null;
+  packedByCountry.clear();
 }
 
-function sendJson(req: Request, res: Response, body: unknown): void {
-  sendEncoded(req, res, JSON.stringify(body), "application/json; charset=utf-8", "no-store");
-}
-
-export function attachLeaderboard(app: Express, stats: Stats): void {
-  app.get("/api/leaderboard", (req, res) => {
-    const at = Date.now();
-    const lists = cachedLeaderboard(stats, at);
-    const code = visitorCountry(req.headers);
-    const you =
-      code === "unknown"
-        ? null
-        : {
-            code,
-            name: countryName(code),
-            flag: flagEmoji(code),
-            today: place(lists.today, code),
-            all: place(lists.all, code),
-          };
-    sendJson(req, res, {
+function packedLeaderboard(stats: Stats, code: string, at: number): Asset {
+  const lists = cachedLeaderboard(stats, at);
+  const cached = packedByCountry.get(code);
+  if (cached) return cached;
+  const you =
+    code === "unknown"
+      ? null
+      : {
+          code,
+          name: countryName(code),
+          flag: flagEmoji(code),
+          today: place(lists.today, code),
+          all: place(lists.all, code),
+        };
+  const packed = packText(
+    JSON.stringify({
       date: lists.date,
       timezone: lists.timezone,
       today: lists.today.slice(0, TOP),
       all: lists.all.slice(0, TOP),
       you,
-    });
+    }),
+    "application/json; charset=utf-8",
+  );
+  packedByCountry.set(code, packed);
+  return packed;
+}
+
+export function attachLeaderboard(app: Express, stats: Stats): void {
+  app.get("/api/leaderboard", (req, res) => {
+    sendPacked(req, res, packedLeaderboard(stats, visitorCountry(req.headers), Date.now()), "no-store");
   });
 
   app.get("/leaderboard", (req, res) => {

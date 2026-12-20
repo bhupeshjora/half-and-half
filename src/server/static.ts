@@ -4,7 +4,7 @@ import path from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import type { Express, Request, Response } from "express";
 
-type Asset = {
+export type Asset = {
   raw: Buffer;
   br?: Buffer;
   gzip?: Buffer;
@@ -32,11 +32,16 @@ function etag(body: Buffer): string {
   return `"${createHash("sha1").update(body).digest("hex").slice(0, 16)}"`;
 }
 
+function compressBrotli(body: Buffer): Buffer {
+  return brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 8 } });
+}
+
+function compressGzip(body: Buffer): Buffer {
+  return gzipSync(body, { level: 6 });
+}
+
 function compress(body: Buffer): { br: Buffer; gzip: Buffer } {
-  return {
-    br: brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 8 } }),
-    gzip: gzipSync(body, { level: 6 }),
-  };
+  return { br: compressBrotli(body), gzip: compressGzip(body) };
 }
 
 export function loadClient(root: string): Map<string, Asset> {
@@ -74,7 +79,16 @@ function accepts(req: Request, coding: string): boolean {
 }
 
 function sendBuffer(req: Request, res: Response, asset: Pick<Asset, "raw" | "br" | "gzip" | "etag">, type: string, cacheControl: string): void {
-  const encoded = asset.br && accepts(req, "br") ? "br" : asset.gzip && accepts(req, "gzip") ? "gzip" : "";
+  // Compress only the encoding this client asked for. Doing brotli and gzip on
+  // every unique JSON body burned CPU while thousands of players were online.
+  let encoded = "";
+  if (accepts(req, "br")) {
+    asset.br ??= compressBrotli(asset.raw);
+    encoded = "br";
+  } else if (accepts(req, "gzip")) {
+    asset.gzip ??= compressGzip(asset.raw);
+    encoded = "gzip";
+  }
   const body = encoded === "br" ? asset.br! : encoded === "gzip" ? asset.gzip! : asset.raw;
   res.setHeader("ETag", asset.etag);
   res.setHeader("Cache-Control", cacheControl);
@@ -98,16 +112,46 @@ function sendBuffer(req: Request, res: Response, asset: Pick<Asset, "raw" | "br"
 
 const textCache = new Map<string, Asset>();
 
+/** Reuse a packed body while the text stays the same. Compression happens on first send. */
+export function packText(body: string, type: string): Asset {
+  const raw = Buffer.from(body);
+  return { raw, etag: etag(raw), type };
+}
+
+export function sendPacked(req: Request, res: Response, asset: Asset, cacheControl: string): void {
+  sendBuffer(req, res, asset, asset.type, cacheControl);
+}
+
 /** Compress a string once and reuse the bytes while the text stays the same. */
 export function sendEncoded(req: Request, res: Response, body: string, type: string, cacheControl: string): void {
   let asset = textCache.get(body);
   if (!asset) {
-    const raw = Buffer.from(body);
-    asset = { raw, ...compress(raw), etag: etag(raw), type };
+    asset = packText(body, type);
     if (textCache.size > 24) textCache.clear();
     textCache.set(body, asset);
   }
   sendBuffer(req, res, asset, type, cacheControl);
+}
+
+/** Short-lived packed response. Live counters stay fresh enough for the public pages. */
+export class TimedPacked {
+  private at = 0;
+  private packed: Asset | null = null;
+
+  constructor(private readonly ttlMs: number) {}
+
+  get(now: number, build: () => { body: string; type: string }): Asset {
+    if (this.packed && now >= this.at && now - this.at < this.ttlMs) return this.packed;
+    const next = build();
+    this.packed = packText(next.body, next.type);
+    this.at = now;
+    return this.packed;
+  }
+
+  clear(): void {
+    this.packed = null;
+    this.at = 0;
+  }
 }
 
 export function attachClient(app: Express, root: string): void {

@@ -219,7 +219,7 @@ export function useGame() {
           return;
         }
         if (name === "invite") setPhase({ name: "landing" });
-        retry = window.setTimeout(connect, 700);
+        retry = window.setTimeout(connect, 700 + Math.floor(Math.random() * 800));
       };
     };
 

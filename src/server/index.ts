@@ -9,9 +9,9 @@ import { adminAuthorized, attachSponsors, SponsorBoard } from "./sponsors.js";
 import { attachLeaderboard } from "./leaderboard.js";
 import { attachSitePages } from "./sitePages.js";
 import { attachClient } from "./static.js";
-import { attachStats, isHtmlVisit, Stats, visitorCountry } from "./stats.js";
+import { attachStats, clearStatsResponseCache, isHtmlVisit, Stats, visitorCountry } from "./stats.js";
 import { Community } from "./community.js";
-import { attachCommunity } from "./hall.js";
+import { attachCommunity, clearCommunityResponseCache } from "./hall.js";
 import { attachVoice, turnConfigured } from "./turn.js";
 
 const port = Number(process.env.PORT) || 3000;
@@ -99,6 +99,8 @@ app.post(
     }
     void stats.flush();
     void community.flush();
+    clearStatsResponseCache();
+    clearCommunityResponseCache();
     res.setHeader("Cache-Control", "no-store");
     res.json({ ok: true, stats: stats.snapshot(hub.online) });
   },
