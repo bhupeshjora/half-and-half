@@ -536,10 +536,28 @@ console.log("malformed ws ok");
   assert.equal(new Set(rebuilt.map((stroke) => stroke.color)).size <= MAX_INK_COLORS, true);
   assert.ok(decodeStrokes(rebuilt));
   const rebuiltStats = measurePlayerInk(rebuilt);
-  assert.ok(rebuiltStats.painted >= 0.3, `rebuilt paint ${rebuiltStats.painted}`);
-  assert.ok(rebuiltStats.fat >= 10, `rebuilt fat ${rebuiltStats.fat}`);
+  assert.ok(rebuiltStats.painted >= 0.15, `rebuilt paint ${rebuiltStats.painted}`);
+  assert.ok(rebuiltStats.fat >= 14, `rebuilt fat ${rebuiltStats.fat}`);
   assert.equal(looksLikeRebuiltPhoto(rebuilt), true);
   assert.equal(playerInkAllowed(rebuilt), false);
+
+  const twoColor: Stroke[] = [];
+  for (let y = 0; y < 30; y++) {
+    for (let x = 0; x < 10; x++) {
+      twoColor.push({
+        id: `t${x}-${y}`,
+        color: (x + y) % 2 === 0 ? INK_COLORS[0] : INK_COLORS[1],
+        size: 0.056,
+        eraser: false,
+        points: [
+          { x: x / 10 + 0.005, y: (y + 0.5) / 30 },
+          { x: (x + 1) / 10 - 0.005, y: (y + 0.5) / 30 },
+        ],
+      });
+    }
+  }
+  assert.equal(looksLikeRebuiltPhoto(twoColor), true);
+  assert.equal(playerInkAllowed(twoColor), false);
 
   const filledDetails: Stroke[] = [
     fullFill,

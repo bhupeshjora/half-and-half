@@ -7,18 +7,17 @@ export const GUARD_H = 90;
 const PAPER_ALPHA = 28;
 const REGION_TOL = 16;
 const FAT_AREA = 6;
+/** A full-half 2-color trace still fills the canvas. */
+export const PHOTO_FULL_PAINT_MIN = 0.85;
+export const PHOTO_FULL_COLOR_MIN = 2;
+export const PHOTO_FULL_FAT_MIN = 14;
 /**
- * Smaller copies of the reported photo still cover about 0.31 of the half.
- * Player line drawings stay below this; a fill is allowed by the region test.
+ * A 40% copy of the photo covers about 0.17 of the half and still forms
+ * many chunky regions. Ordinary sketches stay below this region count.
  */
-export const PHOTO_PAINT_MIN = 0.3;
-/** A 4-color rebuild still uses four inks. One- and two-color fills do not. */
-export const PHOTO_COLOR_MIN = 4;
-/**
- * Chunky color regions, not thin stroke fragments. A filled background with
- * ordinary details stays under this; the 4-color photo does not.
- */
-export const PHOTO_FAT_MIN = 10;
+export const PHOTO_COPY_PAINT_MIN = 0.15;
+export const PHOTO_COPY_COLOR_MIN = 4;
+export const PHOTO_COPY_FAT_MIN = 36;
 
 const pixels = new Uint8ClampedArray(GUARD_W * GUARD_H * 4);
 const seen = new Uint8Array(GUARD_W * GUARD_H);
@@ -184,10 +183,14 @@ export function measurePlayerInk(strokes: Stroke[]): { painted: number; fat: num
 }
 
 /**
- * True when player ink paints a photo-like half: enough of the canvas is
- * covered, several inks are used, and the paint forms many chunky regions.
+ * True when player ink paints a photo-like half. A nearly full canvas with
+ * two or more inks and many chunky regions catches 2- and 3-color traces.
+ * A smaller copy is caught by a lower coverage floor and a higher region count.
  */
 export function looksLikeRebuiltPhoto(strokes: Stroke[]): boolean {
   const stats = measurePlayerInk(strokes);
-  return stats.painted >= PHOTO_PAINT_MIN && stats.colors >= PHOTO_COLOR_MIN && stats.fat >= PHOTO_FAT_MIN;
+  if (stats.painted >= PHOTO_FULL_PAINT_MIN && stats.colors >= PHOTO_FULL_COLOR_MIN && stats.fat >= PHOTO_FULL_FAT_MIN) {
+    return true;
+  }
+  return stats.painted >= PHOTO_COPY_PAINT_MIN && stats.colors >= PHOTO_COPY_COLOR_MIN && stats.fat >= PHOTO_COPY_FAT_MIN;
 }
