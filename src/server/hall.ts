@@ -1,5 +1,7 @@
 import type { Express } from "express";
+import { assetUrl } from "../shared/assets.js";
 import { countryName } from "../shared/countries.js";
+import { htmlForClient, serverAssetBase } from "./assets.js";
 import { adminAuthorized } from "./sponsors.js";
 import type { Community } from "./community.js";
 import { sendPacked, TimedPacked } from "./static.js";
@@ -18,7 +20,7 @@ function flag(code: string): string {
   const safe = code.toLowerCase().replace(/[^a-z]/g, "").slice(0, 2);
   const name = countryName(code) || code;
   if (!safe) return name;
-  return `<img src="/flags/${safe}.svg" alt="" width="20" height="14">${name}`;
+  return `<img src="${assetUrl(serverAssetBase(), `/flags/${safe}.svg`)}" alt="" width="20" height="14">${name}`;
 }
 
 export function attachCommunity(app: Express, community: Community, adminKey: string | undefined): void {
@@ -80,14 +82,20 @@ export function attachCommunity(app: Express, community: Community, adminKey: st
     );
   });
 
+  app.get("/api/drawings/:id/card", (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ stored: community.hasImage(req.params.id) });
+  });
+
   app.post("/api/drawings/:id/card", (req, res) => {
     const image = typeof req.body?.image === "string" ? req.body.image : "";
-    if (!community.setImage(req.params.id, image)) {
+    const result = community.setImage(req.params.id, image);
+    if (result === "rejected") {
       res.status(400).json({ error: "Card not stored." });
       return;
     }
-    clearPublicCache();
-    res.json({ ok: true });
+    if (result === "stored") clearPublicCache();
+    res.json({ ok: true, stored: true });
   });
 
   app.post("/api/reports", (req, res) => {
@@ -145,7 +153,7 @@ export function attachCommunity(app: Express, community: Community, adminKey: st
     sendPacked(
       req,
       res,
-      hallPage.get(Date.now(), () => ({ body: hallHtml(community), type: HTML_TYPE })),
+      hallPage.get(Date.now(), () => ({ body: htmlForClient(hallHtml(community)), type: HTML_TYPE })),
       "no-store",
     );
   });

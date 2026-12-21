@@ -36,7 +36,17 @@ export function isHallCardImage(image: string): boolean {
   );
 }
 const MAX_HALL = 120;
-const MAX_DRAWINGS = 300;
+/** Drawings that already have a card image. Caps community.json near its current size. */
+export const MAX_DRAWINGS = 300;
+/** Extra imaged rows kept when they already have reactions, so a late card can still score. */
+export const MAX_REACTED_DRAWINGS = 400;
+/**
+ * Empty-image drawings stay around long enough for a slow card upload.
+ * They are tiny next to a stored JPEG, so peak traffic cannot roll a reveal
+ * off the list in a few seconds.
+ */
+export const PENDING_IMAGE_MS = 120_000;
+export const MAX_PENDING_DRAWINGS = 600;
 const MAX_REPORTS = 400;
 const REPORTS_PER_HOUR = 8;
 const HIDE_AT = 3;
@@ -250,7 +260,8 @@ export class Community {
     this.hall = next.hall.slice(0, MAX_HALL);
     this.winners = next.winners.slice(0, 400);
     this.hour = next.hour;
-    this.drawings = next.drawings.slice(0, MAX_DRAWINGS);
+    this.drawings = next.drawings;
+    this.pruneDrawings();
     this.reports = next.reports.slice(0, MAX_REPORTS);
     this.finalized = new Set(this.hall.map((entry) => entry.day));
     this.dirty = true;
@@ -264,6 +275,7 @@ export class Community {
     }
     const past = new Set(this.drawings.map((row) => utcDayKey(row.createdAt)).filter((key) => key < day));
     for (const key of past) this.sealHall(key);
+    this.pruneDrawings(at);
   }
 
   noteDrawings(countries: readonly string[], at = Date.now()): void {
@@ -303,20 +315,52 @@ export class Community {
       image: "",
       hidden: false,
     });
-    this.drawings = this.drawings.slice(0, MAX_DRAWINGS);
+    this.pruneDrawings(input.at ?? Date.now());
     this.dirty = true;
   }
 
-  setImage(id: string, image: string): boolean {
+  hasImage(id: string): boolean {
     const row = this.drawings.find((item) => item.id === id);
-    if (!row || row.image || !isHallCardImage(image)) {
-      return false;
+    return Boolean(row?.image);
+  }
+
+  setImage(id: string, image: string): "stored" | "exists" | "rejected" {
+    const row = this.drawings.find((item) => item.id === id);
+    if (!row) return "rejected";
+    if (row.image) return "exists";
+    if (!isHallCardImage(image)) {
+      return "rejected";
     }
     row.image = image;
     const fame = this.hall.find((item) => item.id === id);
     if (fame && !fame.image) fame.image = image;
+    this.pruneDrawings();
     this.dirty = true;
-    return true;
+    return "stored";
+  }
+
+  /**
+   * Keep every recent card image up to MAX_DRAWINGS, and keep empty drawings
+   * until a late upload can still land. Pending rows have no JPEG payload.
+   */
+  private pruneDrawings(now = Date.now()): void {
+    const kept: DrawingRecord[] = [];
+    let imaged = 0;
+    let pending = 0;
+    for (const row of this.drawings) {
+      if (row.image) {
+        const reacted = scoreOf(row) > 0;
+        if (imaged >= MAX_DRAWINGS && !(reacted && imaged < MAX_REACTED_DRAWINGS)) continue;
+        kept.push(row);
+        imaged += 1;
+        continue;
+      }
+      const reacted = scoreOf(row) > 0;
+      if ((!reacted && now - row.createdAt > PENDING_IMAGE_MS) || pending >= MAX_PENDING_DRAWINGS) continue;
+      kept.push(row);
+      pending += 1;
+    }
+    this.drawings = kept;
   }
 
   react(drawingId: string, clientId: string, emoji: string): void {

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { assetUrl } from "../shared/assets";
+import { clientAssetBase } from "./flags";
 import { Flag } from "./FlagMark";
 import { FooterOpenCredit, useFooterCredit } from "./liveSponsors";
 
@@ -22,6 +24,51 @@ async function copyText(value: string): Promise<void> {
     document.execCommand("copy");
     field.remove();
   }
+}
+
+export const COFFEE_URL = "https://buymeacoffee.com/dharanshi";
+
+/** Landing-page mug that opens the Buy Me a Coffee page. */
+export function CoffeeMugButton() {
+  return (
+    <a
+      href={COFFEE_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Buy me a coffee"
+      data-testid="coffee-mug"
+      className="mt-3 inline-flex items-center gap-2 rounded-[1.35rem] border-2 border-ink bg-card px-3 py-1.5 text-ink shadow-[3px_3px_0_#1a120b] hover:bg-white"
+    >
+      <CoffeeMugMark />
+      <span className="pr-1 text-sm font-semibold">Buy me a coffee</span>
+    </a>
+  );
+}
+
+function CoffeeMugMark() {
+  return (
+    <svg viewBox="0 0 48 48" aria-hidden="true" className="h-10 w-10 shrink-0">
+      <path d="M16 8c.4 2.4-.8 3.6-.8 5.4 0 1.5 1 2.4 1 2.4" fill="none" stroke="#e23a2b" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M23 7.2c.5 2.6-.9 3.8-.9 5.7 0 1.6 1.1 2.6 1.1 2.6" fill="none" stroke="#e23a2b" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M30 8c.4 2.4-.8 3.6-.8 5.4 0 1.5 1 2.4 1 2.4" fill="none" stroke="#e23a2b" strokeWidth="1.8" strokeLinecap="round" />
+      <path
+        d="M11 18.5h22.5c.8 0 1.5.7 1.5 1.5v11.2c0 5.2-4.4 9.3-10.2 9.3h-5.1C13.9 40.5 9.5 36.4 9.5 31.2V20c0-.8.7-1.5 1.5-1.5Z"
+        fill="#fffdf8"
+        stroke="#1a120b"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      <path d="M12.2 22.2h20.1v3.1c0 1.3-4.2 2.4-10 2.4s-10.1-1.1-10.1-2.4v-3.1Z" fill="#c9844a" />
+      <path
+        d="M35 21.2h3.1c3.3 0 5.9 2.5 5.9 5.7s-2.6 5.7-5.9 5.7H35"
+        fill="none"
+        stroke="#1a120b"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      <path d="M14.5 41.6h15.2" fill="none" stroke="#1a120b" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
 }
 
 export function QuietFooter({
@@ -205,7 +252,7 @@ export const CONTRACT_FOOTER = `$HALF CA: ${TOKEN_CA}`;
 function TokenMark({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
     <img
-      src="/half-logo-token.png"
+      src={assetUrl(clientAssetBase(), "/half-logo-token.png")}
       alt=""
       draggable={false}
       className={`${className} shrink-0 object-contain`}

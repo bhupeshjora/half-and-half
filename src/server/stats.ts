@@ -5,6 +5,7 @@ import path from "node:path";
 import type { Express } from "express";
 import { countryName, flagEmoji, normalizeCountry } from "../shared/countries.js";
 import { SITE_HEAD } from "./head.js";
+import { htmlForClient } from "./assets.js";
 import { sendEncoded, sendPacked, TimedPacked } from "./static.js";
 
 /** Nepal has no daylight saving, so Asia/Kathmandu is a fixed UTC+5:45 offset. */
@@ -764,6 +765,6 @@ export function attachStats(app: Express, stats: Stats, online: () => number): v
     sendPacked(req, res, packed, "no-store");
   });
   app.get("/stats", (req, res) => {
-    sendEncoded(req, res, STATS_HTML, "text/html; charset=utf-8", "no-store");
+    sendEncoded(req, res, htmlForClient(STATS_HTML), "text/html; charset=utf-8", "no-store");
   });
 }

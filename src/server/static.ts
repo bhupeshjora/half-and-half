@@ -3,6 +3,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import type { Express, Request, Response } from "express";
+import { isCdnAssetPath } from "../shared/assets.js";
+import { htmlForClient, manifestForClient, serverAssetBase } from "./assets.js";
 
 export type Asset = {
   raw: Buffer;
@@ -66,10 +68,21 @@ export function loadClient(root: string): Map<string, Asset> {
 
 export function cacheControlFor(urlPath: string): string {
   if (urlPath.startsWith("/assets/")) return "public, max-age=31536000, immutable";
+  if (urlPath.startsWith("/flags/")) return "public, max-age=604800, stale-while-revalidate=86400";
   if (urlPath.startsWith("/sponsor-previews/") || urlPath.endsWith(".png") || urlPath.endsWith(".ico") || urlPath.endsWith(".svg")) {
     return "public, max-age=86400";
   }
+  if (urlPath === "/site.webmanifest") return "public, max-age=300";
   return "no-cache";
+}
+
+/** Public static files are loaded from the page origin and from the CDN subdomain. */
+export function applyStaticCors(res: Response, urlPath: string): void {
+  if (!isCdnAssetPath(urlPath) && urlPath !== "/site.webmanifest") return;
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "*");
+  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
 }
 
 function accepts(req: Request, coding: string): boolean {
@@ -78,7 +91,15 @@ function accepts(req: Request, coding: string): boolean {
   return value.split(",").some((part) => part.trim().startsWith(coding));
 }
 
-function sendBuffer(req: Request, res: Response, asset: Pick<Asset, "raw" | "br" | "gzip" | "etag">, type: string, cacheControl: string): void {
+function sendBuffer(
+  req: Request,
+  res: Response,
+  asset: Pick<Asset, "raw" | "br" | "gzip" | "etag">,
+  type: string,
+  cacheControl: string,
+  urlPath = "",
+): void {
+  applyStaticCors(res, urlPath);
   // Compress only the encoding this client asked for. Doing brotli and gzip on
   // every unique JSON body burned CPU while thousands of players were online.
   let encoded = "";
@@ -154,15 +175,40 @@ export class TimedPacked {
   }
 }
 
+function packedHtml(html: string): Asset {
+  return packText(htmlForClient(html), "text/html; charset=utf-8");
+}
+
 export function attachClient(app: Express, root: string): void {
   const assets = loadClient(root);
-  const index = assets.get("/index.html");
+  const rawIndex = assets.get("/index.html");
+  const index = rawIndex ? packedHtml(rawIndex.raw.toString("utf8")) : undefined;
+  const rawManifest = assets.get("/site.webmanifest");
+  const manifest =
+    rawManifest && serverAssetBase()
+      ? packText(manifestForClient(rawManifest.raw.toString("utf8")), rawManifest.type)
+      : rawManifest;
   app.use((req, res, next) => {
-    if (req.method !== "GET" && req.method !== "HEAD") return next();
     if (req.path.startsWith("/api") || req.path.startsWith("/ws")) return next();
+    if (req.method === "OPTIONS") {
+      if (!isCdnAssetPath(req.path) && req.path !== "/site.webmanifest") return next();
+      applyStaticCors(res, req.path);
+      res.statusCode = 204;
+      res.end();
+      return;
+    }
+    if (req.method !== "GET" && req.method !== "HEAD") return next();
+    if (req.path === "/site.webmanifest" && manifest) {
+      sendBuffer(req, res, manifest, manifest.type, cacheControlFor(req.path), req.path);
+      return;
+    }
     const asset = assets.get(req.path);
-    if (asset) {
-      sendBuffer(req, res, asset, asset.type, cacheControlFor(req.path));
+    if (asset && req.path !== "/index.html") {
+      sendBuffer(req, res, asset, asset.type, cacheControlFor(req.path), req.path);
+      return;
+    }
+    if (req.path === "/index.html" && index) {
+      sendBuffer(req, res, index, index.type, "no-cache");
       return;
     }
     if (!index || req.path.includes(".")) {

@@ -32,6 +32,18 @@ The server listens on `PORT` (default `3000`) and serves the built site and the 
 | `PORT` | `3000` | HTTP and WebSocket port |
 | `MATCH_TIMEOUT_MS` | `420` | How long to wait for a human before a ghost artist joins |
 | `ROUND_MS` | `20000` | Drawing time |
+| `ASSET_BASE_URL` | unset | Optional CDN origin for static files, for example `https://cdn.halfandhalf.art`. Leave unset for same-origin `/assets`, `/flags`, and icons. API calls and `/ws` always stay on the page host. |
+
+### Static files on a CDN subdomain
+
+The apex host `halfandhalf.art` has to keep serving HTML, `/api/*`, and `wss://halfandhalf.art/ws`. hashed JS/CSS, flags, and icons can be cached on a separate hostname:
+
+1. Point `cdn.halfandhalf.art` at the same Render service (CNAME to the `onrender.com` host) and proxy it through Cloudflare.
+2. Add a Cloudflare cache rule for `cdn.halfandhalf.art` covering `/assets/*`, `/flags/*`, favicons, and other static images. Do not cache `/`, `/api/*`, or `/ws`.
+3. Set the Render runtime env var `ASSET_BASE_URL=https://cdn.halfandhalf.art` and restart. The Docker image does not need a rebuild: the server rewrites HTML at boot and injects the origin for flag URLs.
+4. Leave `halfandhalf.art` DNS as it is. `site.webmanifest` stays on the apex so `start_url` remains the app. Open Graph images stay on `https://halfandhalf.art/...`.
+
+The CDN responses send `Access-Control-Allow-Origin: *` so module scripts, fonts, and canvas flag draws work from `https://halfandhalf.art`.
 
 Rooms live in memory. Run a single instance so two players always hit the same process.
 
