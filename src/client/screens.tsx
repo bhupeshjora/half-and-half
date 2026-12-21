@@ -10,7 +10,7 @@ import { Flag, Logo, OnlineDot } from "./FlagMark";
 import { loadFlag } from "./flags";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
 import { BrandRail, FeaturedOpenRibbon, LandingPill, LandingSponsorSlot, RevealSponsor, SHOW_SPONSOR_PLACEMENTS, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
-import { CaStrip, QuietFooter } from "./Support";
+import { CaStrip, CoffeeMugButton, QuietFooter } from "./Support";
 import { PromptLangChip } from "./i18n/PromptLangChip";
 import { usePromptText } from "./i18n/usePromptText";
 import { FollowPrompt, FollowXButton, XHeaderLink, XLogo } from "./xFollow";
@@ -293,6 +293,7 @@ export function Landing({
               {notice}
             </p>
           )}
+          <CoffeeMugButton />
           <LandingPodium />
           <a href="/hall-of-fame" data-testid="hall-link" className="mt-3 text-sm font-semibold text-ink">
             Hall of Fame →

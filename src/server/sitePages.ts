@@ -57,7 +57,6 @@ ${ADSENSE_SCRIPT}
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
     <a href="https://t.me/halfandhalfupdates">Telegram</a>
-    <a href="https://buymeacoffee.com/dharanshi" target="_blank" rel="noopener noreferrer">Buy me a coffee</a>
   </footer>
 </main>
 </body>
