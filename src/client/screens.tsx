@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { countryName } from "../shared/countries";
+import { formatCount } from "../shared/format";
 import { BRUSH_SIZES, COMMENT_LIMIT, HALF_ASPECT, INK_COLORS, REACTIONS, type Stroke } from "../shared/types";
 import { CARD_H, CARD_W, FRAME_H, FRAME_W, cardDataUrl, cardFile, downloadCard, paintFrame, xIntent, type CardData } from "./card";
 import { BattleStrip, ReportButton, StreakMark, StreakNote } from "./extras";
@@ -31,7 +32,7 @@ function TickDrawings({ value }: { value: number }) {
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
-    const label = (n: number) => `${n} ${n === 1 ? "drawing" : "drawings"}`;
+    const label = (n: number) => `${formatCount(n)} ${n === 1 ? "drawing" : "drawings"}`;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (from.current == null || reduce) {
       from.current = value;
