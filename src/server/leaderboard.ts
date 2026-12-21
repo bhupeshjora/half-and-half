@@ -257,7 +257,8 @@ ${SITE_HEAD}
   }
   document.getElementById("tab-today").onclick = function () { setTab("today"); };
   document.getElementById("tab-all").onclick = function () { setTab("all"); };
-  function people(n) { return n + (n === 1 ? " player" : " players"); }
+  function commas(n) { return String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ","); }
+  function people(n) { return commas(n) + (n === 1 ? " player" : " players"); }
   function paintFlag(el, code) {
     var key = String(code || "").toUpperCase();
     if (el.getAttribute("data-flag") === key) return;
@@ -284,7 +285,7 @@ ${SITE_HEAD}
       return;
     }
     youEl.hidden = false;
-    var suffix = !place ? " — no drawings yet" : " #" + place.rank + " · " + place.drawings + " drawings";
+    var suffix = !place ? " — no drawings yet" : " #" + place.rank + " · " + commas(place.drawings) + " drawings";
     var mark = youEl.querySelector(".flag");
     if (!mark || youEl.getAttribute("data-you") !== you.code) {
       youEl.setAttribute("data-you", you.code);
@@ -414,7 +415,7 @@ ${SITE_HEAD}
       }
       var pod = cell("pod", row);
       if (row.rank === 1) pod.classList.add("first");
-      applyCount(pod.querySelector(".draw"), "pod-draw-" + row.code, row.drawings, function (n) { return String(n); }, animate);
+      applyCount(pod.querySelector(".draw"), "pod-draw-" + row.code, row.drawings, commas, animate);
       applyCount(pod.querySelector(".meta"), "pod-play-" + row.code, row.players, people, animate);
       pods.push(pod);
     });
@@ -423,7 +424,7 @@ ${SITE_HEAD}
       var item = cell(row.code, row);
       item.className = "row" + (data.you && data.you.code === row.code ? " mine" : "");
       item.querySelector(".rank").textContent = String(row.rank);
-      applyCount(item.querySelector(".draw"), "row-draw-" + row.code, row.drawings, function (n) { return String(n); }, animate);
+      applyCount(item.querySelector(".draw"), "row-draw-" + row.code, row.drawings, commas, animate);
       applyCount(item.querySelector(".meta"), "row-play-" + row.code, row.players, people, animate);
       return item;
     });
