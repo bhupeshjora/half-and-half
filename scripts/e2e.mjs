@@ -717,20 +717,59 @@ async function runSitePages(browser) {
     for (const needle of needles) {
       if (!html.includes(needle)) throw new Error(`${path} missing ${needle}`);
     }
+    if (html.includes("https://buymeacoffee.com/dharanshi") || html.includes("Buy me a coffee")) {
+      throw new Error(`${path} still has a Buy Me a Coffee footer link`);
+    }
   }
 
   const context = await browser.newContext({ viewport: { width: 360, height: 640 } });
   const page = await context.newPage();
   await page.goto(BASE);
   await page.getByTestId("about-link").waitFor();
-  const hrefs = await page.evaluate(() => ({
-    about: document.querySelector("[data-testid=about-link]")?.getAttribute("href"),
-    privacy: document.querySelector("[data-testid=privacy-link]")?.getAttribute("href"),
-    terms: document.querySelector("[data-testid=terms-link]")?.getAttribute("href"),
-    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  }));
+  await page.getByTestId("coffee-mug").waitFor();
+  const hrefs = await page.evaluate(() => {
+    const coffee = document.querySelector("[data-testid=coffee-mug]");
+    const mug = coffee?.querySelector("svg");
+    return {
+      about: document.querySelector("[data-testid=about-link]")?.getAttribute("href"),
+      privacy: document.querySelector("[data-testid=privacy-link]")?.getAttribute("href"),
+      terms: document.querySelector("[data-testid=terms-link]")?.getAttribute("href"),
+      coffee: coffee?.getAttribute("href"),
+      coffeeTarget: coffee?.getAttribute("target"),
+      coffeeRel: coffee?.getAttribute("rel"),
+      coffeeName: coffee?.getAttribute("aria-label"),
+      coffeeVisible: coffee ? coffee.getClientRects().length > 0 : false,
+      coffeeHasMug: Boolean(mug),
+      footerCoffee: Boolean(document.querySelector("[data-testid=coffee-link]")),
+      footerCoffeeText: document.querySelector("footer")?.textContent?.includes("Buy me a coffee") ?? false,
+      donate: Boolean(document.querySelector("[data-testid=donate]")),
+      overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
   if (hrefs.about !== "/about" || hrefs.privacy !== "/privacy" || hrefs.terms !== "/terms") {
     throw new Error(`footer hrefs ${JSON.stringify(hrefs)}`);
+  }
+  if (
+    hrefs.coffee !== "https://buymeacoffee.com/dharanshi" ||
+    hrefs.coffeeTarget !== "_blank" ||
+    hrefs.coffeeRel !== "noopener noreferrer" ||
+    hrefs.coffeeName !== "Buy me a coffee" ||
+    !hrefs.coffeeVisible ||
+    !hrefs.coffeeHasMug ||
+    hrefs.footerCoffee ||
+    hrefs.footerCoffeeText ||
+    !hrefs.donate
+  ) {
+    throw new Error(`coffee mug ${JSON.stringify(hrefs)}`);
+  }
+  const coffeeBox = await page.getByTestId("coffee-mug").boundingBox();
+  const startBox = await page.getByTestId("start").boundingBox();
+  const friendBox = await page.getByTestId("friend").boundingBox();
+  const boardBox = await page.getByTestId("leaderboard-link").boundingBox();
+  if (!coffeeBox || !startBox || !friendBox || !boardBox) throw new Error("landing coffee mug layout missing");
+  const overlaps = (a, b) => !(a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5 || a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5);
+  if (overlaps(coffeeBox, startBox) || overlaps(coffeeBox, friendBox) || overlaps(coffeeBox, boardBox)) {
+    throw new Error("coffee mug covers a play control or the leaderboard");
   }
   if (hrefs.overflowX > 1) throw new Error(`footer horizontal overflow ${hrefs.overflowX}`);
   await page.getByTestId("about-link").click();
