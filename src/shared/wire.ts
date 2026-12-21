@@ -1,3 +1,4 @@
+import { looksLikeRebuiltPhoto } from "./photoInk.js";
 import { INK_COLORS, MAX_FILLS, type Stroke } from "./types.js";
 
 /** Coordinates travel as integers on a 0…10000 grid. 1 unit is 0.01% of the half. */
@@ -6,8 +7,9 @@ const SIZE_SCALE = 1_000;
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 /**
- * A half may use the 15 palette inks plus custom-picker colors, but not a
- * photograph's worth of distinct hex values. Bot recipes stay well under this.
+ * Cheap prefilter only. A 16- or 32-color quantization of the reported photo
+ * is still a photograph, so player ink is also checked after rasterizing.
+ * Bot recipes stay well under this.
  */
 export const MAX_INK_COLORS = 32;
 /**
@@ -164,5 +166,6 @@ export function playerInkAllowed(strokes: Stroke[]): boolean {
     if (stroke.kind === "fill") continue;
     if (stroke.size < MIN_PLAYER_BRUSH) return false;
   }
+  if (looksLikeRebuiltPhoto(strokes)) return false;
   return true;
 }

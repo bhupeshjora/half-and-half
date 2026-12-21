@@ -13,7 +13,7 @@ import { flagLabel, flagSrc } from "../client/flags.js";
 import { applyRedo, applyUndo } from "../client/history.js";
 import { filterPromptLangs, PROMPT_LANGS, resolvePromptLang } from "../client/i18n/promptLang.js";
 import { detectCountry } from "../server/country.js";
-import { COMMUNITY_SAVE_MS, COMMUNITY_TICK_MS, Community, isHallJpeg } from "../server/community.js";
+import { COMMUNITY_SAVE_MS, COMMUNITY_TICK_MS, Community, isHallCardImage } from "../server/community.js";
 import { relayCandidateLine, relayIceServers, sanitizeSdp, sanitizeVoicePayload } from "./ice.js";
 import { mintIceServers, turnConfigured } from "../server/turn.js";
 import { COMMUNITY_CACHE_MS, attachCommunity, clearCommunityResponseCache } from "../server/hall.js";
@@ -41,6 +41,7 @@ import {
 import { botStrokes } from "./doodles.js";
 import { cleanComment } from "./comment.js";
 import { floodFillRGBA } from "./fill.js";
+import { inkCoverage, looksLikeRebuiltPhoto, rasterPlayerInk } from "./photoInk.js";
 import { COMMENT_LIMIT, HALF_ASPECT, INK_COLORS, MAX_FILLS, REACTIONS, ROUND_MS, type Role, type ServerMessage, type Stroke } from "./types.js";
 
 function coverage(strokes: Stroke[]) {
@@ -71,6 +72,9 @@ for (const prompt of PROMPTS) {
     const packed = decodeStrokes(packStrokes(strokes));
     if (!packed || packed.length !== strokes.length) {
       failures.push(`${prompt} [${role}] bot ink failed to round-trip`);
+    }
+    if (looksLikeRebuiltPhoto(strokes)) {
+      failures.push(`${prompt} [${role}] bot ink looked like a rebuilt photo`);
     }
   }
 }
@@ -502,6 +506,38 @@ console.log("malformed ws ok");
   assert.equal(decodeStrokes([hairline])?.[0]?.size, 0.004);
   assert.equal(playerInkAllowed([hairline]), false);
 
+  const fullFill: Stroke = {
+    id: "full",
+    kind: "fill",
+    color: INK_COLORS[1],
+    size: 0,
+    eraser: false,
+    points: [{ x: 0.5, y: 0.5 }],
+  };
+  assert.equal(playerInkAllowed([fullFill]), true);
+  assert.equal(looksLikeRebuiltPhoto([fullFill]), false);
+
+  const rebuilt: Stroke[] = [];
+  for (let y = 0; y < 20; y++) {
+    for (let x = 0; x < 20; x++) {
+      rebuilt.push({
+        id: `p${x}-${y}`,
+        color: INK_COLORS[(x + y) % 8] ?? INK_COLORS[0],
+        size: 0.08,
+        eraser: false,
+        points: [{ x: (x + 0.5) / 20, y: (y + 0.5) / 20 }],
+      });
+    }
+  }
+  assert.ok(rebuilt.length <= 400);
+  assert.equal(new Set(rebuilt.map((stroke) => stroke.color)).size <= MAX_INK_COLORS, true);
+  assert.ok(decodeStrokes(rebuilt));
+  const rebuiltStats = inkCoverage(rasterPlayerInk(rebuilt));
+  assert.ok(rebuiltStats.painted >= 0.58, `rebuilt paint ${rebuiltStats.painted}`);
+  assert.ok(rebuiltStats.regions >= 48, `rebuilt regions ${rebuiltStats.regions}`);
+  assert.equal(looksLikeRebuiltPhoto(rebuilt), true);
+  assert.equal(playerInkAllowed(rebuilt), false);
+
   const inkHub = new Hub(40, 250);
   const painter = new Fake();
   const partner = new Fake();
@@ -514,6 +550,7 @@ console.log("malformed ws ok");
   inkHub.handle(painterId, { type: "strokes", strokes: [paletteStroke, paletteFill, custom] });
   inkHub.onMessage(painterId, JSON.stringify({ type: "strokes", strokes: packStrokes(photo) }));
   inkHub.onMessage(painterId, JSON.stringify({ type: "strokes", strokes: packStrokes([hairline]) }));
+  inkHub.onMessage(painterId, JSON.stringify({ type: "strokes", strokes: packStrokes(rebuilt) }));
   inkHub.handle(painterId, { type: "done" });
   inkHub.handle(partnerId, { type: "done" });
   const inkReveal = last(partner, "reveal");
@@ -1636,15 +1673,21 @@ assert.equal(fame.removeHall("early"), true);
 
 const tinyJpeg =
   "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/wAALCAABAAEBAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAABEA/8QAtREA/8QAtREA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AVN//2Q==";
-assert.equal(isHallJpeg(tinyJpeg), true);
-assert.equal(isHallJpeg("data:image/png;base64,aaaa"), false);
-assert.equal(isHallJpeg("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'></svg>"), false);
-assert.equal(isHallJpeg("data:image/jpeg;base64,aaaa"), false);
+const tinyPng =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+assert.equal(isHallCardImage(tinyJpeg), true);
+assert.equal(isHallCardImage(tinyPng), true);
+assert.equal(isHallCardImage("data:image/png;base64,aaaa"), false);
+assert.equal(isHallCardImage("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'></svg>"), false);
+assert.equal(isHallCardImage("data:image/jpeg;base64,aaaa"), false);
 const cardStore = new Community();
 cardStore.openDrawing({ id: "card-1", prompt: "a cat", leftCountry: "jp", rightCountry: "za", human: true, clientIds: [], at: noon });
-assert.equal(cardStore.setImage("card-1", "data:image/png;base64,iVBORw0KGgo="), false);
-assert.equal(cardStore.setImage("card-1", tinyJpeg), true);
-assert.equal(cardStore.setImage("card-1", tinyJpeg), false);
+assert.equal(cardStore.setImage("card-1", "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'></svg>"), false);
+assert.equal(cardStore.setImage("card-1", tinyPng), true);
+const jpegStore = new Community();
+jpegStore.openDrawing({ id: "card-2", prompt: "a dog", leftCountry: "us", rightCountry: "fr", human: true, clientIds: [], at: noon });
+assert.equal(jpegStore.setImage("card-2", tinyJpeg), true);
+assert.equal(jpegStore.setImage("card-2", tinyJpeg), false);
 
 const battle = new Community();
 const live = Date.UTC(2026, 5, 15, 15, 10);
