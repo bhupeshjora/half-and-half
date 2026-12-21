@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { assetUrl } from "../shared/assets";
+import { clientAssetBase } from "./flags";
 import { Flag } from "./FlagMark";
 import { FooterOpenCredit, useFooterCredit } from "./liveSponsors";
 
@@ -250,7 +252,7 @@ export const CONTRACT_FOOTER = `$HALF CA: ${TOKEN_CA}`;
 function TokenMark({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
     <img
-      src="/half-logo-token.png"
+      src={assetUrl(clientAssetBase(), "/half-logo-token.png")}
       alt=""
       draggable={false}
       className={`${className} shrink-0 object-contain`}

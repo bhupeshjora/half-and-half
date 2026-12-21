@@ -9,6 +9,7 @@ import { recordRound, readStreak } from "./streakStore";
 import { VoiceCall } from "./voiceCall";
 import { Flag, Logo, OnlineDot } from "./FlagMark";
 import { loadFlag } from "./flags";
+import { CARD_FALLBACK_MS, shouldUploadCard } from "../shared/cardUpload";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
 import { BrandRail, FeaturedOpenRibbon, LandingPill, LandingSponsorSlot, RevealSponsor, SHOW_SPONSOR_PLACEMENTS, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
 import { CaStrip, CoffeeMugButton, QuietFooter } from "./Support";
@@ -998,20 +999,44 @@ export function RevealScreen({
     }
     const id = reveal.roomId;
     if (!id) return;
-    void cardDataUrl({
-      prompt: reveal.prompt,
-      left: reveal.left.strokes,
-      right: reveal.right.strokes,
-      leftCountry: reveal.left.country,
-      rightCountry: reveal.right.country,
-    }).then((image) => {
-      if (!image) return;
-      void fetch(`/api/drawings/${id}/card`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ image }),
+    let cancelled = false;
+    const upload = () => {
+      void cardDataUrl({
+        prompt: reveal.prompt,
+        left: reveal.left.strokes,
+        right: reveal.right.strokes,
+        leftCountry: reveal.left.country,
+        rightCountry: reveal.right.country,
+      }).then((image) => {
+        if (!image || cancelled) return;
+        void fetch(`/api/drawings/${id}/card`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ image }),
+        });
       });
-    });
+    };
+    if (shouldUploadCard(reveal)) {
+      upload();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = window.setTimeout(() => {
+      void fetch(`/api/drawings/${id}/card`, { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((body: { stored?: boolean } | null) => {
+          if (cancelled || body?.stored) return;
+          upload();
+        })
+        .catch(() => {
+          if (!cancelled) upload();
+        });
+    }, CARD_FALLBACK_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [reveal]);
 
   useEffect(() => {

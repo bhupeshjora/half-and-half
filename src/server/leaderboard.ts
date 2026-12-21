@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { countryName, flagEmoji } from "../shared/countries.js";
 import { SITE_HEAD } from "./head.js";
+import { htmlForClient } from "./assets.js";
 import { packText, sendEncoded, sendPacked, type Asset } from "./static.js";
 import { visitorCountry, type Stats, type StatsSnapshot } from "./stats.js";
 
@@ -123,7 +124,7 @@ export function attachLeaderboard(app: Express, stats: Stats): void {
   });
 
   app.get("/leaderboard", (req, res) => {
-    sendEncoded(req, res, LEADERBOARD_HTML, "text/html; charset=utf-8", "no-store");
+    sendEncoded(req, res, htmlForClient(LEADERBOARD_HTML), "text/html; charset=utf-8", "no-store");
   });
 }
 
@@ -271,7 +272,7 @@ ${SITE_HEAD}
     var img = document.createElement("img");
     img.alt = "";
     img.draggable = false;
-    img.src = "/flags/" + key.toLowerCase() + ".svg";
+    img.src = (window.__HH_ASSET_BASE__ || "") + "/flags/" + key.toLowerCase() + ".svg";
     img.onerror = function () {
       while (el.firstChild) el.removeChild(el.firstChild);
       el.appendChild(document.createTextNode(key));
