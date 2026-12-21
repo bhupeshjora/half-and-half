@@ -5,6 +5,19 @@ export const COORD_SCALE = 10_000;
 const SIZE_SCALE = 1_000;
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
+/**
+ * A half may use the 15 palette inks plus custom-picker colors, but not a
+ * photograph's worth of distinct hex values. Bot recipes stay well under this.
+ */
+export const MAX_INK_COLORS = 32;
+/**
+ * Total points on one half. High enough for a frantic 25s scribble, far below
+ * the old 400 × 2,500 budget that could repaint every pixel of the half.
+ */
+export const MAX_INK_POINTS = 80_000;
+/** Smallest brush the official client has ever sent. Fills are exempt. */
+export const MIN_PLAYER_BRUSH = 0.012;
+
 function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));
 }
@@ -125,5 +138,31 @@ export function decodeStrokes(input: unknown): Stroke[] | null {
     if (points.length === 0) continue;
     strokes.push({ id: "", color, size, eraser, points });
   }
+  if (!inkFitsBudget(strokes)) return null;
   return strokes;
+}
+
+function inkFitsBudget(strokes: Stroke[]): boolean {
+  const colors = new Set<string>();
+  let points = 0;
+  for (const stroke of strokes) {
+    colors.add(stroke.color.toUpperCase());
+    if (colors.size > MAX_INK_COLORS) return false;
+    points += stroke.points.length;
+    if (points > MAX_INK_POINTS) return false;
+  }
+  return true;
+}
+
+/**
+ * Extra checks for ink a person submitted. Bot halves skip this: recipes use
+ * brush widths below the player minimum and colors outside the UI palette.
+ */
+export function playerInkAllowed(strokes: Stroke[]): boolean {
+  if (!inkFitsBudget(strokes)) return false;
+  for (const stroke of strokes) {
+    if (stroke.kind === "fill") continue;
+    if (stroke.size < MIN_PLAYER_BRUSH) return false;
+  }
+  return true;
 }

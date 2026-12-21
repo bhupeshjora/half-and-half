@@ -4,6 +4,16 @@ import { battlePhase, topCountries, utcDayKey } from "../shared/battle.js";
 import { normalizeCountry } from "../shared/countries.js";
 
 const MAX_IMAGE = 180_000;
+const JPEG_PREFIX = "data:image/jpeg;base64,";
+
+/** Hall cards are JPEGs from the reveal canvas, not arbitrary data:image payloads. */
+export function isHallJpeg(image: string): boolean {
+  if (typeof image !== "string" || image.length > MAX_IMAGE || !image.startsWith(JPEG_PREFIX)) return false;
+  const payload = image.slice(JPEG_PREFIX.length);
+  if (payload.length < 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) return false;
+  const bytes = Buffer.from(payload, "base64");
+  return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+}
 const MAX_HALL = 120;
 const MAX_DRAWINGS = 300;
 const MAX_REPORTS = 400;
@@ -278,7 +288,7 @@ export class Community {
 
   setImage(id: string, image: string): boolean {
     const row = this.drawings.find((item) => item.id === id);
-    if (!row || row.image || typeof image !== "string" || !image.startsWith("data:image/") || image.length > MAX_IMAGE) {
+    if (!row || row.image || !isHallJpeg(image)) {
       return false;
     }
     row.image = image;
