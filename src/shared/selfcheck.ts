@@ -536,8 +536,9 @@ console.log("malformed ws ok");
   assert.equal(new Set(rebuilt.map((stroke) => stroke.color)).size <= MAX_INK_COLORS, true);
   assert.ok(decodeStrokes(rebuilt));
   const rebuiltStats = measurePlayerInk(rebuilt);
-  assert.ok(rebuiltStats.painted >= 0.15, `rebuilt paint ${rebuiltStats.painted}`);
-  assert.ok(rebuiltStats.fat >= 14, `rebuilt fat ${rebuiltStats.fat}`);
+  assert.ok(rebuiltStats.painted >= 0.1, `rebuilt paint ${rebuiltStats.painted}`);
+  assert.ok(rebuiltStats.busyRows >= 20, `rebuilt busy rows ${rebuiltStats.busyRows}`);
+  assert.ok(rebuiltStats.boxFill >= 0.7, `rebuilt box fill ${rebuiltStats.boxFill}`);
   assert.equal(looksLikeRebuiltPhoto(rebuilt), true);
   assert.equal(playerInkAllowed(rebuilt), false);
 

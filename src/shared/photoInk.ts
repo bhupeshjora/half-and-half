@@ -1,27 +1,22 @@
 import { floodFillRGBA } from "./fill.js";
 import type { Stroke } from "./types.js";
 
-/** Coarse grid: enough to keep a 4-color photo's regions, cheap enough for reveal. */
+/** Coarse grid: enough to keep a posterized photo's row changes, cheap enough for reveal. */
 export const GUARD_W = 72;
 export const GUARD_H = 90;
 const PAPER_ALPHA = 28;
-const REGION_TOL = 16;
-const FAT_AREA = 6;
-/** A full-half 2-color trace still fills the canvas. */
-export const PHOTO_FULL_PAINT_MIN = 0.85;
-export const PHOTO_FULL_COLOR_MIN = 2;
-export const PHOTO_FULL_FAT_MIN = 14;
 /**
- * A 40% copy of the photo covers about 0.17 of the half and still forms
- * many chunky regions. Ordinary sketches stay below this region count.
+ * A posterized photo, even a 2-color copy that does not fill the half,
+ * paints a compact rectangle whose rows keep changing color. Line drawings
+ * leave gaps, and a filled background with details changes color on fewer rows.
  */
-export const PHOTO_COPY_PAINT_MIN = 0.15;
-export const PHOTO_COPY_COLOR_MIN = 4;
-export const PHOTO_COPY_FAT_MIN = 36;
+export const PHOTO_PAINT_MIN = 0.1;
+export const PHOTO_COLOR_MIN = 2;
+export const PHOTO_BUSY_ROWS_MIN = 20;
+export const PHOTO_BOX_FILL_MIN = 0.7;
+const BUSY_ROW_RUNS = 6;
 
 const pixels = new Uint8ClampedArray(GUARD_W * GUARD_H * 4);
-const seen = new Uint8Array(GUARD_W * GUARD_H);
-const stack = new Int32Array(GUARD_W * GUARD_H);
 
 function hexToRgb(color: string): [number, number, number] {
   const n = Number.parseInt(color.slice(1), 16);
@@ -118,79 +113,60 @@ function raster(strokes: Stroke[]): void {
   }
 }
 
-function similar(i: number, j: number): boolean {
-  const a = i * 4;
-  const b = j * 4;
-  const paperA = (pixels[a + 3] ?? 0) < PAPER_ALPHA;
-  const paperB = (pixels[b + 3] ?? 0) < PAPER_ALPHA;
-  if (paperA || paperB) return paperA && paperB;
-  return (
-    Math.abs((pixels[a] ?? 0) - (pixels[b] ?? 0)) +
-      Math.abs((pixels[a + 1] ?? 0) - (pixels[b + 1] ?? 0)) +
-      Math.abs((pixels[a + 2] ?? 0) - (pixels[b + 2] ?? 0)) <=
-    REGION_TOL
-  );
+function cellKey(index: number): number {
+  if ((pixels[index * 4 + 3] ?? 0) < PAPER_ALPHA) return -1;
+  return ((pixels[index * 4] ?? 0) << 16) | ((pixels[index * 4 + 1] ?? 0) << 8) | (pixels[index * 4 + 2] ?? 0);
 }
 
-export function inkCoverage(): { painted: number; fat: number; colors: number } {
-  const n = GUARD_W * GUARD_H;
-  seen.fill(0);
+export function inkCoverage(): { painted: number; colors: number; busyRows: number; boxFill: number } {
   let painted = 0;
-  let fat = 0;
+  let busyRows = 0;
+  let minX = GUARD_W;
+  let minY = GUARD_H;
+  let maxX = -1;
+  let maxY = -1;
   const colors = new Set<number>();
-  for (let i = 0; i < n; i++) {
-    if ((pixels[i * 4 + 3] ?? 0) >= PAPER_ALPHA) {
-      painted += 1;
-      colors.add(((pixels[i * 4] ?? 0) << 16) | ((pixels[i * 4 + 1] ?? 0) << 8) | (pixels[i * 4 + 2] ?? 0));
-    }
-    if (seen[i]) continue;
-    let sp = 0;
-    let size = 0;
-    const isPaint = (pixels[i * 4 + 3] ?? 0) >= PAPER_ALPHA;
-    stack[sp++] = i;
-    seen[i] = 1;
-    while (sp > 0) {
-      const cur = stack[--sp] ?? 0;
-      size += 1;
-      const x = cur % GUARD_W;
-      const y = (cur / GUARD_W) | 0;
-      if (x > 0 && !seen[cur - 1] && similar(cur, cur - 1)) {
-        seen[cur - 1] = 1;
-        stack[sp++] = cur - 1;
+  for (let y = 0; y < GUARD_H; y++) {
+    let runs = 0;
+    let prev = -2;
+    for (let x = 0; x < GUARD_W; x++) {
+      const key = cellKey(y * GUARD_W + x);
+      if (key >= 0) {
+        painted += 1;
+        colors.add(key);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
       }
-      if (x + 1 < GUARD_W && !seen[cur + 1] && similar(cur, cur + 1)) {
-        seen[cur + 1] = 1;
-        stack[sp++] = cur + 1;
-      }
-      if (y > 0 && !seen[cur - GUARD_W] && similar(cur, cur - GUARD_W)) {
-        seen[cur - GUARD_W] = 1;
-        stack[sp++] = cur - GUARD_W;
-      }
-      if (y + 1 < GUARD_H && !seen[cur + GUARD_W] && similar(cur, cur + GUARD_W)) {
-        seen[cur + GUARD_W] = 1;
-        stack[sp++] = cur + GUARD_W;
+      if (key !== prev) {
+        runs += 1;
+        prev = key;
       }
     }
-    if (isPaint && size >= FAT_AREA) fat += 1;
+    if (runs >= BUSY_ROW_RUNS) busyRows += 1;
   }
-  return { painted: painted / n, fat, colors: colors.size };
+  const box = maxX >= minX ? (maxX - minX + 1) * (maxY - minY + 1) : 1;
+  return { painted: painted / (GUARD_W * GUARD_H), colors: colors.size, busyRows, boxFill: painted / box };
 }
 
-/** Rasterize player ink and measure coverage, chunky regions, and colors. */
-export function measurePlayerInk(strokes: Stroke[]): { painted: number; fat: number; colors: number } {
+/** Rasterize player ink and measure coverage, row complexity, and colors. */
+export function measurePlayerInk(strokes: Stroke[]): { painted: number; colors: number; busyRows: number; boxFill: number } {
   raster(strokes);
   return inkCoverage();
 }
 
 /**
- * True when player ink paints a photo-like half. A nearly full canvas with
- * two or more inks and many chunky regions catches 2- and 3-color traces.
- * A smaller copy is caught by a lower coverage floor and a higher region count.
+ * True when player ink paints a compact, row-busy picture. This catches
+ * posterized photos across color counts and sizes, including copies that
+ * do not fill the half.
  */
 export function looksLikeRebuiltPhoto(strokes: Stroke[]): boolean {
   const stats = measurePlayerInk(strokes);
-  if (stats.painted >= PHOTO_FULL_PAINT_MIN && stats.colors >= PHOTO_FULL_COLOR_MIN && stats.fat >= PHOTO_FULL_FAT_MIN) {
-    return true;
-  }
-  return stats.painted >= PHOTO_COPY_PAINT_MIN && stats.colors >= PHOTO_COPY_COLOR_MIN && stats.fat >= PHOTO_COPY_FAT_MIN;
+  return (
+    stats.colors >= PHOTO_COLOR_MIN &&
+    stats.painted >= PHOTO_PAINT_MIN &&
+    stats.busyRows >= PHOTO_BUSY_ROWS_MIN &&
+    stats.boxFill >= PHOTO_BOX_FILL_MIN
+  );
 }
