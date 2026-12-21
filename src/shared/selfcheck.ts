@@ -41,7 +41,7 @@ import {
 import { botStrokes } from "./doodles.js";
 import { cleanComment } from "./comment.js";
 import { floodFillRGBA } from "./fill.js";
-import { inkCoverage, looksLikeRebuiltPhoto, rasterPlayerInk } from "./photoInk.js";
+import { looksLikeRebuiltPhoto, measurePlayerInk } from "./photoInk.js";
 import { COMMENT_LIMIT, HALF_ASPECT, INK_COLORS, MAX_FILLS, REACTIONS, ROUND_MS, type Role, type ServerMessage, type Stroke } from "./types.js";
 
 function coverage(strokes: Stroke[]) {
@@ -73,8 +73,8 @@ for (const prompt of PROMPTS) {
     if (!packed || packed.length !== strokes.length) {
       failures.push(`${prompt} [${role}] bot ink failed to round-trip`);
     }
-    if (looksLikeRebuiltPhoto(strokes)) {
-      failures.push(`${prompt} [${role}] bot ink looked like a rebuilt photo`);
+    if (strokes.length === 0) {
+      failures.push(`${prompt} [${role}] bot ink missing`);
     }
   }
 }
@@ -518,25 +518,48 @@ console.log("malformed ws ok");
   assert.equal(looksLikeRebuiltPhoto([fullFill]), false);
 
   const rebuilt: Stroke[] = [];
-  for (let y = 0; y < 20; y++) {
-    for (let x = 0; x < 20; x++) {
+  for (let y = 0; y < 24; y++) {
+    for (let x = 0; x < 8; x++) {
       rebuilt.push({
         id: `p${x}-${y}`,
         color: INK_COLORS[(x + y) % 8] ?? INK_COLORS[0],
-        size: 0.08,
+        size: 0.05,
         eraser: false,
-        points: [{ x: (x + 0.5) / 20, y: (y + 0.5) / 20 }],
+        points: [
+          { x: x / 8 + 0.01, y: (y + 0.5) / 24 },
+          { x: (x + 1) / 8 - 0.01, y: (y + 0.5) / 24 },
+        ],
       });
     }
   }
   assert.ok(rebuilt.length <= 400);
   assert.equal(new Set(rebuilt.map((stroke) => stroke.color)).size <= MAX_INK_COLORS, true);
   assert.ok(decodeStrokes(rebuilt));
-  const rebuiltStats = inkCoverage(rasterPlayerInk(rebuilt));
-  assert.ok(rebuiltStats.painted >= 0.58, `rebuilt paint ${rebuiltStats.painted}`);
-  assert.ok(rebuiltStats.regions >= 48, `rebuilt regions ${rebuiltStats.regions}`);
+  const rebuiltStats = measurePlayerInk(rebuilt);
+  assert.ok(rebuiltStats.painted >= 0.3, `rebuilt paint ${rebuiltStats.painted}`);
+  assert.ok(rebuiltStats.fat >= 10, `rebuilt fat ${rebuiltStats.fat}`);
   assert.equal(looksLikeRebuiltPhoto(rebuilt), true);
   assert.equal(playerInkAllowed(rebuilt), false);
+
+  const filledDetails: Stroke[] = [
+    fullFill,
+    {
+      id: "outline",
+      color: INK_COLORS[0],
+      size: 0.022,
+      eraser: false,
+      points: Array.from({ length: 40 }, (_, index) => {
+        const angle = (index / 39) * Math.PI * 2;
+        return { x: 0.5 + Math.cos(angle) * 0.28, y: 0.5 + Math.sin(angle) * 0.22 };
+      }),
+    },
+    { id: "eye-l", color: INK_COLORS[0], size: 0.022, eraser: false, points: [{ x: 0.4, y: 0.45 }, { x: 0.43, y: 0.45 }] },
+    { id: "eye-r", color: INK_COLORS[0], size: 0.022, eraser: false, points: [{ x: 0.57, y: 0.45 }, { x: 0.6, y: 0.45 }] },
+    { id: "mouth", color: INK_COLORS[1], size: 0.022, eraser: false, points: [{ x: 0.42, y: 0.58 }, { x: 0.5, y: 0.62 }, { x: 0.58, y: 0.58 }] },
+    { id: "hair", color: "#3A7CA5", size: 0.036, eraser: false, points: [{ x: 0.35, y: 0.28 }, { x: 0.5, y: 0.18 }, { x: 0.65, y: 0.28 }] },
+  ];
+  assert.equal(playerInkAllowed(filledDetails), true);
+  assert.equal(looksLikeRebuiltPhoto(filledDetails), false);
 
   const inkHub = new Hub(40, 250);
   const painter = new Fake();

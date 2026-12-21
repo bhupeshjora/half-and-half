@@ -1,160 +1,193 @@
-import { floodFillRGBA, FILL_H, FILL_W } from "./fill.js";
+import { floodFillRGBA } from "./fill.js";
 import type { Stroke } from "./types.js";
 
-/** Unpainted paper, same cutoff the flood fill uses. */
+/** Coarse grid: enough to keep a 4-color photo's regions, cheap enough for reveal. */
+export const GUARD_W = 72;
+export const GUARD_H = 90;
 const PAPER_ALPHA = 28;
-/** Neighboring pixels closer than this count as one region. */
 const REGION_TOL = 16;
+const FAT_AREA = 6;
 /**
- * A rebuilt photo fills most of the half. Line drawings, including bot
- * recipes, leave more paper than this.
+ * Smaller copies of the reported photo still cover about 0.31 of the half.
+ * Player line drawings stay below this; a fill is allowed by the region test.
  */
-export const PHOTO_PAINT_MIN = 0.58;
+export const PHOTO_PAINT_MIN = 0.3;
+/** A 4-color rebuild still uses four inks. One- and two-color fills do not. */
+export const PHOTO_COLOR_MIN = 4;
 /**
- * Quantized photos break into many separate color regions. A fill plus
- * ordinary strokes stays far below this.
+ * Chunky color regions, not thin stroke fragments. A filled background with
+ * ordinary details stays under this; the 4-color photo does not.
  */
-export const PHOTO_REGION_MIN = 48;
+export const PHOTO_FAT_MIN = 10;
+
+const pixels = new Uint8ClampedArray(GUARD_W * GUARD_H * 4);
+const seen = new Uint8Array(GUARD_W * GUARD_H);
+const stack = new Int32Array(GUARD_W * GUARD_H);
 
 function hexToRgb(color: string): [number, number, number] {
   const n = Number.parseInt(color.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-function stamp(
-  data: Uint8ClampedArray,
-  cx: number,
-  cy: number,
-  radius: number,
-  rgb: readonly [number, number, number],
-  erase: boolean,
-): void {
-  const rad = Math.max(1, radius);
-  const x0 = Math.max(0, Math.floor(cx - rad));
-  const x1 = Math.min(FILL_W - 1, Math.ceil(cx + rad));
-  const y0 = Math.max(0, Math.floor(cy - rad));
-  const y1 = Math.min(FILL_H - 1, Math.ceil(cy + rad));
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0; x <= x1; x++) {
-      if ((x - cx) ** 2 + (y - cy) ** 2 > rad * rad) continue;
-      const o = (y * FILL_W + x) * 4;
-      if (erase) {
-        data[o] = 0;
-        data[o + 1] = 0;
-        data[o + 2] = 0;
-        data[o + 3] = 0;
-      } else {
-        data[o] = rgb[0];
-        data[o + 1] = rgb[1];
-        data[o + 2] = rgb[2];
-        data[o + 3] = 255;
-      }
-    }
+function paintCell(x: number, y: number, r: number, g: number, b: number, erase: boolean): void {
+  if (x < 0 || y < 0 || x >= GUARD_W || y >= GUARD_H) return;
+  const o = (y * GUARD_W + x) * 4;
+  if (erase) {
+    pixels[o] = 0;
+    pixels[o + 1] = 0;
+    pixels[o + 2] = 0;
+    pixels[o + 3] = 0;
+  } else {
+    pixels[o] = r;
+    pixels[o + 1] = g;
+    pixels[o + 2] = b;
+    pixels[o + 3] = 255;
   }
 }
 
-function line(
-  data: Uint8ClampedArray,
+function mark(x: number, y: number, r: number, g: number, b: number, erase: boolean, rad: number): void {
+  const cx = x | 0;
+  const cy = y | 0;
+  paintCell(cx, cy, r, g, b, erase);
+  if (rad < 1) return;
+  paintCell(cx - 1, cy, r, g, b, erase);
+  paintCell(cx + 1, cy, r, g, b, erase);
+  paintCell(cx, cy - 1, r, g, b, erase);
+  paintCell(cx, cy + 1, r, g, b, erase);
+}
+
+function strokeLine(
   x0: number,
   y0: number,
   x1: number,
   y1: number,
-  radius: number,
-  rgb: readonly [number, number, number],
+  r: number,
+  g: number,
+  b: number,
   erase: boolean,
+  rad: number,
 ): void {
-  const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
-  for (let t = 0; t <= steps; t++) {
-    stamp(data, x0 + ((x1 - x0) * t) / steps, y0 + ((y1 - y0) * t) / steps, radius, rgb, erase);
+  let x = x0 | 0;
+  let y = y0 | 0;
+  const xEnd = x1 | 0;
+  const yEnd = y1 | 0;
+  const dx = Math.abs(xEnd - x);
+  const dy = Math.abs(yEnd - y);
+  const sx = x < xEnd ? 1 : -1;
+  const sy = y < yEnd ? 1 : -1;
+  let err = dx - dy;
+  for (;;) {
+    mark(x, y, r, g, b, erase, rad);
+    if (x === xEnd && y === yEnd) break;
+    const e2 = err * 2;
+    if (e2 > -dy) {
+      err -= dy;
+      x += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      y += sy;
+    }
   }
 }
 
-/** Paint player ink onto the same 360×450 grid the client uses for fills. */
-export function rasterPlayerInk(strokes: Stroke[]): Uint8ClampedArray {
-  const data = new Uint8ClampedArray(FILL_W * FILL_H * 4);
+function raster(strokes: Stroke[]): void {
+  pixels.fill(0);
   for (const stroke of strokes) {
     if (stroke.kind === "fill") {
       const point = stroke.points[0];
       if (!point) continue;
-      const x = Math.max(0, Math.min(FILL_W - 1, Math.floor(point.x * FILL_W)));
-      const y = Math.max(0, Math.min(FILL_H - 1, Math.floor(point.y * FILL_H)));
-      floodFillRGBA(data, FILL_W, FILL_H, x, y, hexToRgb(stroke.color));
+      const x = Math.max(0, Math.min(GUARD_W - 1, (point.x * GUARD_W) | 0));
+      const y = Math.max(0, Math.min(GUARD_H - 1, (point.y * GUARD_H) | 0));
+      floodFillRGBA(pixels, GUARD_W, GUARD_H, x, y, hexToRgb(stroke.color));
       continue;
     }
-    const rgb = hexToRgb(stroke.color);
-    const radius = Math.max(1.25, stroke.size * FILL_W) / 2;
-    if (stroke.points.length === 1) {
-      const point = stroke.points[0];
-      if (point) stamp(data, point.x * FILL_W, point.y * FILL_H, radius, rgb, stroke.eraser);
+    const [r, g, b] = hexToRgb(stroke.color);
+    const rad = Math.max(0.7, (stroke.size * GUARD_W) / 2);
+    const pts = stroke.points;
+    if (pts.length === 1) {
+      const point = pts[0];
+      if (point) mark(point.x * GUARD_W, point.y * GUARD_H, r, g, b, stroke.eraser, rad);
       continue;
     }
-    for (let i = 1; i < stroke.points.length; i++) {
-      const prev = stroke.points[i - 1];
-      const next = stroke.points[i];
+    for (let i = 1; i < pts.length; i++) {
+      const prev = pts[i - 1];
+      const next = pts[i];
       if (!prev || !next) continue;
-      line(data, prev.x * FILL_W, prev.y * FILL_H, next.x * FILL_W, next.y * FILL_H, radius, rgb, stroke.eraser);
+      strokeLine(prev.x * GUARD_W, prev.y * GUARD_H, next.x * GUARD_W, next.y * GUARD_H, r, g, b, stroke.eraser, rad);
     }
   }
-  return data;
 }
 
-function similar(data: Uint8ClampedArray, i: number, j: number): boolean {
+function similar(i: number, j: number): boolean {
   const a = i * 4;
   const b = j * 4;
-  const paperA = (data[a + 3] ?? 0) < PAPER_ALPHA;
-  const paperB = (data[b + 3] ?? 0) < PAPER_ALPHA;
+  const paperA = (pixels[a + 3] ?? 0) < PAPER_ALPHA;
+  const paperB = (pixels[b + 3] ?? 0) < PAPER_ALPHA;
   if (paperA || paperB) return paperA && paperB;
   return (
-    Math.abs((data[a] ?? 0) - (data[b] ?? 0)) +
-      Math.abs((data[a + 1] ?? 0) - (data[b + 1] ?? 0)) +
-      Math.abs((data[a + 2] ?? 0) - (data[b + 2] ?? 0)) <=
+    Math.abs((pixels[a] ?? 0) - (pixels[b] ?? 0)) +
+      Math.abs((pixels[a + 1] ?? 0) - (pixels[b + 1] ?? 0)) +
+      Math.abs((pixels[a + 2] ?? 0) - (pixels[b + 2] ?? 0)) <=
     REGION_TOL
   );
 }
 
-export function inkCoverage(data: Uint8ClampedArray): { painted: number; regions: number } {
-  const n = FILL_W * FILL_H;
-  const seen = new Uint8Array(n);
-  const stack = new Int32Array(n);
+export function inkCoverage(): { painted: number; fat: number; colors: number } {
+  const n = GUARD_W * GUARD_H;
+  seen.fill(0);
   let painted = 0;
-  let regions = 0;
+  let fat = 0;
+  const colors = new Set<number>();
   for (let i = 0; i < n; i++) {
-    if ((data[i * 4 + 3] ?? 0) >= PAPER_ALPHA) painted += 1;
+    if ((pixels[i * 4 + 3] ?? 0) >= PAPER_ALPHA) {
+      painted += 1;
+      colors.add(((pixels[i * 4] ?? 0) << 16) | ((pixels[i * 4 + 1] ?? 0) << 8) | (pixels[i * 4 + 2] ?? 0));
+    }
     if (seen[i]) continue;
-    regions += 1;
     let sp = 0;
+    let size = 0;
+    const isPaint = (pixels[i * 4 + 3] ?? 0) >= PAPER_ALPHA;
     stack[sp++] = i;
     seen[i] = 1;
     while (sp > 0) {
       const cur = stack[--sp] ?? 0;
-      const x = cur % FILL_W;
-      const y = (cur / FILL_W) | 0;
-      if (x > 0 && !seen[cur - 1] && similar(data, cur, cur - 1)) {
+      size += 1;
+      const x = cur % GUARD_W;
+      const y = (cur / GUARD_W) | 0;
+      if (x > 0 && !seen[cur - 1] && similar(cur, cur - 1)) {
         seen[cur - 1] = 1;
         stack[sp++] = cur - 1;
       }
-      if (x + 1 < FILL_W && !seen[cur + 1] && similar(data, cur, cur + 1)) {
+      if (x + 1 < GUARD_W && !seen[cur + 1] && similar(cur, cur + 1)) {
         seen[cur + 1] = 1;
         stack[sp++] = cur + 1;
       }
-      if (y > 0 && !seen[cur - FILL_W] && similar(data, cur, cur - FILL_W)) {
-        seen[cur - FILL_W] = 1;
-        stack[sp++] = cur - FILL_W;
+      if (y > 0 && !seen[cur - GUARD_W] && similar(cur, cur - GUARD_W)) {
+        seen[cur - GUARD_W] = 1;
+        stack[sp++] = cur - GUARD_W;
       }
-      if (y + 1 < FILL_H && !seen[cur + FILL_W] && similar(data, cur, cur + FILL_W)) {
-        seen[cur + FILL_W] = 1;
-        stack[sp++] = cur + FILL_W;
+      if (y + 1 < GUARD_H && !seen[cur + GUARD_W] && similar(cur, cur + GUARD_W)) {
+        seen[cur + GUARD_W] = 1;
+        stack[sp++] = cur + GUARD_W;
       }
     }
+    if (isPaint && size >= FAT_AREA) fat += 1;
   }
-  return { painted: painted / n, regions };
+  return { painted: painted / n, fat, colors: colors.size };
+}
+
+/** Rasterize player ink and measure coverage, chunky regions, and colors. */
+export function measurePlayerInk(strokes: Stroke[]): { painted: number; fat: number; colors: number } {
+  raster(strokes);
+  return inkCoverage();
 }
 
 /**
- * True when player ink paints a photo-like half: most of the canvas is
- * covered, and that paint is split into many separate regions.
+ * True when player ink paints a photo-like half: enough of the canvas is
+ * covered, several inks are used, and the paint forms many chunky regions.
  */
 export function looksLikeRebuiltPhoto(strokes: Stroke[]): boolean {
-  const stats = inkCoverage(rasterPlayerInk(strokes));
-  return stats.painted >= PHOTO_PAINT_MIN && stats.regions >= PHOTO_REGION_MIN;
+  const stats = measurePlayerInk(strokes);
+  return stats.painted >= PHOTO_PAINT_MIN && stats.colors >= PHOTO_COLOR_MIN && stats.fat >= PHOTO_FAT_MIN;
 }
