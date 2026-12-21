@@ -702,9 +702,9 @@ async function runSitePages(browser) {
   assertAdsenseHead(home, homeHtml, adsense, "/");
 
   const expect = {
-    "/about": ["drawing prompts", "https://t.me/halfandhalfupdates", "https://tally.so/r/rDlJ9p", "Back to Half"],
-    "/privacy": ["https://adssettings.google.com/", "https://policies.google.com/technologies/ads", "raw IP address is not stored"],
-    "/terms": ["Acceptable use", "sexual content involving minors", "third parties"],
+    "/about": ["drawing prompts", "https://t.me/halfandhalfupdates", "https://tally.so/r/rDlJ9p", "Back to Half", "https://buymeacoffee.com/dharanshi"],
+    "/privacy": ["https://adssettings.google.com/", "https://policies.google.com/technologies/ads", "raw IP address is not stored", "https://buymeacoffee.com/dharanshi"],
+    "/terms": ["Acceptable use", "sexual content involving minors", "third parties", "https://buymeacoffee.com/dharanshi"],
   };
   for (const [path, needles] of Object.entries(expect)) {
     const res = await fetch(`${BASE}${path}`);
@@ -723,14 +723,31 @@ async function runSitePages(browser) {
   const page = await context.newPage();
   await page.goto(BASE);
   await page.getByTestId("about-link").waitFor();
-  const hrefs = await page.evaluate(() => ({
-    about: document.querySelector("[data-testid=about-link]")?.getAttribute("href"),
-    privacy: document.querySelector("[data-testid=privacy-link]")?.getAttribute("href"),
-    terms: document.querySelector("[data-testid=terms-link]")?.getAttribute("href"),
-    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  }));
+  const hrefs = await page.evaluate(() => {
+    const coffee = document.querySelector("[data-testid=coffee-link]");
+    return {
+      about: document.querySelector("[data-testid=about-link]")?.getAttribute("href"),
+      privacy: document.querySelector("[data-testid=privacy-link]")?.getAttribute("href"),
+      terms: document.querySelector("[data-testid=terms-link]")?.getAttribute("href"),
+      coffee: coffee?.getAttribute("href"),
+      coffeeTarget: coffee?.getAttribute("target"),
+      coffeeRel: coffee?.getAttribute("rel"),
+      coffeeText: coffee?.textContent?.trim(),
+      donate: Boolean(document.querySelector("[data-testid=donate]")),
+      overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
   if (hrefs.about !== "/about" || hrefs.privacy !== "/privacy" || hrefs.terms !== "/terms") {
     throw new Error(`footer hrefs ${JSON.stringify(hrefs)}`);
+  }
+  if (
+    hrefs.coffee !== "https://buymeacoffee.com/dharanshi" ||
+    hrefs.coffeeTarget !== "_blank" ||
+    hrefs.coffeeRel !== "noopener noreferrer" ||
+    hrefs.coffeeText !== "Buy me a coffee" ||
+    !hrefs.donate
+  ) {
+    throw new Error(`coffee link ${JSON.stringify(hrefs)}`);
   }
   if (hrefs.overflowX > 1) throw new Error(`footer horizontal overflow ${hrefs.overflowX}`);
   await page.getByTestId("about-link").click();

@@ -75,6 +75,16 @@ export function QuietFooter({
           </button>
           <span aria-hidden="true">·</span>
           <a
+            href="https://buymeacoffee.com/dharanshi"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="coffee-link"
+            className="whitespace-nowrap hover:text-ink"
+          >
+            Buy me a coffee
+          </a>
+          <span aria-hidden="true">·</span>
+          <a
             href="https://tally.so/r/rDlJ9p"
             target="_blank"
             rel="noopener noreferrer"
