@@ -1,8 +1,14 @@
+import { useEffect } from "react";
 import { DrawScreen, InviteScreen, Landing, LostScreen, RevealScreen } from "./screens";
 import { useGame } from "./useGame";
 
 export function App() {
   const game = useGame();
+
+  useEffect(() => {
+    document.body.classList.toggle("hh-playing", game.phase.name !== "landing");
+    return () => document.body.classList.remove("hh-playing");
+  }, [game.phase.name]);
 
   if (game.phase.name === "draw") {
     return (

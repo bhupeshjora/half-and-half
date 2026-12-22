@@ -472,7 +472,7 @@ export class Community {
       .sort((a, b) => b.score - a.score || a.row.createdAt - b.row.createdAt);
     const leading = today[0] && today[0].score > 0 ? today[0].row : null;
     return {
-      copy: "The most-reacted drawing of the day gets a permanent spot in our Hall of Fame.",
+      copy: "The most-reacted drawing of each UTC day gets a permanent spot in our Hall of Fame.",
       leading: leading
         ? {
             id: leading.id,

@@ -5,7 +5,6 @@ import { htmlForClient } from "./assets.js";
 import { packText, sendEncoded, sendPacked, type Asset } from "./static.js";
 import { visitorCountry, type Stats, type StatsSnapshot } from "./stats.js";
 
-const CA = "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump";
 const TOP = 50;
 /** Sorted lists are reused briefly so a few-second poll does not rebuild the board every hit. */
 export const LEADERBOARD_CACHE_MS = 2_000;
@@ -147,12 +146,8 @@ ${SITE_HEAD}
   .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; }
   .back { display: inline-block; margin: 0; font-size: .95rem; text-decoration: none; }
   .xlink { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 1px solid rgba(26,18,11,.15); border-radius: 999px; background: #fff; color: inherit; }
-  .ca { display: flex; flex-direction: column; gap: 4px; width: 100%; margin: 0 0 16px; padding: 6px 8px; border: 2px solid var(--ink); border-radius: 18px; background: #fff; box-shadow: 3px 3px 0 var(--ink); }
-  .ca-row { display: flex; align-items: center; gap: 6px; }
-  .badge { border-radius: 999px; background: var(--ink); color: #faf6ee; font-weight: 800; font-size: 11px; padding: 4px 8px; letter-spacing: .04em; }
-  .ca code { display: block; text-align: center; font-family: ui-monospace, monospace; font-size: 11px; letter-spacing: -.02em; }
-  .copy { margin-left: auto; border: 0; border-radius: 999px; background: var(--ink); color: #faf6ee; font: 700 11px/1 inherit; padding: 7px 10px; }
   h1 { margin: 0; font: 700 clamp(2rem, 8vw, 3rem)/.95 ui-serif, Georgia, serif; letter-spacing: -.03em; }
+  .intro { margin: 10px 0 14px; color: var(--muted); font-size: .95rem; }
   h1 span { color: var(--verm); }
   .sub { margin: 6px 0 14px; color: var(--muted); font-size: .92rem; }
   .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 14px; }
@@ -192,6 +187,8 @@ ${SITE_HEAD}
   .count span { color: var(--muted); font-size: .72rem; }
   .empty { padding: 18px; border: 2px dashed rgba(26,18,11,.4); border-radius: 16px; text-align: center; color: var(--muted); }
   footer { margin-top: 22px; color: var(--muted); font-size: .85rem; }
+  footer.links { display: flex; flex-wrap: wrap; gap: .35rem .75rem; }
+  footer.links a { text-decoration: none; }
 </style>
 </head>
 <body>
@@ -202,15 +199,8 @@ ${SITE_HEAD}
       <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M14.7 10.3 22.4 2h-1.8l-6.7 7.2L8.2 2H2l8.1 11.1L2 22h1.8l7.1-7.6L15.8 22H22l-7.3-11.7Zm-2.5 2.7-.8-1.1L4.5 3.3h2.8l5.2 7 .8 1.1 6.8 9.3h-2.8l-5.1-7.7Z"/></svg>
     </a>
   </div>
-  <div class="ca">
-    <div class="ca-row">
-      <span class="badge">$HALF</span>
-      <span style="font-size:10px;font-weight:800">CA:</span>
-      <button class="copy" type="button" id="copy">Copy</button>
-    </div>
-    <code>${CA}</code>
-  </div>
   <h1>Country <span>leaderboard</span></h1>
+  <p class="intro">This board ranks countries by finished Half &amp; Half drawings. A drawing is one completed round, whether two people played or a drawn partner filled the empty half. Today uses the Asia/Kathmandu calendar. All-time adds those daily totals. The flags are a count of play, not a list of individual artists, and the page does not show the drawings themselves. For crowned cards, see the <a href="/hall-of-fame">Hall of Fame</a>.</p>
   <p class="livebar"><span class="livedot" aria-hidden="true"></span> LIVE <span class="ago" id="ago">updated just now</span></p>
   <p class="sub" id="sub">Drawings finished today. A drawing is one completed round.</p>
   <div class="tabs">
@@ -219,10 +209,17 @@ ${SITE_HEAD}
   </div>
   <p class="you" id="you" hidden></p>
   <div id="board"></div>
-  <footer>All-time players are the sum of each day's unique players. Times use Asia/Kathmandu.</footer>
+  <footer>All-time players are the sum of each day's unique players. Times use Asia/Kathmandu. Captions on this page describe the counts: each row is a country, the large number is finished drawings, and the smaller number is players.</footer>
+  <footer class="links">
+    <a href="/about">About</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+    <a href="/contact">Contact</a>
+    <a href="/hall-of-fame">Hall of Fame</a>
+    <a href="/token">$HALF</a>
+  </footer>
 </main>
 <script>
-  var CA = ${JSON.stringify(CA)};
   var state = { range: "today", data: null, animate: false };
   var board = document.getElementById("board");
   var youEl = document.getElementById("you");
@@ -232,20 +229,6 @@ ${SITE_HEAD}
   var inflight = false;
   var frames = {};
   var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  document.getElementById("copy").onclick = function () {
-    var done = function () { document.getElementById("copy").textContent = "Copied"; };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(CA).then(done).catch(fallback);
-    else fallback();
-    function fallback() {
-      var field = document.createElement("textarea");
-      field.value = CA;
-      document.body.appendChild(field);
-      field.select();
-      document.execCommand("copy");
-      field.remove();
-      done();
-    }
-  };
   function setTab(range) {
     state.range = range;
     document.getElementById("tab-today").setAttribute("aria-pressed", range === "today" ? "true" : "false");
