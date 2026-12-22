@@ -31,7 +31,21 @@ import { decodeStrokes, packStrokes } from "./wire.js";
 import { BID_INCREMENT_USD, SPONSOR_SLOTS, SponsorBoard, attachSponsors, cleanUrl } from "../server/sponsors.js";
 import { ADMIN_HTML, SPONSOR_HTML } from "../server/sponsorPages.js";
 import { attachClient, cacheControlFor } from "../server/static.js";
-import { ABOUT_HTML, ADS_TXT, ADSENSE_SCRIPT, PRIVACY_HTML, TERMS_HTML, attachSitePages } from "../server/sitePages.js";
+import {
+  ABOUT_HTML,
+  ADS_TXT,
+  ADSENSE_SCRIPT,
+  CONTACT_HTML,
+  DRAWING_TIPS_HTML,
+  HOW_TO_PLAY_HTML,
+  PRIVACY_HTML,
+  PROMPTS_HTML,
+  ROBOTS_TXT,
+  SITEMAP_XML,
+  TERMS_HTML,
+  TOKEN_HTML,
+  attachSitePages,
+} from "../server/sitePages.js";
 import { PROMPTS } from "./recipes.js";
 import {
   GHOST_PROMPTS,
@@ -1300,23 +1314,53 @@ console.log("sponsors ok");
 const indexHtml = await readFile(path.resolve("index.html"), "utf8");
 const indexHead = indexHtml.slice(0, indexHtml.toLowerCase().indexOf("</head>"));
 assert.ok(indexHead.includes(ADSENSE_SCRIPT), "AdSense script missing from index.html head");
+assert.match(indexHtml, /id="root"/);
+assert.match(indexHtml, /How it works/);
+assert.match(indexHtml, /Example prompts/);
+assert.match(indexHtml, /contact@halfandhalf\.art/);
+assert.equal(indexHtml.includes("7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump"), false);
+const homeCopy = indexHtml.slice(indexHtml.indexOf('id="home-copy"'), indexHtml.indexOf('<nav class="home-links"'));
+const homeWords = homeCopy.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").trim().split(/\s+/).filter(Boolean);
+assert.ok(homeWords.length >= 300 && homeWords.length <= 500, `homepage copy is ${homeWords.length} words`);
 const adsFile = await readFile(path.resolve("public/ads.txt"), "utf8");
 assert.equal(adsFile, ADS_TXT);
 assert.equal(ADS_TXT.trim(), "google.com, pub-7906239180061611, DIRECT, f08c47fec0942fa0");
-for (const html of [ABOUT_HTML, PRIVACY_HTML, TERMS_HTML]) {
+const robotsFile = await readFile(path.resolve("public/robots.txt"), "utf8");
+assert.equal(robotsFile, ROBOTS_TXT);
+assert.match(ROBOTS_TXT, /Sitemap: https:\/\/halfandhalf\.art\/sitemap\.xml/);
+assert.equal(ROBOTS_TXT.includes("Disallow:"), false);
+for (const html of [ABOUT_HTML, PRIVACY_HTML, TERMS_HTML, CONTACT_HTML, HOW_TO_PLAY_HTML, PROMPTS_HTML, DRAWING_TIPS_HTML, TOKEN_HTML]) {
   const head = html.slice(0, html.toLowerCase().indexOf("</head>"));
   assert.ok(head.includes(ADSENSE_SCRIPT), "AdSense script missing from a site page");
   assert.match(html, /← Back to Half &amp; Half/);
+  assert.match(html, /href="\/contact"/);
   assert.equal(html.includes("Content-Security-Policy"), false);
 }
 assert.match(ABOUT_HTML, new RegExp(`${MATCH_PROMPTS.length} drawing prompts`));
 assert.match(ABOUT_HTML, /https:\/\/t\.me\/halfandhalfupdates/);
 assert.match(ABOUT_HTML, /https:\/\/tally\.so\/r\/rDlJ9p/);
+assert.match(ABOUT_HTML, /ten short notes/);
+assert.match(ABOUT_HTML, /Hall of Fame/);
+assert.equal(ABOUT_HTML.includes("three notes"), false);
+assert.equal(ABOUT_HTML.includes("no moderator"), false);
+assert.equal(ABOUT_HTML.includes("does not keep a public gallery"), false);
 assert.match(PRIVACY_HTML, /https:\/\/adssettings\.google\.com\//);
 assert.match(PRIVACY_HTML, /https:\/\/policies\.google\.com\/technologies\/ads/);
 assert.match(PRIVACY_HTML, /raw IP address is not stored/);
+assert.match(PRIVACY_HTML, /Hall of Fame/);
+assert.equal(PRIVACY_HTML.includes("not written into a drawing archive"), false);
 assert.match(TERMS_HTML, /Acceptable use/);
 assert.match(TERMS_HTML, /sexual content involving minors/);
+assert.match(TERMS_HTML, /Content rules/);
+assert.match(TERMS_HTML, /Hall of Fame/);
+assert.equal(TERMS_HTML.includes("three-note"), false);
+assert.equal(TERMS_HTML.includes("do not keep a public gallery"), false);
+assert.match(CONTACT_HTML, /contact@halfandhalf\.art/);
+assert.match(CONTACT_HTML, /https:\/\/t\.me\/halfandhalfupdates/);
+assert.match(TOKEN_HTML, /7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump/);
+assert.match(SITEMAP_XML, /<loc>https:\/\/halfandhalf\.art\/contact<\/loc>/);
+assert.match(SITEMAP_XML, /<loc>https:\/\/halfandhalf\.art\/hall-of-fame<\/loc>/);
+assert.equal(SITEMAP_XML.includes("/sitemap.xml"), false);
 
 const siteApp = express();
 attachSitePages(siteApp);
@@ -1332,6 +1376,16 @@ const aboutRes = await fetch(`http://127.0.0.1:${sitePort}/about`);
 assert.equal(aboutRes.status, 200);
 assert.equal(aboutRes.headers.get("content-type"), "text/html; charset=utf-8");
 assert.match(await aboutRes.text(), /About <span>Half &amp; Half<\/span>/);
+const contactRes = await fetch(`http://127.0.0.1:${sitePort}/contact`);
+assert.equal(contactRes.status, 200);
+assert.match(await contactRes.text(), /contact@halfandhalf\.art/);
+const sitemapRes = await fetch(`http://127.0.0.1:${sitePort}/sitemap.xml`);
+assert.equal(sitemapRes.status, 200);
+assert.equal(sitemapRes.headers.get("content-type"), "application/xml; charset=utf-8");
+assert.match(await sitemapRes.text(), /<urlset /);
+const robotsRes = await fetch(`http://127.0.0.1:${sitePort}/robots.txt`);
+assert.equal(robotsRes.status, 200);
+assert.match(await robotsRes.text(), /Sitemap: https:\/\/halfandhalf\.art\/sitemap\.xml/);
 await new Promise<void>((resolve, reject) => siteServer.close((err) => (err ? reject(err) : resolve())));
 console.log("site pages ok");
 
@@ -1373,7 +1427,8 @@ const boardPage = await fetch(`http://127.0.0.1:${boardPort}/leaderboard`);
 const boardHtml = await boardPage.text();
 assert.equal(boardPage.headers.get("content-type"), "text/html; charset=utf-8");
 assert.match(boardHtml, /Country <span>leaderboard<\/span>/);
-assert.match(boardHtml, /7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump/);
+assert.match(boardHtml, /This board ranks countries by finished Half &amp; Half drawings/);
+assert.equal(boardHtml.includes("7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump"), false);
 new Script(boardHtml.slice(boardHtml.lastIndexOf("<script>") + "<script>".length, boardHtml.lastIndexOf("</script>")));
 assert.match(boardHtml, /setTimeout\(load, 4000\)/);
 assert.match(boardHtml, /visibilitychange/);
@@ -1711,6 +1766,8 @@ console.log("community features ok");
   assert.equal(page.status, 200);
   const html = await page.text();
   for (const secret of secrets) assert.equal(html.includes(secret), false);
+  assert.match(html, /Each card below is a finished Half/);
+  assert.match(html, /Hall of Fame/);
   const locked = await fetch(`${base}/api/admin/community`);
   assert.equal(locked.status, 401);
   assert.equal((await locked.text()).includes(secretClient), false);
