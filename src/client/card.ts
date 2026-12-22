@@ -27,28 +27,39 @@ export type CardData = {
   contract?: boolean;
   /** Prompt text direction. The "Draw:" label stays left to right. */
   dir?: "ltr" | "rtl";
+  /** Server-marked golden round. Changes the poster treatment only. */
+  golden?: boolean;
 };
 
 const PAPER = "#F4EFE4";
 const INK = "#1A120B";
 const VERM = "#E23A2B";
+const GOLD = "#C6A035";
+const GOLD_DEEP = "#8A6A12";
+const GOLD_WASH = "#F8EFC8";
 
 export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: number): void {
   const device = ctx.getTransform().a || 1;
   ctx.save();
-  ctx.fillStyle = PAPER;
+  ctx.fillStyle = data.golden ? GOLD_WASH : PAPER;
   ctx.fillRect(0, 0, CARD_W, CARD_H);
 
   roundRect(ctx, 28, 28, CARD_W - 56, CARD_H - 56, 36);
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = INK;
+  ctx.lineWidth = data.golden ? 10 : 6;
+  ctx.strokeStyle = data.golden ? GOLD : INK;
   ctx.stroke();
+  if (data.golden) {
+    roundRect(ctx, 42, 42, CARD_W - 84, CARD_H - 84, 28);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+  }
 
   ctx.textBaseline = "top";
   ctx.textAlign = "left";
-  ctx.fillStyle = VERM;
+  ctx.fillStyle = data.golden ? GOLD_DEEP : VERM;
   ctx.font = "600 34px Outfit, sans-serif";
-  ctx.fillText("Draw:", 88, 92);
+  ctx.fillText(data.golden ? "Golden:" : "Draw:", 88, 92);
 
   ctx.fillStyle = INK;
   const promptMaxW = CARD_W - 176;
@@ -98,8 +109,8 @@ export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: nu
   ctx.restore();
   ctx.restore();
 
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = INK;
+  ctx.lineWidth = data.golden ? 7 : 5;
+  ctx.strokeStyle = data.golden ? GOLD_DEEP : INK;
   roundRect(ctx, frameX, frameY, frameW, frameH, 28);
   ctx.stroke();
 
@@ -113,7 +124,12 @@ export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: nu
   }
   ctx.font = "500 28px Outfit, sans-serif";
   ctx.fillStyle = "rgba(26, 18, 11, 0.48)";
-  if (data.sponsor) {
+  if (data.golden) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = GOLD_DEEP;
+    ctx.font = "600 22px Outfit, sans-serif";
+    ctx.fillText("Post on X and tag @halfandhalfart · chance at $HALF", CARD_W / 2, 1228);
+  } else if (data.sponsor) {
     ctx.textAlign = "center";
     ctx.fillText(`halfandhalf.art · sponsored by ${data.sponsor}`, CARD_W / 2, 1228);
   } else {
@@ -150,7 +166,7 @@ export function paintFrame(ctx: CanvasRenderingContext2D, data: CardData, gap: n
   ctx.restore();
   ctx.restore();
   ctx.save();
-  ctx.strokeStyle = INK;
+  ctx.strokeStyle = data.golden ? GOLD_DEEP : INK;
   ctx.setLineDash([12, 10]);
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -265,14 +281,15 @@ function roundRect(
   ctx.closePath();
 }
 
-export function xIntent(prompt: string, leftCountry: string, rightCountry: string): string {
+export function xIntent(prompt: string, leftCountry: string, rightCountry: string, golden = false): string {
   const text = [
-    "Two strangers. One drawing. 25 seconds.",
+    golden ? "Golden round. Two strangers. One drawing." : "Two strangers. One drawing. 25 seconds.",
     "",
-    `Draw: ${prompt}`,
+    `${golden ? "Golden" : "Draw"}: ${prompt}`,
     `Left ${flagEmoji(leftCountry)}  ·  Right ${flagEmoji(rightCountry)}`,
     "",
     "We couldn't see each other's half.",
+    ...(golden ? ["", "Tag @halfandhalfart for a chance at $HALF rewards."] : []),
     "",
     window.location.origin,
   ].join("\n");
@@ -287,6 +304,7 @@ async function renderCardBlob(data: {
   leftCountry: string;
   rightCountry: string;
   sponsor?: string;
+  golden?: boolean;
 }): Promise<{ blob: Blob; name: string } | null> {
   await document.fonts.ready;
   await Promise.all([
@@ -294,6 +312,7 @@ async function renderCardBlob(data: {
     document.fonts.load("600 34px Outfit"),
     document.fonts.load("500 28px Outfit"),
     document.fonts.load("600 26px Outfit"),
+    document.fonts.load("600 22px Outfit"),
   ]);
   const [leftFlag, rightFlag] = await Promise.all([loadFlag(data.leftCountry), loadFlag(data.rightCountry)]);
   const scale = 2;
@@ -310,7 +329,8 @@ async function renderCardBlob(data: {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  return { blob, name: `half-and-half-${slug || "card"}.png` };
+  const prefix = data.golden ? "half-and-half-golden" : "half-and-half";
+  return { blob, name: `${prefix}-${slug || "card"}.png` };
 }
 
 export async function downloadCard(data: {
@@ -321,6 +341,7 @@ export async function downloadCard(data: {
   leftCountry: string;
   rightCountry: string;
   sponsor?: string;
+  golden?: boolean;
 }): Promise<void> {
   const rendered = await renderCardBlob(data);
   if (!rendered) return;
@@ -339,6 +360,7 @@ export async function cardDataUrl(data: {
   right: Stroke[];
   leftCountry: string;
   rightCountry: string;
+  golden?: boolean;
 }): Promise<string | null> {
   await document.fonts.ready.catch(() => undefined);
   const [leftFlag, rightFlag] = await Promise.all([loadFlag(data.leftCountry), loadFlag(data.rightCountry)]);
@@ -364,6 +386,7 @@ export async function cardFile(data: {
   leftCountry: string;
   rightCountry: string;
   sponsor?: string;
+  golden?: boolean;
 }): Promise<File | null> {
   const rendered = await renderCardBlob(data);
   if (!rendered) return null;

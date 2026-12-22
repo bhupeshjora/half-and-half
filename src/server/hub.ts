@@ -1,6 +1,7 @@
 import { normalizeCountry, randomCountry } from "../shared/countries.js";
 import { cleanComment } from "../shared/comment.js";
 import { botStrokes, hashSeed } from "../shared/doodles.js";
+import { pickGoldenPrompt, rollGolden } from "../shared/golden.js";
 import { emptyRecent, pickGhostPrompt, pickMatchPrompt, rememberPrompt, type RecentPrompts } from "../shared/prompts.js";
 import {
   COMMENT_LIMIT,
@@ -59,6 +60,7 @@ type Side = {
 type Room = {
   id: string;
   prompt: string;
+  golden: boolean;
   left: Side;
   right: Side;
   startedAt: number;
@@ -116,6 +118,11 @@ export class Hub {
       voiceCooled?: (clientId: string) => boolean;
       /** Voice stays off unless this returns true. Missing TURN config must not fall open. */
       voiceEnabled?: () => boolean;
+    },
+    private readonly golden?: {
+      /** 0 disables golden rounds. 1 forces every match golden. Default 0 so tests stay ordinary unless they opt in. */
+      oneIn?: number;
+      rand?: () => number;
     },
   ) {}
 
@@ -544,17 +551,21 @@ export class Hub {
       if (b && !b.roomId) this.enqueue(bId);
       return;
     }
-    const prompt = pickMatchPrompt(Math.random, a.recent, b.recent);
+    const golden = this.rollGoldenRound();
+    const prompt = golden
+      ? pickGoldenPrompt(Math.random, a.recent, b.recent)
+      : pickMatchPrompt(Math.random, a.recent, b.recent);
     rememberPrompt(a.recent, prompt);
     rememberPrompt(b.recent, prompt);
     const aOnLeft = Math.random() < 0.5;
     const leftPlayer = aOnLeft ? a : b;
     const rightPlayer = aOnLeft ? b : a;
-    this.openRoom(prompt, humanSide(leftPlayer), humanSide(rightPlayer));
+    this.openRoom(prompt, humanSide(leftPlayer), humanSide(rightPlayer), golden);
   }
 
   private matchBot(player: Player): void {
-    const prompt = pickGhostPrompt(Math.random, player.recent);
+    const golden = this.rollGoldenRound();
+    const prompt = golden ? pickGoldenPrompt(Math.random, player.recent) : pickGhostPrompt(Math.random, player.recent);
     rememberPrompt(player.recent, prompt);
     const humanOnLeft = Math.random() < 0.5;
     const botRole: Role = humanOnLeft ? "right" : "left";
@@ -567,15 +578,21 @@ export class Hub {
       comments: 0,
     };
     const human = humanSide(player);
-    this.openRoom(prompt, humanOnLeft ? human : bot, humanOnLeft ? bot : human);
+    this.openRoom(prompt, humanOnLeft ? human : bot, humanOnLeft ? bot : human, golden);
   }
 
-  private openRoom(prompt: string, left: Side, right: Side): void {
+  /** The server alone decides. Client messages cannot mark a round golden. */
+  private rollGoldenRound(): boolean {
+    return rollGolden(this.golden?.rand ?? Math.random, this.golden?.oneIn ?? 0);
+  }
+
+  private openRoom(prompt: string, left: Side, right: Side, golden: boolean): void {
     const id = crypto.randomUUID();
     const startedAt = Date.now();
     const room: Room = {
       id,
       prompt,
+      golden,
       left,
       right,
       startedAt,
@@ -603,6 +620,7 @@ export class Hub {
         startedAt,
         durationMs: this.roundMs,
         serverNow: Date.now(),
+        ...(golden ? { golden: true } : {}),
       });
     }
     if (left.isBot || right.isBot) this.scheduleBot(room, false);
@@ -653,6 +671,7 @@ export class Hub {
         promptId: room.prompt,
         role: viewer,
         roomId: room.id,
+        ...(room.golden ? { golden: true } : {}),
         ...(humanMatch ? { chat: true } : {}),
         partnerClientId: (viewer === "left" ? this.players.get(room.right.id) : this.players.get(room.left.id))?.clientId,
         left: {

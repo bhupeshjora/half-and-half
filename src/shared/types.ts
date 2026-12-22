@@ -83,6 +83,8 @@ export type MatchedMessage = {
   startedAt: number;
   durationMs: number;
   serverNow: number;
+  /** Present only when the server marked this match as a golden round. */
+  golden?: boolean;
 };
 
 export type RevealMessage = {
@@ -97,6 +99,8 @@ export type RevealMessage = {
   chat?: boolean;
   roomId?: string;
   partnerClientId?: string;
+  /** Present only when the server marked this match as a golden round. */
+  golden?: boolean;
 };
 
 export type ServerMessage =

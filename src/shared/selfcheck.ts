@@ -57,6 +57,14 @@ import {
   rememberPrompt,
 } from "./prompts.js";
 import { botStrokes } from "./doodles.js";
+import {
+  GOLDEN_PROMPTS,
+  GOLDEN_RECIPES,
+  GOLDEN_ROUND_ONE_IN,
+  goldenRoundOneIn,
+  isGoldenPrompt,
+  rollGolden,
+} from "./golden.js";
 import { cleanComment } from "./comment.js";
 import { floodFillRGBA } from "./fill.js";
 import { COMMENT_LIMIT, HALF_ASPECT, MAX_FILLS, REACTIONS, ROUND_MS, type Role, type ServerMessage, type Stroke } from "./types.js";
@@ -1517,6 +1525,7 @@ assert.equal(landingSrc.includes("{row.flag}"), false);
 assert.equal(landingSrc.includes("lang-toggle"), false);
 assert.match(landingSrc, /<Flag code=\{row\.code\}/);
 assert.match(landingSrc, /<span>Draw <\/span>/);
+assert.match(landingSrc, /Golden round/);
 assert.match(landingSrc, /FollowXButton/);
 assert.match(landingSrc, /<FollowPrompt \/>/);
 const followSrc = await readFile(path.resolve("src/client/xFollow.tsx"), "utf8");
@@ -2099,4 +2108,118 @@ console.log("community features ok");
   else process.env.ASSET_BASE_URL = savedAssetBase;
   rmSync(clientRoot, { recursive: true, force: true });
   console.log("cdn assets and card uploads ok");
+}
+
+{
+  assert.equal(GOLDEN_ROUND_ONE_IN, 500);
+  assert.equal(goldenRoundOneIn(undefined), 500);
+  assert.equal(goldenRoundOneIn(""), 500);
+  assert.equal(goldenRoundOneIn("nope"), 500);
+  assert.equal(goldenRoundOneIn("-3"), 500);
+  assert.equal(goldenRoundOneIn("1"), 1);
+  assert.equal(goldenRoundOneIn("0"), 0);
+  assert.equal(goldenRoundOneIn("250"), 250);
+  assert.equal(rollGolden(() => 0, 500), true);
+  assert.equal(rollGolden(() => 0.5, 500), false);
+  assert.equal(rollGolden(() => 0, 0), false);
+  assert.equal(rollGolden(() => 0.99, 1), true);
+  assert.equal(new Set(GOLDEN_PROMPTS).size, GOLDEN_PROMPTS.length);
+  for (const prompt of GOLDEN_PROMPTS) {
+    const words = prompt.trim().split(/\s+/).length;
+    assert.ok(words >= 2 && words <= 5, `golden prompt length ${words}: ${prompt}`);
+    assert.equal((MATCH_PROMPTS as readonly string[]).includes(prompt), false, `golden prompt leaked into match bank: ${prompt}`);
+    assert.equal(typeof GOLDEN_RECIPES[prompt], "function", `missing golden recipe: ${prompt}`);
+    assert.equal(isGoldenPrompt(prompt), true);
+    for (const role of ["left", "right"] as Role[]) {
+      const strokes = botStrokes(prompt, role, 11);
+      const stats = coverage(strokes);
+      const minSpan = 0.35 * (0.5 / HALF_ASPECT) - 0.015;
+      assert.ok(stats.points >= 40 && stats.span >= minSpan, `${prompt} [${role}] points=${stats.points} span=${stats.span.toFixed(2)}`);
+    }
+  }
+  const indexSrc = await readFile(path.resolve("src/server/index.ts"), "utf8");
+  assert.match(indexSrc, /goldenRoundOneIn\(\)/);
+  assert.match(indexSrc, /oneIn: goldenOneIn/);
+  const cardSrcGolden = await readFile(path.resolve("src/client/card.ts"), "utf8");
+  assert.match(cardSrcGolden, /Golden:/);
+  assert.match(cardSrcGolden, /@halfandhalfart/);
+  assert.match(cardSrcGolden, /\$HALF/);
+  assert.equal(cardSrcGolden.includes("connect wallet"), false);
+  const screensGolden = await readFile(path.resolve("src/client/screens.tsx"), "utf8");
+  assert.match(screensGolden, /match\.golden === true/);
+  assert.match(screensGolden, /reveal\.golden === true/);
+  assert.match(screensGolden, /GOLDEN_REWARD_COPY/);
+  assert.equal(screensGolden.includes("TOKEN_CA"), false);
+  const landingHtml = await readFile(path.resolve("index.html"), "utf8");
+  assert.equal(landingHtml.includes("Golden round"), false);
+
+  const ordinary = new Hub(40, 250);
+  const leftSock = new Fake();
+  const rightSock = new Fake();
+  const leftId = ordinary.connect(leftSock, "US");
+  const rightId = ordinary.connect(rightSock, "JP");
+  ordinary.handle(leftId, { type: "queue", golden: true });
+  ordinary.handle(rightId, { type: "queue", golden: true });
+  const ordinaryLeft = last(leftSock, "matched");
+  const ordinaryRight = last(rightSock, "matched");
+  assert.ok(ordinaryLeft && ordinaryLeft.type === "matched");
+  assert.ok(ordinaryRight && ordinaryRight.type === "matched");
+  assert.equal(ordinaryLeft.golden, undefined);
+  assert.equal(ordinaryRight.golden, undefined);
+  assert.equal(isGoldenPrompt(ordinaryLeft.prompt), false);
+  ordinary.handle(leftId, { type: "done", golden: true });
+  ordinary.handle(rightId, { type: "done", golden: true });
+  const ordinaryReveal = last(leftSock, "reveal");
+  assert.ok(ordinaryReveal && ordinaryReveal.type === "reveal");
+  assert.equal(ordinaryReveal.golden, undefined);
+  ordinary.stop();
+
+  const forced = new Hub(40, 250, undefined, undefined, { oneIn: 1 });
+  const goldA = new Fake();
+  const goldB = new Fake();
+  const goldAId = forced.connect(goldA, "US");
+  const goldBId = forced.connect(goldB, "FR");
+  forced.handle(goldAId, { type: "queue" });
+  forced.handle(goldBId, { type: "queue" });
+  const goldMatchA = last(goldA, "matched");
+  const goldMatchB = last(goldB, "matched");
+  assert.ok(goldMatchA && goldMatchA.type === "matched" && goldMatchA.golden === true);
+  assert.ok(goldMatchB && goldMatchB.type === "matched" && goldMatchB.golden === true);
+  assert.equal(goldMatchA.prompt, goldMatchB.prompt);
+  assert.equal(isGoldenPrompt(goldMatchA.prompt), true);
+  forced.handle(goldAId, { type: "done" });
+  forced.handle(goldBId, { type: "done" });
+  const goldReveal = last(goldA, "reveal");
+  assert.ok(goldReveal && goldReveal.type === "reveal" && goldReveal.golden === true);
+  forced.stop();
+
+  const soloGold = new Hub(30, 200, undefined, undefined, { oneIn: 1 });
+  const soloSock = new Fake();
+  const soloGoldId = soloGold.connect(soloSock, "US");
+  soloGold.handle(soloGoldId, { type: "queue" });
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const soloGoldMatch = last(soloSock, "matched");
+  assert.ok(soloGoldMatch && soloGoldMatch.type === "matched" && soloGoldMatch.golden === true);
+  assert.equal(isGoldenPrompt(soloGoldMatch.prompt), true);
+  soloGold.handle(soloGoldId, { type: "done" });
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  const soloGoldReveal = last(soloSock, "reveal");
+  assert.ok(soloGoldReveal && soloGoldReveal.type === "reveal" && soloGoldReveal.golden === true);
+  const soloBotSide = soloGoldMatch.role === "left" ? soloGoldReveal.right : soloGoldReveal.left;
+  const soloBotInk = decodeStrokes(soloBotSide.strokes);
+  assert.ok(soloBotInk && soloBotInk.length > 5);
+  soloGold.stop();
+
+  const rare = new Hub(40, 250, undefined, undefined, { oneIn: 500, rand: () => 0.5 });
+  const rareSock = new Fake();
+  const rarePeer = new Fake();
+  const rareId = rare.connect(rareSock, "US");
+  const rarePeerId = rare.connect(rarePeer, "DE");
+  rare.handle(rareId, { type: "queue" });
+  rare.handle(rarePeerId, { type: "queue" });
+  const rareMatch = last(rareSock, "matched");
+  assert.ok(rareMatch && rareMatch.type === "matched");
+  assert.equal(rareMatch.golden, undefined);
+  rare.stop();
+  console.log("golden rounds ok");
 }

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { countryName } from "../shared/countries";
 import { formatCount } from "../shared/format";
 import { BRUSH_SIZES, COMMENT_LIMIT, HALF_ASPECT, INK_COLORS, REACTIONS, type Stroke } from "../shared/types";
+import { GOLDEN_REWARD_COPY } from "../shared/golden";
 import { CARD_H, CARD_W, FRAME_H, FRAME_W, cardDataUrl, cardFile, downloadCard, paintFrame, xIntent, type CardData } from "./card";
 import { BattleStrip, ReportButton, StreakMark, StreakNote } from "./extras";
 import { clientId } from "./id";
@@ -471,6 +472,7 @@ export function DrawScreen({
   const role = match.role;
   const englishPrompt = match.prompt;
   const shown = usePromptText(englishPrompt);
+  const golden = match.golden === true;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -519,7 +521,10 @@ export function DrawScreen({
   const columnWidth = `min(100%, 42rem, calc((100dvh - 23.25rem) * ${HALF_ASPECT}))`;
 
   return (
-    <main className="flex h-dvh flex-col overflow-hidden overscroll-x-none px-2 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.45rem,env(safe-area-inset-bottom))] sm:px-5">
+    <main
+      data-testid={golden ? "golden-draw" : "draw"}
+      className="flex h-dvh flex-col overflow-hidden overscroll-x-none px-2 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.45rem,env(safe-area-inset-bottom))] sm:px-5"
+    >
       <div className={`mx-auto flex min-h-0 w-full flex-1 flex-col ${phone ? "" : "items-center"}`}>
       <div
         data-testid="draw-column"
@@ -555,7 +560,17 @@ export function DrawScreen({
               </span>
             </div>
           </div>
-          <p data-testid="prompt" className="mt-2 text-left font-serif text-[1.6rem] leading-tight font-bold tracking-tight sm:mt-1 sm:text-[clamp(1.15rem,2.4vw,1.7rem)]">
+          {golden ? (
+            <p className="mt-2 sm:mt-1">
+              <span data-testid="golden-badge" className="golden-badge">
+                Golden round
+              </span>
+            </p>
+          ) : null}
+          <p
+            data-testid="prompt"
+            className={`mt-2 text-left font-serif text-[1.6rem] leading-tight font-bold tracking-tight sm:mt-1 sm:text-[clamp(1.15rem,2.4vw,1.7rem)] ${golden ? "text-gold-deep" : ""}`}
+          >
             <span>Draw </span>
             <span dir={shown.dir} lang={shown.lang}>
               {shown.text}
@@ -569,8 +584,8 @@ export function DrawScreen({
           data-testid="board"
           className={
             phone
-              ? "relative min-h-0 w-full flex-1 overflow-hidden rounded-2xl border-2 border-ink bg-white"
-              : `relative w-full overflow-hidden border-2 border-ink bg-white shadow-[8px_8px_0_#1a120b] ${urgent ? "shadow-[8px_8px_0_#e23a2b]" : ""}`
+              ? `relative min-h-0 w-full flex-1 overflow-hidden rounded-2xl border-2 bg-white ${golden ? "border-gold golden-board" : "border-ink"}`
+              : `relative w-full overflow-hidden border-2 bg-white ${golden ? "border-gold golden-board" : `border-ink shadow-[8px_8px_0_#1a120b] ${urgent ? "shadow-[8px_8px_0_#e23a2b]" : ""}`}`
           }
           style={
             phone
@@ -1001,6 +1016,7 @@ export function RevealScreen({
         right: reveal.right.strokes,
         leftCountry: reveal.left.country,
         rightCountry: reveal.right.country,
+        golden: reveal.golden === true,
       }).then((image) => {
         if (!image || cancelled) return;
         void fetch(`/api/drawings/${id}/card`, {
@@ -1080,6 +1096,7 @@ export function RevealScreen({
           right: reveal.right.strokes,
           leftCountry: reveal.left.country,
           rightCountry: reveal.right.country,
+          golden: reveal.golden === true,
           ...flags,
         },
         gap,
@@ -1094,13 +1111,14 @@ export function RevealScreen({
     };
   }, [reveal, flags, gap, shown.text, shown.dir]);
 
-  const href = xIntent(shown.text, reveal.left.country, reveal.right.country);
+  const golden = reveal.golden === true;
+  const href = xIntent(shown.text, reveal.left.country, reveal.right.country, golden);
   const pngSponsor = usePngSponsor();
   const [shared, setShared] = useState<"idle" | "copied">("idle");
   const youCountry = reveal.role === "left" ? reveal.left.country : reveal.right.country;
   const shareCard = async () => {
     const url = window.location.origin;
-    const text = `Draw: ${shown.text}`;
+    const text = `${golden ? "Golden" : "Draw"}: ${shown.text}`;
     const file = await cardFile({
       prompt: shown.text,
       slug: reveal.prompt,
@@ -1109,6 +1127,7 @@ export function RevealScreen({
       leftCountry: reveal.left.country,
       rightCountry: reveal.right.country,
       sponsor: pngSponsor ?? undefined,
+      golden,
     });
     const payload = { title: "Half & Half", text, url, files: file ? [file] : undefined };
     try {
@@ -1188,14 +1207,21 @@ export function RevealScreen({
           </p>
         ) : null}
         <p className="sr-only" data-testid="reveal-summary">
-          Draw: {reveal.prompt}. Left {reveal.left.country} {countryName(reveal.left.country)}. Right {reveal.right.country}{" "}
+          {golden ? "Golden round. " : ""}Draw: {reveal.prompt}. Left {reveal.left.country} {countryName(reveal.left.country)}. Right {reveal.right.country}{" "}
           {countryName(reveal.right.country)}.
         </p>
         <div className="relative mb-2 mt-2 w-full text-left">
           <Spark className="pointer-events-none absolute top-0 right-0" />
           <div className="pr-12">
-            <p className="text-sm font-semibold text-verm">Draw:</p>
-            <p className="font-serif text-[1.65rem] leading-tight font-bold tracking-tight">{shown.text}</p>
+            {golden ? (
+              <p className="mb-1">
+                <span data-testid="golden-badge" className="golden-badge">
+                  Golden round
+                </span>
+              </p>
+            ) : null}
+            <p className={`text-sm font-semibold ${golden ? "text-gold-deep" : "text-verm"}`}>{golden ? "Golden:" : "Draw:"}</p>
+            <p className={`font-serif text-[1.65rem] leading-tight font-bold tracking-tight ${golden ? "text-gold-deep" : ""}`}>{shown.text}</p>
           </div>
         </div>
         <div className="flex w-full shrink-0 justify-center">
@@ -1209,7 +1235,7 @@ export function RevealScreen({
             data-frame-h={FRAME_H}
             data-png-w={CARD_W}
             data-png-h={CARD_H}
-            className="box-border block w-full max-w-full rounded-2xl border border-ink shadow-[0_4px_10px_rgba(26,18,11,0.08)]"
+            className={`box-border block w-full max-w-full rounded-2xl border shadow-[0_4px_10px_rgba(26,18,11,0.08)] ${golden ? "golden-card border-gold" : "border-ink"}`}
             style={{ aspectRatio: `${FRAME_W} / ${FRAME_H}` }}
           />
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -1234,6 +1260,11 @@ export function RevealScreen({
           <Flag code={reveal.right.country} className="h-3.5 w-5" />
         </div>
         <p className="mt-1 text-[11px] tracking-wide text-ink/35">half & half</p>
+        {golden ? (
+          <p data-testid="golden-reward" className="mt-2 max-w-sm text-center text-xs font-medium text-gold-deep">
+            {GOLDEN_REWARD_COPY}
+          </p>
+        ) : null}
 
         <RevealSponsor />
 
@@ -1309,6 +1340,7 @@ export function RevealScreen({
                 leftCountry: reveal.left.country,
                 rightCountry: reveal.right.country,
                 sponsor: pngSponsor ?? undefined,
+                golden,
               });
             }}
             className="flex flex-col items-center gap-1"
