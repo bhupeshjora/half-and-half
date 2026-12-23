@@ -8,7 +8,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const ARTIFACTS = "/opt/cursor/artifacts";
 
 const server = spawn("node", ["dist/server.js"], {
-  env: { ...process.env, PORT: String(PORT), NODE_ENV: "production" },
+  env: { ...process.env, PORT: String(PORT), NODE_ENV: "production", GOLDEN_ROUND_ONE_IN: "0" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 server.stdout.on("data", (chunk) => process.stdout.write(chunk));

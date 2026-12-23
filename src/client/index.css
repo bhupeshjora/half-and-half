@@ -8,6 +8,9 @@
   --color-ink: #1a120b;
   --color-verm: #e23a2b;
   --color-card: #fffdf8;
+  --color-gold: #c6a035;
+  --color-gold-deep: #8a6a12;
+  --color-gold-wash: #f8efc8;
 }
 
 html,
@@ -80,6 +83,31 @@ html.keyboard :focus-visible {
 
 .urgent-pulse {
   animation: urgent-pulse 0.55s ease-in-out infinite;
+}
+
+.golden-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1.5px solid #c6a035;
+  background: #f8efc8;
+  color: #8a6a12;
+  border-radius: 999px;
+  padding: 0.15rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.golden-board {
+  border-color: #c6a035 !important;
+  box-shadow: 8px 8px 0 #c6a035;
+}
+
+.golden-card {
+  border-color: #c6a035 !important;
+  box-shadow: 0 0 0 3px #f8efc8, 0 8px 18px rgba(138, 106, 18, 0.16);
 }
 
 @keyframes spin-slow {

@@ -32,6 +32,7 @@ The server listens on `PORT` (default `3000`) and serves the built site and the 
 | `PORT` | `3000` | HTTP and WebSocket port |
 | `MATCH_TIMEOUT_MS` | `420` | How long to wait for a human before a ghost artist joins |
 | `ROUND_MS` | `20000` | Drawing time |
+| `GOLDEN_ROUND_ONE_IN` | `500` | One golden match in this many matches. `1` forces every match golden. `0` turns golden rounds off. The server rolls this; a client cannot mark its own round golden. |
 | `ASSET_BASE_URL` | unset | Optional CDN origin for static files, for example `https://cdn.halfandhalf.art`. Leave unset for same-origin `/assets`, `/flags`, and icons. API calls and `/ws` always stay on the page host. |
 
 ### Static files on a CDN subdomain

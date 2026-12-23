@@ -1,4 +1,5 @@
 import { Artist, clipToRole, fitHalfToAspect, mulberry32, wobbleStrokes, type RawStroke } from "./artist.js";
+import { GOLDEN_RECIPES } from "./golden.js";
 import { PROMPTS, RECIPES } from "./recipes.js";
 import type { Role, Stroke } from "./types.js";
 
@@ -19,7 +20,7 @@ export function pickPrompt(rand: () => number, avoid?: string): string {
 }
 
 export function fullStrokes(prompt: string, seed: number): RawStroke[] {
-  const draw = RECIPES[prompt] ?? RECIPES["a horse"];
+  const draw = RECIPES[prompt] ?? GOLDEN_RECIPES[prompt] ?? RECIPES["a horse"];
   const artist = new Artist();
   draw?.(artist);
   return wobbleStrokes(artist.strokes, mulberry32(seed >>> 0));
