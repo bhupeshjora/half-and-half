@@ -14,7 +14,7 @@ import {
   type Stroke,
 } from "../shared/types.js";
 import { sanitizeVoicePayload } from "../shared/ice.js";
-import { decodeStrokes, packStrokes } from "../shared/wire.js";
+import { decodeStrokes, packStrokes, playerInkAllowed } from "../shared/wire.js";
 
 export type Socket = {
   readyState: number;
@@ -288,7 +288,7 @@ export class Hub {
     if (type === "strokes" || type === "stroke") {
       if (room.phase !== "draw") return;
       const strokes = decodeStrokes(fields.strokes);
-      if (!strokes) return;
+      if (!strokes || !playerInkAllowed(strokes)) return;
       side.strokes = strokes;
       return;
     }
@@ -865,7 +865,7 @@ export class Hub {
       const msg = JSON.parse(raw) as { type?: string; strokes?: unknown };
       if (msg.type !== "strokes") return;
       const strokes = decodeStrokes(msg.strokes);
-      if (strokes) side.strokes = strokes;
+      if (strokes && playerInkAllowed(strokes)) side.strokes = strokes;
     } catch {
       /* ignore malformed frames */
     }

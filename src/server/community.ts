@@ -4,6 +4,37 @@ import { battlePhase, topCountries, utcDayKey } from "../shared/battle.js";
 import { normalizeCountry } from "../shared/countries.js";
 
 const MAX_IMAGE = 180_000;
+const JPEG_PREFIX = "data:image/jpeg;base64,";
+const PNG_PREFIX = "data:image/png;base64,";
+
+function hallPayload(image: string, prefix: string): Buffer | null {
+  if (typeof image !== "string" || image.length > MAX_IMAGE || !image.startsWith(prefix)) return null;
+  const payload = image.slice(prefix.length);
+  if (payload.length < 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) return null;
+  return Buffer.from(payload, "base64");
+}
+
+/**
+ * Current clients upload JPEG cards. Older browsers can turn canvas JPEG
+ * export into PNG, and stored hall cards include those PNGs.
+ */
+export function isHallCardImage(image: string): boolean {
+  const jpeg = hallPayload(image, JPEG_PREFIX);
+  if (jpeg && jpeg.length >= 3 && jpeg[0] === 0xff && jpeg[1] === 0xd8 && jpeg[2] === 0xff) return true;
+  const png = hallPayload(image, PNG_PREFIX);
+  return Boolean(
+    png &&
+      png.length >= 8 &&
+      png[0] === 0x89 &&
+      png[1] === 0x50 &&
+      png[2] === 0x4e &&
+      png[3] === 0x47 &&
+      png[4] === 0x0d &&
+      png[5] === 0x0a &&
+      png[6] === 0x1a &&
+      png[7] === 0x0a,
+  );
+}
 const MAX_HALL = 120;
 /** Drawings that already have a card image. Caps community.json near its current size. */
 export const MAX_DRAWINGS = 300;
@@ -297,7 +328,7 @@ export class Community {
     const row = this.drawings.find((item) => item.id === id);
     if (!row) return "rejected";
     if (row.image) return "exists";
-    if (typeof image !== "string" || !image.startsWith("data:image/") || image.length > MAX_IMAGE) {
+    if (!isHallCardImage(image)) {
       return "rejected";
     }
     row.image = image;
