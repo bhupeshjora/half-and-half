@@ -1,23 +1,35 @@
-const FLAKES = [
-  { left: "4%", size: 7, delay: "0s", duration: "11s", drift: "18px", still: "12%" },
-  { left: "11%", size: 5, delay: "1.4s", duration: "14s", drift: "-12px", still: "28%" },
-  { left: "18%", size: 8, delay: "0.6s", duration: "12s", drift: "22px", still: "8%" },
-  { left: "26%", size: 6, delay: "2.2s", duration: "15s", drift: "-16px", still: "42%" },
-  { left: "33%", size: 5, delay: "0.3s", duration: "10s", drift: "10px", still: "18%" },
-  { left: "41%", size: 7, delay: "1.8s", duration: "13s", drift: "-20px", still: "55%" },
-  { left: "48%", size: 6, delay: "2.8s", duration: "16s", drift: "14px", still: "22%" },
-  { left: "56%", size: 8, delay: "0.9s", duration: "11.5s", drift: "-8px", still: "36%" },
-  { left: "63%", size: 5, delay: "1.1s", duration: "14.5s", drift: "20px", still: "14%" },
-  { left: "71%", size: 7, delay: "2.5s", duration: "12.5s", drift: "-18px", still: "48%" },
-  { left: "78%", size: 6, delay: "0.4s", duration: "13.5s", drift: "12px", still: "26%" },
-  { left: "85%", size: 8, delay: "1.6s", duration: "10.5s", drift: "-14px", still: "9%" },
-  { left: "92%", size: 5, delay: "2.1s", duration: "15.5s", drift: "16px", still: "33%" },
-  { left: "8%", size: 6, delay: "3.2s", duration: "17s", drift: "-10px", still: "62%" },
-  { left: "52%", size: 5, delay: "3.6s", duration: "16.5s", drift: "8px", still: "70%" },
-  { left: "88%", size: 6, delay: "3.9s", duration: "18s", drift: "-6px", still: "58%" },
-] as const;
+const FLAKES = Array.from({ length: 46 }, (_, index) => {
+  const size = 16 + (index % 6) * 3;
+  const left = `${(index * 19 + 4) % 100}%`;
+  const delay = `${((index * 0.37) % 6).toFixed(2)}s`;
+  const duration = `${7.5 + (index % 6) * 0.7}s`;
+  const drift = `${(index % 2 === 0 ? 1 : -1) * (16 + (index % 5) * 7)}px`;
+  const still = `${6 + ((index * 17) % 84)}%`;
+  const spin = `${(index % 2 === 0 ? 1 : -1) * (140 + (index % 4) * 40)}deg`;
+  return { left, size, delay, duration, drift, still, spin };
+});
 
-/** Light landing-only snow. Pointer events pass through so play controls stay usable. */
+function SnowflakeMark() {
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden="true" className="xmas-flake-mark">
+      <g fill="none" stroke="#fffdf8" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M16 3.2v25.6M5.1 9.4l21.8 13.2M5.1 22.6 26.9 9.4" />
+        <path d="M16 7.2 13.2 4.6M16 7.2l2.8-2.6M16 24.8l-2.8 2.6M16 24.8l2.8 2.6" />
+        <path d="M8.4 11.4 5.2 10.6M8.4 11.4 7.2 8.2M23.6 20.6l3.2.8M23.6 20.6l1.2 3.2" />
+        <path d="M8.4 20.6 5.2 21.4M8.4 20.6 7.2 23.8M23.6 11.4l3.2-.8M23.6 11.4l1.2-3.2" />
+      </g>
+      <g fill="none" stroke="#1A120B" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M16 3.2v25.6M5.1 9.4l21.8 13.2M5.1 22.6 26.9 9.4" />
+        <path d="M16 7.2 13.2 4.6M16 7.2l2.8-2.6M16 24.8l-2.8 2.6M16 24.8l2.8 2.6" />
+        <path d="M8.4 11.4 5.2 10.6M8.4 11.4 7.2 8.2M23.6 20.6l3.2.8M23.6 20.6l1.2 3.2" />
+        <path d="M8.4 20.6 5.2 21.4M8.4 20.6 7.2 23.8M23.6 11.4l3.2-.8M23.6 11.4l1.2-3.2" />
+      </g>
+      <circle cx="16" cy="16" r="2.1" fill="#fffdf8" stroke="#1A120B" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
+/** Landing-only snow. Pointer events pass through so play controls stay usable. */
 export function ChristmasSnow() {
   return (
     <div className="xmas-snow" data-testid="christmas-snow" aria-hidden="true">
@@ -33,8 +45,11 @@ export function ChristmasSnow() {
             animationDuration: flake.duration,
             ["--drift" as string]: flake.drift,
             ["--still-top" as string]: flake.still,
+            ["--spin" as string]: flake.spin,
           }}
-        />
+        >
+          <SnowflakeMark />
+        </span>
       ))}
     </div>
   );
