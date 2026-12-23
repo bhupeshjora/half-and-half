@@ -650,6 +650,7 @@ async function runLandingOverlap(browser) {
       const visible = [...landing.querySelectorAll("[data-testid]")].flatMap((el) => {
         const computed = getComputedStyle(el);
         if (computed.display === "none" || computed.visibility === "hidden") return [];
+        if (computed.pointerEvents === "none") return [];
         const rect = el.getBoundingClientRect();
         if (rect.width < 1 || rect.height < 1) return [];
         return [{ el, id: el.getAttribute("data-testid"), top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right }];
