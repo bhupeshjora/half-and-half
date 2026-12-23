@@ -1,6 +1,8 @@
 import { normalizeCountry, randomCountry } from "../shared/countries.js";
 import { cleanComment } from "../shared/comment.js";
 import { botStrokes, hashSeed } from "../shared/doodles.js";
+import { christmasOpen, pickSecretSantaPrompt } from "../shared/christmas.js";
+import { pickGoldenPrompt, rollGolden } from "../shared/golden.js";
 import { emptyRecent, pickGhostPrompt, pickMatchPrompt, rememberPrompt, type RecentPrompts } from "../shared/prompts.js";
 import {
   COMMENT_LIMIT,
@@ -59,6 +61,7 @@ type Side = {
 type Room = {
   id: string;
   prompt: string;
+  golden: boolean;
   left: Side;
   right: Side;
   startedAt: number;
@@ -69,6 +72,7 @@ type Room = {
   reactionTimers: ReturnType<typeof setTimeout>[];
   revealAt?: number;
   voice?: { left?: number; right?: number; started?: boolean };
+  secretSanta: boolean;
 };
 
 /** Coalesce presence fan-out. Landing pills update within this window. */
@@ -89,7 +93,7 @@ export class Hub {
   private queue: string[] = [];
   private rooms = new Map<string, Room>();
   private queueTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private invites = new Map<string, { hostId: string; timer: ReturnType<typeof setTimeout> }>();
+  private invites = new Map<string, { hostId: string; timer: ReturnType<typeof setTimeout>; secretSanta: boolean }>();
   private pulse?: ReturnType<typeof setInterval>;
   private sweepTimer?: ReturnType<typeof setInterval>;
   private onlineTimer?: ReturnType<typeof setTimeout>;
@@ -116,8 +120,23 @@ export class Hub {
       voiceCooled?: (clientId: string) => boolean;
       /** Voice stays off unless this returns true. Missing TURN config must not fall open. */
       voiceEnabled?: () => boolean;
+      /** Test clock. Production uses Date.now. */
+      now?: () => number;
+    },
+    private readonly golden?: {
+      /** 0 disables golden rounds. 1 forces every match golden. Default 0 so tests stay ordinary unless they opt in. */
+      oneIn?: number;
+      rand?: () => number;
     },
   ) {}
+
+  private now(): number {
+    return this.hooks?.now?.() ?? Date.now();
+  }
+
+  private seasonOpen(): boolean {
+    return christmasOpen(this.now());
+  }
 
   start(): void {
     this.pulse = setInterval(() => this.beat(), 25_000);
@@ -235,8 +254,9 @@ export class Hub {
     if (type === "host" || type === "create_invite") {
       if (player.roomId) return;
       this.dequeue(id);
-      const code = this.createInvite(id);
-      this.send(player, { type: "invite", code });
+      const secretSanta = fields.secretSanta === true && this.seasonOpen();
+      const code = this.createInvite(id, secretSanta);
+      this.send(player, secretSanta ? { type: "invite", code, secretSanta: true } : { type: "invite", code });
       return;
     }
 
@@ -468,10 +488,10 @@ export class Hub {
     this.rooms.delete(room.id);
     left.roomId = undefined;
     right.roomId = undefined;
-    this.matchHumans(left.id, right.id);
+    this.matchHumans(left.id, right.id, room.secretSanta && this.seasonOpen());
   }
 
-  private createInvite(id: string): string {
+  private createInvite(id: string, secretSanta: boolean): string {
     this.dropInviteFor(id);
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let code = "";
@@ -482,7 +502,7 @@ export class Hub {
     }
     const timer = setTimeout(() => this.expireInvite(code), 10 * 60 * 1000);
     timer.unref?.();
-    this.invites.set(code, { hostId: id, timer });
+    this.invites.set(code, { hostId: id, timer, secretSanta });
     const host = this.players.get(id);
     if (host) host.inviteCode = code;
     return code;
@@ -506,10 +526,11 @@ export class Hub {
       this.send(player, { type: "room_error" });
       return;
     }
+    const secretSanta = invite.secretSanta && this.seasonOpen();
     this.dropInvite(code);
     this.dequeue(player.id);
     this.dequeue(host.id);
-    this.matchHumans(host.id, player.id);
+    this.matchHumans(host.id, player.id, secretSanta);
   }
 
   private expireInvite(code: string): void {
@@ -536,7 +557,7 @@ export class Hub {
     this.dropInvite(player.inviteCode);
   }
 
-  private matchHumans(aId: string, bId: string): void {
+  private matchHumans(aId: string, bId: string, secretSanta = false): void {
     const a = this.players.get(aId);
     const b = this.players.get(bId);
     if (!a || !b || a.roomId || b.roomId) {
@@ -544,17 +565,24 @@ export class Hub {
       if (b && !b.roomId) this.enqueue(bId);
       return;
     }
-    const prompt = pickMatchPrompt(Math.random, a.recent, b.recent);
+    const santa = secretSanta && this.seasonOpen();
+    const golden = santa ? false : this.rollGoldenRound();
+    const prompt = santa
+      ? pickSecretSantaPrompt(Math.random, a.recent, b.recent)
+      : golden
+        ? pickGoldenPrompt(Math.random, a.recent, b.recent)
+        : pickMatchPrompt(Math.random, a.recent, b.recent);
     rememberPrompt(a.recent, prompt);
     rememberPrompt(b.recent, prompt);
     const aOnLeft = Math.random() < 0.5;
     const leftPlayer = aOnLeft ? a : b;
     const rightPlayer = aOnLeft ? b : a;
-    this.openRoom(prompt, humanSide(leftPlayer), humanSide(rightPlayer));
+    this.openRoom(prompt, humanSide(leftPlayer), humanSide(rightPlayer), golden, santa);
   }
 
   private matchBot(player: Player): void {
-    const prompt = pickGhostPrompt(Math.random, player.recent);
+    const golden = this.rollGoldenRound();
+    const prompt = golden ? pickGoldenPrompt(Math.random, player.recent) : pickGhostPrompt(Math.random, player.recent);
     rememberPrompt(player.recent, prompt);
     const humanOnLeft = Math.random() < 0.5;
     const botRole: Role = humanOnLeft ? "right" : "left";
@@ -567,15 +595,21 @@ export class Hub {
       comments: 0,
     };
     const human = humanSide(player);
-    this.openRoom(prompt, humanOnLeft ? human : bot, humanOnLeft ? bot : human);
+    this.openRoom(prompt, humanOnLeft ? human : bot, humanOnLeft ? bot : human, golden, false);
   }
 
-  private openRoom(prompt: string, left: Side, right: Side): void {
+  /** The server alone decides. Client messages cannot mark a round golden. */
+  private rollGoldenRound(): boolean {
+    return rollGolden(this.golden?.rand ?? Math.random, this.golden?.oneIn ?? 0);
+  }
+
+  private openRoom(prompt: string, left: Side, right: Side, golden: boolean, secretSanta: boolean): void {
     const id = crypto.randomUUID();
     const startedAt = Date.now();
     const room: Room = {
       id,
       prompt,
+      golden,
       left,
       right,
       startedAt,
@@ -583,6 +617,7 @@ export class Hub {
       phase: "draw",
       timer: setTimeout(() => this.reveal(room), this.roundMs),
       reactionTimers: [],
+      secretSanta,
     };
     this.rooms.set(id, room);
     for (const side of [left, right]) {
@@ -603,6 +638,8 @@ export class Hub {
         startedAt,
         durationMs: this.roundMs,
         serverNow: Date.now(),
+        ...(golden ? { golden: true } : {}),
+        ...(secretSanta ? { secretSanta: true } : {}),
       });
     }
     if (left.isBot || right.isBot) this.scheduleBot(room, false);
@@ -653,6 +690,8 @@ export class Hub {
         promptId: room.prompt,
         role: viewer,
         roomId: room.id,
+        ...(room.golden ? { golden: true } : {}),
+        ...(room.secretSanta ? { secretSanta: true } : {}),
         ...(humanMatch ? { chat: true } : {}),
         partnerClientId: (viewer === "left" ? this.players.get(room.right.id) : this.players.get(room.left.id))?.clientId,
         left: {

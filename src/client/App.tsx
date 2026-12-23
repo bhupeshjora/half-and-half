@@ -1,8 +1,25 @@
+import { useEffect } from "react";
+import { AccountPanel } from "./AccountPanel";
+import { AccountProvider } from "./account";
 import { DrawScreen, InviteScreen, Landing, LostScreen, RevealScreen } from "./screens";
 import { useGame } from "./useGame";
 
 export function App() {
+  return (
+    <AccountProvider>
+      <GameApp />
+      <AccountPanel />
+    </AccountProvider>
+  );
+}
+
+function GameApp() {
   const game = useGame();
+
+  useEffect(() => {
+    document.body.classList.toggle("hh-playing", game.phase.name !== "landing");
+    return () => document.body.classList.remove("hh-playing");
+  }, [game.phase.name]);
 
   if (game.phase.name === "draw") {
     return (
@@ -35,7 +52,14 @@ export function App() {
     );
   }
   if (game.phase.name === "invite") {
-    return <InviteScreen code={game.phase.code} onCancel={game.goHome} onHome={game.goHome} />;
+    return (
+      <InviteScreen
+        code={game.phase.code}
+        secretSanta={game.phase.secretSanta === true}
+        onCancel={game.goHome}
+        onHome={game.goHome}
+      />
+    );
   }
   if (game.phase.name === "lost") {
     return <LostScreen onHome={game.goHome} />;

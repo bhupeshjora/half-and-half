@@ -2,7 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { countryName } from "../shared/countries";
 import { formatCount } from "../shared/format";
 import { BRUSH_SIZES, COMMENT_LIMIT, HALF_ASPECT, INK_COLORS, REACTIONS, type Stroke } from "../shared/types";
+import { GOLDEN_REWARD_COPY } from "../shared/golden";
+import { ChristmasSnow, HollySprig } from "./ChristmasSnow";
+import { useChristmasOpen } from "./christmas";
 import { CARD_H, CARD_W, FRAME_H, FRAME_W, cardDataUrl, cardFile, downloadCard, paintFrame, xIntent, type CardData } from "./card";
+import { AccountEntry } from "./AccountPanel";
+import { useAccount } from "./account";
 import { BattleStrip, ReportButton, StreakMark, StreakNote } from "./extras";
 import { clientId } from "./id";
 import { recordRound, readStreak } from "./streakStore";
@@ -173,22 +178,21 @@ function ScreenHeader({
   onHome,
   country,
   online = null,
-  streak = 0,
   className = "",
 }: {
   onHome?: () => void;
   country?: string;
   online?: number | null;
-  streak?: number;
   className?: string;
 }) {
   const phone = usePhone();
+  const account = useAccount();
   const presence = country !== undefined;
   return (
     <div className={`flex w-full shrink-0 items-center justify-between gap-2 border-b border-ink/10 pb-2 sm:border-0 sm:pb-0 ${className}`}>
       <div className="flex min-w-0 items-center gap-1.5">
         <Logo onHome={onHome} />
-        <StreakMark count={streak} compact />
+        {presence ? <StreakMark count={account.signedIn ? account.streak : readStreak()} compact /> : null}
       </div>
       <div className="flex shrink-0 items-center gap-px min-[360px]:gap-1 max-[359px]:[&_button>svg:last-child]:hidden">
         {presence ? (
@@ -202,6 +206,7 @@ function ScreenHeader({
         ) : null}
         {presence ? <OnlineDot count={online} /> : null}
         <PromptLangChip caret={phone} />
+        <AccountEntry />
         <XHeaderLink className="max-sm:hidden" />
       </div>
     </div>
@@ -221,17 +226,19 @@ export function Landing({
   country: string;
   notice: string | null;
   onStart: () => void;
-  onFriend: () => void;
+  onFriend: (secretSanta?: boolean) => void;
   onJoin: (code: string) => void;
   onHome: () => void;
 }) {
   const [friendOpen, setFriendOpen] = useState(false);
+  const christmas = useChristmasOpen();
   return (
     <main
       data-testid="landing"
-      className="flex h-auto min-h-dvh w-full flex-col gap-2 overflow-x-hidden overflow-y-auto"
+      className="relative isolate flex h-auto min-h-dvh w-full flex-col gap-2 overflow-x-hidden overflow-y-auto"
     >
-      <div data-testid="landing-top" className="h-0 shrink-0 overflow-hidden">
+      {christmas ? <ChristmasSnow /> : null}
+      <div data-testid="landing-top" className="relative z-10 h-0 shrink-0 overflow-hidden">
         <FeaturedOpenRibbon />
         <SponsorRibbon inset={false} />
       </div>
@@ -239,26 +246,27 @@ export function Landing({
         data-testid="landing-header"
         className="relative z-30 mx-auto w-full max-w-lg shrink-0 px-2 pt-[max(12px,env(safe-area-inset-top))] sm:px-0"
       >
-        <ScreenHeader country={country} online={online} onHome={onHome} streak={readStreak()} />
+        <ScreenHeader country={country} online={online} onHome={onHome} />
       </header>
-      <div className="@container mx-auto w-full max-w-lg shrink-0 px-[10px] min-[360px]:px-3 sm:px-0">
+      <div className="@container relative z-10 mx-auto w-full max-w-lg shrink-0 px-[10px] min-[360px]:px-3 sm:px-0">
         <CaStrip />
       </div>
-      <div className="mx-auto w-full max-w-lg shrink-0">
+      <div className="relative z-10 mx-auto w-full max-w-lg shrink-0">
         <BattleStrip />
       </div>
       <div
         data-testid="landing-hero"
         className={
           SHOW_SPONSOR_PLACEMENTS
-            ? "my-auto grid w-full shrink-0 grid-cols-1 items-center gap-4 min-[1024px]:grid-cols-[minmax(0,210px)_minmax(0,1fr)_minmax(0,210px)] min-[1024px]:px-5"
-            : "my-auto grid w-full shrink-0 grid-cols-1 items-center"
+            ? "relative z-10 my-auto grid w-full shrink-0 grid-cols-1 items-center gap-4 min-[1024px]:grid-cols-[minmax(0,210px)_minmax(0,1fr)_minmax(0,210px)] min-[1024px]:px-5"
+            : "relative z-10 my-auto grid w-full shrink-0 grid-cols-1 items-center"
         }
       >
         <BrandRail side="left" />
         <div className="mx-auto flex w-full max-w-lg flex-col items-center px-2 text-center sm:px-0">
           <div className="relative w-full pt-12">
             <Spark className="pointer-events-none absolute top-0 right-0" />
+            {christmas ? <HollySprig className="pointer-events-none absolute top-1 left-0 h-7 w-11" /> : null}
             <h1 className="font-serif text-[clamp(2.35rem,8vw,4.4rem)] leading-[0.92] font-bold tracking-[-0.04em]">
               Two strangers.
               <br />
@@ -268,6 +276,11 @@ export function Landing({
           <p className="mt-3 max-w-md text-sm text-ink/60 sm:text-lg">
             <span className="block font-serif text-[1.35rem] italic text-verm">25 seconds.</span>
             <span className="mt-1 block">Draw your half blind. See what you made.</span>
+            {christmas ? (
+              <span data-testid="christmas-note" className="mt-1 block text-xs font-semibold tracking-wide text-[#1F9D55]">
+                Merry Christmas
+              </span>
+            ) : null}
           </p>
           <SplitSketch country={country} />
           <button
@@ -301,29 +314,40 @@ export function Landing({
             Hall of Fame →
           </a>
           <FollowXButton className="mt-3" />
-          <p className="mt-3 text-xs font-medium tracking-wide text-ink/35">No signup · Instant</p>
+          <p className="mt-3 text-xs font-medium tracking-wide text-ink/35">Play free · Instant</p>
           <LandingPill />
           <UnderPlayOpen />
           <BrandRail side="row" />
         </div>
         <BrandRail side="right" />
       </div>
-      <div className="flex shrink-0 justify-center px-4">
+      <div className="relative z-10 flex shrink-0 justify-center px-4">
         <LandingSponsorSlot />
       </div>
-      <QuietFooter showOpenCredit />
-      {friendOpen && <FriendDialog onClose={() => setFriendOpen(false)} onCreate={onFriend} onJoin={onJoin} />}
+      <div className="relative z-10">
+        <QuietFooter showOpenCredit />
+      </div>
+      {friendOpen && (
+        <FriendDialog
+          christmas={christmas}
+          onClose={() => setFriendOpen(false)}
+          onCreate={onFriend}
+          onJoin={onJoin}
+        />
+      )}
     </main>
   );
 }
 
 function FriendDialog({
+  christmas,
   onClose,
   onCreate,
   onJoin,
 }: {
+  christmas: boolean;
   onClose: () => void;
-  onCreate: () => void;
+  onCreate: (secretSanta?: boolean) => void;
   onJoin: (code: string) => void;
 }) {
   const [tab, setTab] = useState<"create" | "join">("create");
@@ -361,11 +385,24 @@ function FriendDialog({
             <p className="text-sm text-ink/70">A private room just for the two of you. Share the link, then draw.</p>
             <button
               type="button"
-              onClick={onCreate}
+              onClick={() => onCreate(false)}
               className="mt-4 h-12 w-full rounded-full bg-ink text-sm font-semibold text-paper"
             >
               Create private room
             </button>
+            {christmas ? (
+              <button
+                type="button"
+                data-testid="secret-santa-room"
+                onClick={() => onCreate(true)}
+                className="mt-2 h-12 w-full rounded-full border border-[#1F9D55] bg-[#E7F6EC] text-sm font-semibold text-[#146C38]"
+              >
+                Create Secret Santa room
+              </button>
+            ) : null}
+            {christmas ? (
+              <p className="mt-2 text-xs text-ink/55">Each of you draws half of a gift. Neither half is shown until the reveal.</p>
+            ) : null}
           </div>
         ) : (
           <form
@@ -474,6 +511,8 @@ export function DrawScreen({
   const role = match.role;
   const englishPrompt = match.prompt;
   const shown = usePromptText(englishPrompt);
+  const golden = match.golden === true;
+  const secretSanta = match.secretSanta === true;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -522,7 +561,10 @@ export function DrawScreen({
   const columnWidth = `min(100%, 42rem, calc((100dvh - 23.25rem) * ${HALF_ASPECT}))`;
 
   return (
-    <main className="flex h-dvh flex-col overflow-hidden overscroll-x-none px-2 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.45rem,env(safe-area-inset-bottom))] sm:px-5">
+    <main
+      data-testid={golden ? "golden-draw" : "draw"}
+      className="flex h-dvh flex-col overflow-hidden overscroll-x-none px-2 pt-[max(0.45rem,env(safe-area-inset-top))] pb-[max(0.45rem,env(safe-area-inset-bottom))] sm:px-5"
+    >
       <div className={`mx-auto flex min-h-0 w-full flex-1 flex-col ${phone ? "" : "items-center"}`}>
       <div
         data-testid="draw-column"
@@ -561,7 +603,24 @@ export function DrawScreen({
               </span>
             </div>
           </div>
-          <p data-testid="prompt" className="mt-2 text-left font-serif text-[1.6rem] leading-tight font-bold tracking-tight sm:mt-1 sm:text-[clamp(1.15rem,2.4vw,1.7rem)]">
+          {golden ? (
+            <p className="mt-2 sm:mt-1">
+              <span data-testid="golden-badge" className="golden-badge">
+                Golden round
+              </span>
+            </p>
+          ) : null}
+          {secretSanta ? (
+            <p className="mt-2 sm:mt-1">
+              <span data-testid="santa-badge" className="santa-badge">
+                Secret Santa
+              </span>
+            </p>
+          ) : null}
+          <p
+            data-testid="prompt"
+            className={`mt-2 text-left font-serif text-[1.6rem] leading-tight font-bold tracking-tight sm:mt-1 sm:text-[clamp(1.15rem,2.4vw,1.7rem)] ${golden ? "text-gold-deep" : ""}`}
+          >
             <span>Draw </span>
             <span dir={shown.dir} lang={shown.lang}>
               {shown.text}
@@ -575,8 +634,8 @@ export function DrawScreen({
           data-testid="board"
           className={
             phone
-              ? "relative min-h-0 w-full flex-1 overflow-hidden rounded-2xl border-2 border-ink bg-white"
-              : `relative w-full overflow-hidden border-2 border-ink bg-white shadow-[8px_8px_0_#1a120b] ${urgent ? "shadow-[8px_8px_0_#e23a2b]" : ""}`
+              ? `relative min-h-0 w-full flex-1 overflow-hidden rounded-2xl border-2 bg-white ${golden ? "border-gold golden-board" : "border-ink"}`
+              : `relative w-full overflow-hidden border-2 bg-white ${golden ? "border-gold golden-board" : `border-ink shadow-[8px_8px_0_#1a120b] ${urgent ? "shadow-[8px_8px_0_#e23a2b]" : ""}`}`
           }
           style={
             phone
@@ -983,6 +1042,9 @@ export function RevealScreen({
   send: (message: ClientMessage) => void;
   subscribe: (fn: (message: ServerMessage) => void) => () => void;
 }) {
+  const account = useAccount();
+  const accountRef = useRef(account);
+  accountRef.current = account;
   const [streak, setStreak] = useState(0);
   const [streakNote, setStreakNote] = useState("");
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -997,6 +1059,15 @@ export function RevealScreen({
     if (result.milestone) {
       setStreakNote(`${result.milestone}-day streak. Draw every day, build your streak and keep the flame alive.`);
     }
+    if (accountRef.current.signedIn) {
+      void accountRef.current.syncRound().then((synced) => {
+        if (!synced) return;
+        setStreak(synced.count);
+        if (synced.milestone && synced.milestone !== result.milestone) {
+          setStreakNote(`${synced.milestone}-day streak. Draw every day, build your streak and keep the flame alive.`);
+        }
+      });
+    }
     const id = reveal.roomId;
     if (!id) return;
     let cancelled = false;
@@ -1007,6 +1078,8 @@ export function RevealScreen({
         right: reveal.right.strokes,
         leftCountry: reveal.left.country,
         rightCountry: reveal.right.country,
+        golden: reveal.golden === true,
+        secretSanta: reveal.secretSanta === true,
       }).then((image) => {
         if (!image || cancelled) return;
         void fetch(`/api/drawings/${id}/card`, {
@@ -1086,6 +1159,8 @@ export function RevealScreen({
           right: reveal.right.strokes,
           leftCountry: reveal.left.country,
           rightCountry: reveal.right.country,
+          golden: reveal.golden === true,
+          secretSanta: reveal.secretSanta === true,
           ...flags,
         },
         gap,
@@ -1100,13 +1175,15 @@ export function RevealScreen({
     };
   }, [reveal, flags, gap, shown.text, shown.dir]);
 
-  const href = xIntent(shown.text, reveal.left.country, reveal.right.country);
+  const golden = reveal.golden === true;
+  const secretSanta = reveal.secretSanta === true;
+  const href = xIntent(shown.text, reveal.left.country, reveal.right.country, golden, secretSanta);
   const pngSponsor = usePngSponsor();
   const [shared, setShared] = useState<"idle" | "copied">("idle");
   const youCountry = reveal.role === "left" ? reveal.left.country : reveal.right.country;
   const shareCard = async () => {
     const url = window.location.origin;
-    const text = `Draw: ${shown.text}`;
+    const text = `${secretSanta ? "Secret Santa" : golden ? "Golden" : "Draw"}: ${shown.text}`;
     const file = await cardFile({
       prompt: shown.text,
       slug: reveal.prompt,
@@ -1115,6 +1192,8 @@ export function RevealScreen({
       leftCountry: reveal.left.country,
       rightCountry: reveal.right.country,
       sponsor: pngSponsor ?? undefined,
+      golden,
+      secretSanta,
     });
     const payload = { title: "Half & Half", text, url, files: file ? [file] : undefined };
     try {
@@ -1197,14 +1276,29 @@ export function RevealScreen({
           </p>
         ) : null}
         <p className="sr-only" data-testid="reveal-summary">
-          Draw: {reveal.prompt}. Left {reveal.left.country} {countryName(reveal.left.country)}. Right {reveal.right.country}{" "}
+          {golden ? "Golden round. " : ""}
+          {secretSanta ? "Secret Santa. " : ""}Draw: {reveal.prompt}. Left {reveal.left.country} {countryName(reveal.left.country)}. Right {reveal.right.country}{" "}
           {countryName(reveal.right.country)}.
         </p>
         <div className="relative mb-2 mt-2 w-full text-left">
           <Spark className="pointer-events-none absolute top-0 right-0" />
           <div className="pr-12">
-            <p className="text-sm font-semibold text-verm">Draw:</p>
-            <p className="font-serif text-[1.65rem] leading-tight font-bold tracking-tight">{shown.text}</p>
+            {golden ? (
+              <p className="mb-1">
+                <span data-testid="golden-badge" className="golden-badge">
+                  Golden round
+                </span>
+              </p>
+            ) : null}
+            {secretSanta ? (
+              <p className="mb-1">
+                <span data-testid="santa-badge" className="santa-badge">
+                  Secret Santa
+                </span>
+              </p>
+            ) : null}
+            <p className={`text-sm font-semibold ${golden ? "text-gold-deep" : "text-verm"}`}>{golden ? "Golden:" : "Draw:"}</p>
+            <p className={`font-serif text-[1.65rem] leading-tight font-bold tracking-tight ${golden ? "text-gold-deep" : ""}`}>{shown.text}</p>
           </div>
         </div>
         <div className="flex w-full shrink-0 justify-center">
@@ -1218,7 +1312,7 @@ export function RevealScreen({
             data-frame-h={FRAME_H}
             data-png-w={CARD_W}
             data-png-h={CARD_H}
-            className="box-border block w-full max-w-full rounded-2xl border border-ink shadow-[0_4px_10px_rgba(26,18,11,0.08)]"
+            className={`box-border block w-full max-w-full rounded-2xl border shadow-[0_4px_10px_rgba(26,18,11,0.08)] ${golden ? "golden-card border-gold" : secretSanta ? "border-[#1F9D55]" : "border-ink"}`}
             style={{ aspectRatio: `${FRAME_W} / ${FRAME_H}` }}
           />
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -1243,6 +1337,11 @@ export function RevealScreen({
           <Flag code={reveal.right.country} className="h-3.5 w-5" />
         </div>
         <p className="mt-1 text-[11px] tracking-wide text-ink/35">half & half</p>
+        {golden ? (
+          <p data-testid="golden-reward" className="mt-2 max-w-sm text-center text-xs font-medium text-gold-deep">
+            {GOLDEN_REWARD_COPY}
+          </p>
+        ) : null}
 
         <RevealSponsor />
 
@@ -1318,6 +1417,8 @@ export function RevealScreen({
                 leftCountry: reveal.left.country,
                 rightCountry: reveal.right.country,
                 sponsor: pngSponsor ?? undefined,
+                golden,
+                secretSanta,
               });
             }}
             className="flex flex-col items-center gap-1"
@@ -1451,7 +1552,17 @@ function RevealChat({
   );
 }
 
-export function InviteScreen({ code, onCancel, onHome }: { code: string; onCancel: () => void; onHome: () => void }) {
+export function InviteScreen({
+  code,
+  secretSanta = false,
+  onCancel,
+  onHome,
+}: {
+  code: string;
+  secretSanta?: boolean;
+  onCancel: () => void;
+  onHome: () => void;
+}) {
   const [copied, setCopied] = useState(false);
   const link = `${window.location.origin}/?room=${code}`;
   useEffect(() => {
@@ -1460,7 +1571,7 @@ export function InviteScreen({ code, onCancel, onHome }: { code: string; onCance
     return () => window.clearTimeout(timer);
   }, [copied]);
   return (
-    <main className="flex h-dvh flex-col overflow-hidden px-5 pt-[max(1rem,env(safe-area-inset-top))]">
+    <main data-testid="invite" className="flex h-dvh flex-col overflow-hidden px-5 pt-[max(1rem,env(safe-area-inset-top))]">
       <SponsorRibbon />
       <div className="relative z-30 flex items-center justify-between gap-2">
         <Logo onHome={onHome} />
@@ -1470,8 +1581,19 @@ export function InviteScreen({ code, onCancel, onHome }: { code: string; onCance
         </div>
       </div>
       <div className="flex flex-1 flex-col items-center justify-center text-center">
-        <h1 className="font-serif text-4xl leading-none tracking-tight sm:text-5xl">Play with a friend</h1>
-        <p className="mt-3 text-ink/70">Waiting for your friend…</p>
+        {secretSanta ? (
+          <p className="mb-3">
+            <span data-testid="santa-badge" className="santa-badge">
+              Secret Santa
+            </span>
+          </p>
+        ) : null}
+        <h1 className="font-serif text-4xl leading-none tracking-tight sm:text-5xl">
+          {secretSanta ? "Secret Santa" : "Play with a friend"}
+        </h1>
+        <p className="mt-3 text-ink/70">
+          {secretSanta ? "Waiting for your friend. Each of you will draw half of a gift." : "Waiting for your friend…"}
+        </p>
         <p data-testid="room-code-display" className="mt-5 font-mono text-4xl tracking-[0.28em]">
           {code}
         </p>

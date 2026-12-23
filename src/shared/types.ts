@@ -65,7 +65,7 @@ export type ClientMessage =
   | { type: "voice_end" }
   | { type: "comment"; text: string }
   | { type: "rematch" }
-  | { type: "host" }
+  | { type: "host"; secretSanta?: boolean }
   | { type: "join"; code: string }
   | { type: "leave" };
 
@@ -83,6 +83,10 @@ export type MatchedMessage = {
   startedAt: number;
   durationMs: number;
   serverNow: number;
+  /** Present only when the server marked this match as a golden round. */
+  golden?: boolean;
+  /** Present only when this private friend match is a Secret Santa round. */
+  secretSanta?: boolean;
 };
 
 export type RevealMessage = {
@@ -97,6 +101,10 @@ export type RevealMessage = {
   chat?: boolean;
   roomId?: string;
   partnerClientId?: string;
+  /** Present only when the server marked this match as a golden round. */
+  golden?: boolean;
+  /** Present only when this private friend match is a Secret Santa round. */
+  secretSanta?: boolean;
 };
 
 export type ServerMessage =
@@ -118,6 +126,6 @@ export type ServerMessage =
   | { type: "voice_end" }
   | { type: "voice_denied" }
   | { type: "voice_expired" }
-  | { type: "invite"; code: string }
+  | { type: "invite"; code: string; secretSanta?: boolean }
   | { type: "room_error" }
   | { type: "error"; message: string };

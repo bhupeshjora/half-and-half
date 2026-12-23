@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Script } from "node:vm";
-import { createHash } from "node:crypto";
+import { createHash, createSign, generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
@@ -27,11 +27,28 @@ import { formatCount } from "./format.js";
 import { Hub, type Socket } from "../server/hub.js";
 import { LEADERBOARD_CACHE_MS, cachedLeaderboard, clearLeaderboardCache, leaderboardLists, rankDrawings } from "../server/leaderboard.js";
 import { MAX_DAILY_VISITORS, STATS_CACHE_MS, Stats, attachStats, clearStatsResponseCache, clientAddress, deviceKind, isHtmlVisit, nepalDateKey, visitorCountry, visitorHash } from "../server/stats.js";
+import { AccountStore, attachAccounts, inspectAccountStorage } from "../server/accounts.js";
+import { testMailboxPath } from "../server/accountMail.js";
+import { verifyGoogleIdToken } from "../server/googleAuth.js";
 import { decodeStrokes, MAX_INK_COLORS, MAX_INK_POINTS, MIN_PLAYER_BRUSH, packStrokes, playerInkAllowed } from "./wire.js";
 import { BID_INCREMENT_USD, SPONSOR_SLOTS, SponsorBoard, attachSponsors, cleanUrl } from "../server/sponsors.js";
 import { ADMIN_HTML, SPONSOR_HTML } from "../server/sponsorPages.js";
 import { attachClient, cacheControlFor } from "../server/static.js";
-import { ABOUT_HTML, ADS_TXT, ADSENSE_SCRIPT, PRIVACY_HTML, TERMS_HTML, attachSitePages } from "../server/sitePages.js";
+import {
+  ABOUT_HTML,
+  ADS_TXT,
+  ADSENSE_SCRIPT,
+  CONTACT_HTML,
+  DRAWING_TIPS_HTML,
+  HOW_TO_PLAY_HTML,
+  PRIVACY_HTML,
+  PROMPTS_HTML,
+  ROBOTS_TXT,
+  SITEMAP_XML,
+  TERMS_HTML,
+  TOKEN_HTML,
+  attachSitePages,
+} from "../server/sitePages.js";
 import { PROMPTS } from "./recipes.js";
 import {
   GHOST_PROMPTS,
@@ -43,6 +60,20 @@ import {
   rememberPrompt,
 } from "./prompts.js";
 import { botStrokes } from "./doodles.js";
+import {
+  GOLDEN_PROMPTS,
+  GOLDEN_RECIPES,
+  GOLDEN_ROUND_ONE_IN,
+  goldenRoundOneIn,
+  isGoldenPrompt,
+  rollGolden,
+} from "./golden.js";
+import {
+  CHRISTMAS_ENDS_AT,
+  SECRET_SANTA_PROMPTS,
+  christmasOpen,
+  isSecretSantaPrompt,
+} from "./christmas.js";
 import { cleanComment } from "./comment.js";
 import { floodFillRGBA } from "./fill.js";
 import { looksLikeRebuiltPhoto, measurePlayerInk } from "./photoInk.js";
@@ -1461,23 +1492,53 @@ console.log("sponsors ok");
 const indexHtml = await readFile(path.resolve("index.html"), "utf8");
 const indexHead = indexHtml.slice(0, indexHtml.toLowerCase().indexOf("</head>"));
 assert.ok(indexHead.includes(ADSENSE_SCRIPT), "AdSense script missing from index.html head");
+assert.match(indexHtml, /id="root"/);
+assert.match(indexHtml, /How it works/);
+assert.match(indexHtml, /Example prompts/);
+assert.match(indexHtml, /contact@halfandhalf\.art/);
+assert.equal(indexHtml.includes("7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump"), false);
+const homeCopy = indexHtml.slice(indexHtml.indexOf('id="home-copy"'), indexHtml.indexOf('<nav class="home-links"'));
+const homeWords = homeCopy.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").trim().split(/\s+/).filter(Boolean);
+assert.ok(homeWords.length >= 300 && homeWords.length <= 500, `homepage copy is ${homeWords.length} words`);
 const adsFile = await readFile(path.resolve("public/ads.txt"), "utf8");
 assert.equal(adsFile, ADS_TXT);
 assert.equal(ADS_TXT.trim(), "google.com, pub-7906239180061611, DIRECT, f08c47fec0942fa0");
-for (const html of [ABOUT_HTML, PRIVACY_HTML, TERMS_HTML]) {
+const robotsFile = await readFile(path.resolve("public/robots.txt"), "utf8");
+assert.equal(robotsFile, ROBOTS_TXT);
+assert.match(ROBOTS_TXT, /Sitemap: https:\/\/halfandhalf\.art\/sitemap\.xml/);
+assert.equal(ROBOTS_TXT.includes("Disallow:"), false);
+for (const html of [ABOUT_HTML, PRIVACY_HTML, TERMS_HTML, CONTACT_HTML, HOW_TO_PLAY_HTML, PROMPTS_HTML, DRAWING_TIPS_HTML, TOKEN_HTML]) {
   const head = html.slice(0, html.toLowerCase().indexOf("</head>"));
   assert.ok(head.includes(ADSENSE_SCRIPT), "AdSense script missing from a site page");
   assert.match(html, /← Back to Half &amp; Half/);
+  assert.match(html, /href="\/contact"/);
   assert.equal(html.includes("Content-Security-Policy"), false);
 }
 assert.match(ABOUT_HTML, new RegExp(`${MATCH_PROMPTS.length} drawing prompts`));
 assert.match(ABOUT_HTML, /https:\/\/t\.me\/halfandhalfupdates/);
 assert.match(ABOUT_HTML, /https:\/\/tally\.so\/r\/rDlJ9p/);
+assert.match(ABOUT_HTML, /ten short notes/);
+assert.match(ABOUT_HTML, /Hall of Fame/);
+assert.equal(ABOUT_HTML.includes("three notes"), false);
+assert.equal(ABOUT_HTML.includes("no moderator"), false);
+assert.equal(ABOUT_HTML.includes("does not keep a public gallery"), false);
 assert.match(PRIVACY_HTML, /https:\/\/adssettings\.google\.com\//);
 assert.match(PRIVACY_HTML, /https:\/\/policies\.google\.com\/technologies\/ads/);
 assert.match(PRIVACY_HTML, /raw IP address is not stored/);
+assert.match(PRIVACY_HTML, /Hall of Fame/);
+assert.equal(PRIVACY_HTML.includes("not written into a drawing archive"), false);
 assert.match(TERMS_HTML, /Acceptable use/);
 assert.match(TERMS_HTML, /sexual content involving minors/);
+assert.match(TERMS_HTML, /Content rules/);
+assert.match(TERMS_HTML, /Hall of Fame/);
+assert.equal(TERMS_HTML.includes("three-note"), false);
+assert.equal(TERMS_HTML.includes("do not keep a public gallery"), false);
+assert.match(CONTACT_HTML, /contact@halfandhalf\.art/);
+assert.match(CONTACT_HTML, /https:\/\/t\.me\/halfandhalfupdates/);
+assert.match(TOKEN_HTML, /7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump/);
+assert.match(SITEMAP_XML, /<loc>https:\/\/halfandhalf\.art\/contact<\/loc>/);
+assert.match(SITEMAP_XML, /<loc>https:\/\/halfandhalf\.art\/hall-of-fame<\/loc>/);
+assert.equal(SITEMAP_XML.includes("/sitemap.xml"), false);
 
 const siteApp = express();
 attachSitePages(siteApp);
@@ -1493,6 +1554,16 @@ const aboutRes = await fetch(`http://127.0.0.1:${sitePort}/about`);
 assert.equal(aboutRes.status, 200);
 assert.equal(aboutRes.headers.get("content-type"), "text/html; charset=utf-8");
 assert.match(await aboutRes.text(), /About <span>Half &amp; Half<\/span>/);
+const contactRes = await fetch(`http://127.0.0.1:${sitePort}/contact`);
+assert.equal(contactRes.status, 200);
+assert.match(await contactRes.text(), /contact@halfandhalf\.art/);
+const sitemapRes = await fetch(`http://127.0.0.1:${sitePort}/sitemap.xml`);
+assert.equal(sitemapRes.status, 200);
+assert.equal(sitemapRes.headers.get("content-type"), "application/xml; charset=utf-8");
+assert.match(await sitemapRes.text(), /<urlset /);
+const robotsRes = await fetch(`http://127.0.0.1:${sitePort}/robots.txt`);
+assert.equal(robotsRes.status, 200);
+assert.match(await robotsRes.text(), /Sitemap: https:\/\/halfandhalf\.art\/sitemap\.xml/);
 await new Promise<void>((resolve, reject) => siteServer.close((err) => (err ? reject(err) : resolve())));
 console.log("site pages ok");
 
@@ -1534,6 +1605,7 @@ const boardPage = await fetch(`http://127.0.0.1:${boardPort}/leaderboard`);
 const boardHtml = await boardPage.text();
 assert.equal(boardPage.headers.get("content-type"), "text/html; charset=utf-8");
 assert.match(boardHtml, /Country <span>leaderboard<\/span>/);
+assert.match(boardHtml, /This board ranks countries by finished Half &amp; Half drawings/);
 assert.match(boardHtml, /7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump/);
 new Script(boardHtml.slice(boardHtml.lastIndexOf("<script>") + "<script>".length, boardHtml.lastIndexOf("</script>")));
 assert.match(boardHtml, /setTimeout\(load, 4000\)/);
@@ -1623,6 +1695,7 @@ assert.equal(landingSrc.includes("{row.flag}"), false);
 assert.equal(landingSrc.includes("lang-toggle"), false);
 assert.match(landingSrc, /<Flag code=\{row\.code\}/);
 assert.match(landingSrc, /<span>Draw <\/span>/);
+assert.match(landingSrc, /Golden round/);
 assert.match(landingSrc, /FollowXButton/);
 assert.match(landingSrc, /<FollowPrompt \/>/);
 const followSrc = await readFile(path.resolve("src/client/xFollow.tsx"), "utf8");
@@ -1890,6 +1963,8 @@ console.log("community features ok");
   assert.equal(page.status, 200);
   const html = await page.text();
   for (const secret of secrets) assert.equal(html.includes(secret), false);
+  assert.match(html, /Each card below is a finished Half/);
+  assert.match(html, /Hall of Fame/);
   const locked = await fetch(`${base}/api/admin/community`);
   assert.equal(locked.status, 401);
   assert.equal((await locked.text()).includes(secretClient), false);
@@ -2223,4 +2298,515 @@ console.log("community features ok");
   else process.env.ASSET_BASE_URL = savedAssetBase;
   rmSync(clientRoot, { recursive: true, force: true });
   console.log("cdn assets and card uploads ok");
+}
+
+{
+  assert.equal(GOLDEN_ROUND_ONE_IN, 500);
+  assert.equal(goldenRoundOneIn(undefined), 500);
+  assert.equal(goldenRoundOneIn(""), 500);
+  assert.equal(goldenRoundOneIn("nope"), 500);
+  assert.equal(goldenRoundOneIn("-3"), 500);
+  assert.equal(goldenRoundOneIn("1"), 1);
+  assert.equal(goldenRoundOneIn("0"), 0);
+  assert.equal(goldenRoundOneIn("250"), 250);
+  assert.equal(rollGolden(() => 0, 500), true);
+  assert.equal(rollGolden(() => 0.5, 500), false);
+  assert.equal(rollGolden(() => 0, 0), false);
+  assert.equal(rollGolden(() => 0.99, 1), true);
+  assert.equal(new Set(GOLDEN_PROMPTS).size, GOLDEN_PROMPTS.length);
+  for (const prompt of GOLDEN_PROMPTS) {
+    const words = prompt.trim().split(/\s+/).length;
+    assert.ok(words >= 2 && words <= 5, `golden prompt length ${words}: ${prompt}`);
+    assert.equal((MATCH_PROMPTS as readonly string[]).includes(prompt), false, `golden prompt leaked into match bank: ${prompt}`);
+    assert.equal(typeof GOLDEN_RECIPES[prompt], "function", `missing golden recipe: ${prompt}`);
+    assert.equal(isGoldenPrompt(prompt), true);
+    for (const role of ["left", "right"] as Role[]) {
+      const strokes = botStrokes(prompt, role, 11);
+      const stats = coverage(strokes);
+      const minSpan = 0.35 * (0.5 / HALF_ASPECT) - 0.015;
+      assert.ok(stats.points >= 40 && stats.span >= minSpan, `${prompt} [${role}] points=${stats.points} span=${stats.span.toFixed(2)}`);
+    }
+  }
+  const indexSrc = await readFile(path.resolve("src/server/index.ts"), "utf8");
+  assert.match(indexSrc, /goldenRoundOneIn\(\)/);
+  assert.match(indexSrc, /oneIn: goldenOneIn/);
+  const cardSrcGolden = await readFile(path.resolve("src/client/card.ts"), "utf8");
+  assert.match(cardSrcGolden, /Golden:/);
+  assert.match(cardSrcGolden, /@halfandhalfart/);
+  assert.match(cardSrcGolden, /\$HALF/);
+  assert.equal(cardSrcGolden.includes("connect wallet"), false);
+  const screensGolden = await readFile(path.resolve("src/client/screens.tsx"), "utf8");
+  assert.match(screensGolden, /match\.golden === true/);
+  assert.match(screensGolden, /reveal\.golden === true/);
+  assert.match(screensGolden, /GOLDEN_REWARD_COPY/);
+  assert.equal(screensGolden.includes("TOKEN_CA"), false);
+  const landingHtml = await readFile(path.resolve("index.html"), "utf8");
+  assert.equal(landingHtml.includes("Golden round"), false);
+
+  const ordinary = new Hub(40, 250);
+  const leftSock = new Fake();
+  const rightSock = new Fake();
+  const leftId = ordinary.connect(leftSock, "US");
+  const rightId = ordinary.connect(rightSock, "JP");
+  ordinary.handle(leftId, { type: "queue", golden: true });
+  ordinary.handle(rightId, { type: "queue", golden: true });
+  const ordinaryLeft = last(leftSock, "matched");
+  const ordinaryRight = last(rightSock, "matched");
+  assert.ok(ordinaryLeft && ordinaryLeft.type === "matched");
+  assert.ok(ordinaryRight && ordinaryRight.type === "matched");
+  assert.equal(ordinaryLeft.golden, undefined);
+  assert.equal(ordinaryRight.golden, undefined);
+  assert.equal(isGoldenPrompt(ordinaryLeft.prompt), false);
+  ordinary.handle(leftId, { type: "done", golden: true });
+  ordinary.handle(rightId, { type: "done", golden: true });
+  const ordinaryReveal = last(leftSock, "reveal");
+  assert.ok(ordinaryReveal && ordinaryReveal.type === "reveal");
+  assert.equal(ordinaryReveal.golden, undefined);
+  ordinary.stop();
+
+  const forced = new Hub(40, 250, undefined, undefined, { oneIn: 1 });
+  const goldA = new Fake();
+  const goldB = new Fake();
+  const goldAId = forced.connect(goldA, "US");
+  const goldBId = forced.connect(goldB, "FR");
+  forced.handle(goldAId, { type: "queue" });
+  forced.handle(goldBId, { type: "queue" });
+  const goldMatchA = last(goldA, "matched");
+  const goldMatchB = last(goldB, "matched");
+  assert.ok(goldMatchA && goldMatchA.type === "matched" && goldMatchA.golden === true);
+  assert.ok(goldMatchB && goldMatchB.type === "matched" && goldMatchB.golden === true);
+  assert.equal(goldMatchA.prompt, goldMatchB.prompt);
+  assert.equal(isGoldenPrompt(goldMatchA.prompt), true);
+  forced.handle(goldAId, { type: "done" });
+  forced.handle(goldBId, { type: "done" });
+  const goldReveal = last(goldA, "reveal");
+  assert.ok(goldReveal && goldReveal.type === "reveal" && goldReveal.golden === true);
+  forced.stop();
+
+  const soloGold = new Hub(30, 200, undefined, undefined, { oneIn: 1 });
+  const soloSock = new Fake();
+  const soloGoldId = soloGold.connect(soloSock, "US");
+  soloGold.handle(soloGoldId, { type: "queue" });
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const soloGoldMatch = last(soloSock, "matched");
+  assert.ok(soloGoldMatch && soloGoldMatch.type === "matched" && soloGoldMatch.golden === true);
+  assert.equal(isGoldenPrompt(soloGoldMatch.prompt), true);
+  soloGold.handle(soloGoldId, { type: "done" });
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  const soloGoldReveal = last(soloSock, "reveal");
+  assert.ok(soloGoldReveal && soloGoldReveal.type === "reveal" && soloGoldReveal.golden === true);
+  const soloBotSide = soloGoldMatch.role === "left" ? soloGoldReveal.right : soloGoldReveal.left;
+  const soloBotInk = decodeStrokes(soloBotSide.strokes);
+  assert.ok(soloBotInk && soloBotInk.length > 5);
+  soloGold.stop();
+
+  const rare = new Hub(40, 250, undefined, undefined, { oneIn: 500, rand: () => 0.5 });
+  const rareSock = new Fake();
+  const rarePeer = new Fake();
+  const rareId = rare.connect(rareSock, "US");
+  const rarePeerId = rare.connect(rarePeer, "DE");
+  rare.handle(rareId, { type: "queue" });
+  rare.handle(rarePeerId, { type: "queue" });
+  const rareMatch = last(rareSock, "matched");
+  assert.ok(rareMatch && rareMatch.type === "matched");
+  assert.equal(rareMatch.golden, undefined);
+  rare.stop();
+  console.log("golden rounds ok");
+}
+
+{
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-accounts-"));
+  const mailbox = path.join(dir, "mailbox.jsonl");
+  process.env.ACCOUNT_TEST_MAILBOX = mailbox;
+  const runtime = {
+    available: true,
+    reason: null,
+    googleClientId: "test-client.apps.googleusercontent.com",
+    emailSignup: true,
+  };
+  const store = new AccountStore(dir, runtime);
+  await store.load();
+  const today = "2026-12-23";
+  const password = "correct-horse";
+  const started = await store.startSignup(
+    "Painter@Example.com",
+    password,
+    { clientId: "client-aaaa", roundsPlayed: 4, streak: { count: 3, lastDay: "2026-12-22" } },
+  );
+  assert.equal(started.ok, true);
+  if (!started.ok || !started.code) throw new Error("signup start failed");
+  assert.equal(store.savedSnapshot().includes(password), false);
+  assert.equal(store.savedSnapshot().includes(started.code), false);
+  const unverified = await store.login("painter@example.com", password, null, today);
+  assert.equal(unverified.ok, false);
+
+  store.expirePending("painter@example.com", Date.now() - 1);
+  const expired = await store.verifySignup("painter@example.com", started.code, null, today);
+  assert.equal(expired.ok, false);
+
+  const restarted = await store.startSignup("painter@example.com", password, {
+    clientId: "client-aaaa",
+    roundsPlayed: 4,
+    streak: { count: 3, lastDay: "2026-12-22" },
+  });
+  assert.equal(restarted.ok, true);
+  if (!restarted.ok || !restarted.code) throw new Error("signup restart failed");
+  for (let i = 0; i < 5; i += 1) {
+    const wrong = await store.verifySignup("painter@example.com", "000000", null, today);
+    assert.equal(wrong.ok, false);
+  }
+  const locked = await store.verifySignup("painter@example.com", restarted.code, null, today);
+  assert.equal(locked.ok, false);
+
+  const fresh = await store.startSignup("painter@example.com", password, {
+    clientId: "client-aaaa",
+    roundsPlayed: 4,
+    streak: { count: 3, lastDay: "2026-12-22" },
+  });
+  if (!fresh.ok || !fresh.code) throw new Error("fresh code missing");
+  const created = await store.verifySignup(
+    "painter@example.com",
+    fresh.code,
+    { clientId: "client-aaaa", roundsPlayed: 4, streak: { count: 3, lastDay: "2026-12-22" } },
+    today,
+  );
+  assert.equal(created.ok, true);
+  if (!created.ok) throw new Error("verify failed");
+  assert.equal(created.progress.roundsPlayed, 4);
+  assert.equal(created.progress.visibleStreak, 3);
+  const reused = await store.verifySignup("painter@example.com", fresh.code, null, today);
+  assert.equal(reused.ok, false);
+
+  const again = await store.login(
+    "painter@example.com",
+    password,
+    { clientId: "client-aaaa", roundsPlayed: 4, streak: { count: 3, lastDay: "2026-12-22" } },
+    today,
+  );
+  assert.equal(again.ok, true);
+  if (!again.ok) throw new Error("login failed");
+  assert.equal(again.progress.roundsPlayed, 4);
+
+  const round = store.recordRound(again.token, today, "client-aaaa", Date.now());
+  assert.equal(round.ok, true);
+  if (!round.ok) throw new Error("round failed");
+  assert.equal(round.progress.roundsPlayed, 5);
+  await store.flush();
+  const saved = await readFile(path.join(dir, "accounts.json"), "utf8");
+  assert.equal(saved.includes(password), false);
+  assert.equal(saved.includes(fresh.code), false);
+  assert.match(saved, /scrypt\$/);
+
+  const reloaded = new AccountStore(dir, runtime);
+  await reloaded.load();
+  const me = reloaded.me(again.token, today);
+  assert.ok(me);
+  assert.equal(me?.progress.roundsPlayed, 5);
+  const later = await reloaded.login(
+    "painter@example.com",
+    password,
+    { clientId: "client-aaaa", roundsPlayed: 5, streak: { count: 4, lastDay: today } },
+    today,
+  );
+  assert.equal(later.ok, true);
+  if (!later.ok) throw new Error("second login failed");
+  assert.equal(later.progress.roundsPlayed, 5);
+
+  const resetUnknown = await reloaded.startReset("nobody@example.com");
+  assert.equal(resetUnknown.ok, true);
+  if (!resetUnknown.ok) throw new Error("unknown reset failed");
+  assert.equal(resetUnknown.code, null);
+  const resetStart = await reloaded.startReset("painter@example.com");
+  assert.equal(resetStart.ok, true);
+  if (!resetStart.ok || !resetStart.code) throw new Error("reset start failed");
+  assert.equal(reloaded.savedSnapshot().includes(resetStart.code), false);
+  reloaded.expireReset("painter@example.com", Date.now() - 1);
+  const resetExpired = await reloaded.finishReset("painter@example.com", resetStart.code, "new-horse-password");
+  assert.equal(resetExpired.ok, false);
+  const resetAgain = await reloaded.startReset("painter@example.com");
+  if (!resetAgain.ok || !resetAgain.code) throw new Error("reset restart failed");
+  for (let i = 0; i < 5; i += 1) {
+    const wrong = await reloaded.finishReset("painter@example.com", "000000", "new-horse-password");
+    assert.equal(wrong.ok, false);
+  }
+  const resetLocked = await reloaded.finishReset("painter@example.com", resetAgain.code, "new-horse-password");
+  assert.equal(resetLocked.ok, false);
+  const resetFresh = await reloaded.startReset("painter@example.com");
+  if (!resetFresh.ok || !resetFresh.code) throw new Error("reset fresh failed");
+  assert.ok(reloaded.sessionCount("painter@example.com") >= 1);
+  const resetDone = await reloaded.finishReset("painter@example.com", resetFresh.code, "new-horse-password");
+  assert.equal(resetDone.ok, true);
+  assert.equal(reloaded.sessionCount("painter@example.com"), 0);
+  const resetReuse = await reloaded.finishReset("painter@example.com", resetFresh.code, "another-password");
+  assert.equal(resetReuse.ok, false);
+  assert.equal((await reloaded.login("painter@example.com", password, null, today)).ok, false);
+  assert.equal((await reloaded.login("painter@example.com", "new-horse-password", null, today)).ok, true);
+
+  reloaded.plantUnverified("taken@example.com", "scrypt$16384$8$1$c2FsdHNhbHQ$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  const takeover = reloaded.googleSignIn(
+    { sub: "google-sub-1", email: "taken@example.com", emailVerified: true },
+    null,
+    today,
+  );
+  assert.equal(takeover.ok, false);
+
+  const linked = reloaded.googleSignIn(
+    { sub: "google-sub-2", email: "painter@example.com", emailVerified: true },
+    null,
+    today,
+  );
+  assert.equal(linked.ok, true);
+
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwk = publicKey.export({ format: "jwk" });
+  jwk.kid = "test-key";
+  jwk.alg = "RS256";
+  const signToken = (payload: Record<string, unknown>, kid = "test-key") => {
+    const header = Buffer.from(JSON.stringify({ alg: "RS256", kid, typ: "JWT" })).toString("base64url");
+    const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+    const signer = createSign("RSA-SHA256");
+    signer.update(`${header}.${body}`);
+    return `${header}.${body}.${signer.sign(privateKey).toString("base64url")}`;
+  };
+  const goodPayload = {
+    iss: "https://accounts.google.com",
+    aud: runtime.googleClientId,
+    exp: Math.floor(Date.now() / 1000) + 600,
+    iat: Math.floor(Date.now() / 1000),
+    sub: "google-sub-9",
+    email: "google-user@example.com",
+    email_verified: true,
+  };
+  const good = await verifyGoogleIdToken(signToken(goodPayload), runtime.googleClientId, [jwk]);
+  assert.equal(good?.email, "google-user@example.com");
+  assert.equal(await verifyGoogleIdToken(signToken({ ...goodPayload, aud: "other-client" }), runtime.googleClientId, [jwk]), null);
+  assert.equal(await verifyGoogleIdToken(signToken({ ...goodPayload, iss: "https://evil.example" }), runtime.googleClientId, [jwk]), null);
+  assert.equal(await verifyGoogleIdToken(signToken({ ...goodPayload, exp: Math.floor(Date.now() / 1000) - 120 }), runtime.googleClientId, [jwk]), null);
+  assert.equal(await verifyGoogleIdToken(signToken({ ...goodPayload, email_verified: false }), runtime.googleClientId, [jwk]), null);
+  assert.equal(await verifyGoogleIdToken(signToken(goodPayload, "other-key"), runtime.googleClientId, [jwk]), null);
+  const tampered = `${signToken(goodPayload).slice(0, -4)}abcd`;
+  assert.equal(await verifyGoogleIdToken(tampered, runtime.googleClientId, [jwk]), null);
+
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousDataDir = process.env.DATA_DIR;
+  process.env.NODE_ENV = "production";
+  delete process.env.DATA_DIR;
+  const blocked = await inspectAccountStorage(dir, process.env);
+  assert.equal(blocked.durable, false);
+  process.env.DATA_DIR = dir;
+  const ephemeral = await inspectAccountStorage(dir, process.env);
+  assert.equal(ephemeral.durable, false);
+  process.env.NODE_ENV = previousNodeEnv;
+  if (previousDataDir == null) delete process.env.DATA_DIR;
+  else process.env.DATA_DIR = previousDataDir;
+  process.env.NODE_ENV = "production";
+  assert.equal(testMailboxPath(), null);
+  process.env.NODE_ENV = previousNodeEnv;
+
+  const app = express();
+  attachAccounts(app, reloaded);
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}`;
+  const guest = await fetch(`${base}/api/account/me`);
+  assert.equal(guest.status, 200);
+  assert.deepEqual(await guest.json(), { signedIn: false });
+  const startRes = await fetch(`${base}/api/account/signup/start`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({
+      email: "other@example.com",
+      password: "another-secret",
+      today,
+      clientId: "client-bbbb",
+      roundsPlayed: 2,
+      streak: { count: 2, lastDay: today },
+    }),
+  });
+  assert.equal(startRes.status, 200);
+  const startBody = (await startRes.json()) as { pending?: boolean; code?: string };
+  assert.equal(startBody.pending, true);
+  assert.equal(startBody.code, undefined);
+  const mail = await readFile(mailbox, "utf8");
+  const mailed = JSON.parse(mail.trim().split("\n").at(-1) ?? "{}") as { email?: string; code?: string };
+  assert.equal(mailed.email, "other@example.com");
+  assert.equal(typeof mailed.code, "string");
+  const verifyRes = await fetch(`${base}/api/account/signup/verify`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({ email: "other@example.com", code: mailed.code, today, clientId: "client-bbbb", roundsPlayed: 2, streak: { count: 2, lastDay: today } }),
+  });
+  assert.equal(verifyRes.status, 200);
+  const cookie = verifyRes.headers.get("set-cookie") ?? "";
+  assert.match(cookie, /hh_session=/);
+  assert.match(cookie, /HttpOnly/);
+  const signed = await fetch(`${base}/api/account/me?today=${today}`, { headers: { cookie: cookie.split(";")[0] ?? "" } });
+  const signedBody = (await signed.json()) as { signedIn: boolean; email?: string; progress?: { roundsPlayed: number } };
+  assert.equal(signedBody.signedIn, true);
+  assert.equal(signedBody.email, "other@example.com");
+  assert.equal(signedBody.progress?.roundsPlayed, 2);
+  const noOrigin = await fetch(`${base}/api/account/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "other@example.com", password: "another-secret", today }),
+  });
+  assert.equal(noOrigin.status, 403);
+  let limited = false;
+  for (let i = 0; i < 12; i += 1) {
+    const attempt = await fetch(`${base}/api/account/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ email: "other@example.com", password: "nope-nope", today }),
+    });
+    if (attempt.status === 429) limited = true;
+  }
+  assert.equal(limited, true);
+  await reloaded.flush();
+  const limitsFile = await readFile(path.join(dir, "account-limits.json"), "utf8");
+  assert.equal(limitsFile.includes("other@example.com"), false);
+  assert.equal(limitsFile.includes("203.0.113"), false);
+  const limitedReload = new AccountStore(dir, runtime);
+  await limitedReload.load();
+  assert.equal(limitedReload.limits.allow("auth:email:other@example.com", Date.now(), 8, 15 * 60 * 1000), false);
+
+  const resetHttp = await fetch(`${base}/api/account/reset/start`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({ email: "missing@example.com" }),
+  });
+  const resetHttpBody = (await resetHttp.json()) as { pending?: boolean; code?: string; message?: string };
+  assert.equal(resetHttp.status, 200);
+  assert.equal(resetHttpBody.pending, true);
+  assert.equal(resetHttpBody.code, undefined);
+  assert.match(resetHttpBody.message ?? "", /If that email can be used/);
+  await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  delete process.env.ACCOUNT_TEST_MAILBOX;
+  rmSync(dir, { recursive: true, force: true });
+  console.log("accounts ok");
+}
+
+{
+  assert.equal(CHRISTMAS_ENDS_AT, Date.UTC(2026, 11, 27, 0, 0, 0));
+  assert.equal(christmasOpen(Date.UTC(2026, 11, 23, 12, 0, 0)), true);
+  assert.equal(christmasOpen(Date.UTC(2026, 11, 26, 23, 59, 59, 999)), true);
+  assert.equal(christmasOpen(Date.UTC(2026, 11, 27, 0, 0, 0)), false);
+  assert.equal(christmasOpen(Date.UTC(2027, 0, 1)), false);
+  assert.equal(new Set(SECRET_SANTA_PROMPTS).size, SECRET_SANTA_PROMPTS.length);
+  for (const prompt of SECRET_SANTA_PROMPTS) {
+    const words = prompt.trim().split(/\s+/).length;
+    assert.ok(words >= 2 && words <= 5, `secret santa prompt length ${words}: ${prompt}`);
+    assert.equal((MATCH_PROMPTS as readonly string[]).includes(prompt), false, `secret santa prompt leaked into match bank: ${prompt}`);
+    assert.equal(isSecretSantaPrompt(prompt), true);
+  }
+
+  const screensSrc = await readFile(path.resolve("src/client/screens.tsx"), "utf8");
+  const drawStart = screensSrc.indexOf("export function DrawScreen");
+  const revealStart = screensSrc.indexOf("export function RevealScreen");
+  assert.ok(drawStart > 0 && revealStart > drawStart);
+  assert.equal(screensSrc.slice(drawStart, revealStart).includes("ChristmasSnow"), false);
+  assert.match(screensSrc, /data-testid="christmas-snow"|ChristmasSnow/);
+  assert.match(screensSrc, /Create Secret Santa room/);
+  const cardSrc = await readFile(path.resolve("src/client/card.ts"), "utf8");
+  assert.match(cardSrc, /Secret Santa:/);
+  assert.match(cardSrc, /CONTRACT_FOOTER/);
+  assert.match(cardSrc, /paintSantaWrap/);
+  const clientClock = await readFile(path.resolve("src/client/christmas.ts"), "utf8");
+  assert.match(clientClock, /christmasOpen\(christmasNow\(\)\)/);
+  assert.match(clientClock, /Date\.now\(\)/);
+  const landingHtmlNow = await readFile(path.resolve("index.html"), "utf8");
+  assert.equal(landingHtmlNow.includes("christmasOpen"), false);
+
+  const during = Date.UTC(2026, 11, 23, 15, 0, 0);
+  const after = Date.UTC(2026, 11, 27, 0, 0, 0);
+
+  const santaHub = new Hub(40, 250, undefined, { now: () => during }, { oneIn: 1 });
+  const santaHostSock = new Fake();
+  const santaGuestSock = new Fake();
+  const santaHostId = santaHub.connect(santaHostSock, "US");
+  const santaGuestId = santaHub.connect(santaGuestSock, "JP");
+  santaHub.handle(santaHostId, { type: "host", secretSanta: true });
+  const santaInvite = last(santaHostSock, "invite");
+  assert.ok(santaInvite && santaInvite.type === "invite" && santaInvite.secretSanta === true);
+  santaHub.handle(santaGuestId, { type: "join", code: santaInvite.code });
+  const santaHostMatch = last(santaHostSock, "matched");
+  const santaGuestMatch = last(santaGuestSock, "matched");
+  assert.ok(santaHostMatch && santaHostMatch.type === "matched" && santaHostMatch.secretSanta === true);
+  assert.ok(santaGuestMatch && santaGuestMatch.type === "matched" && santaGuestMatch.secretSanta === true);
+  assert.equal(santaHostMatch.golden, undefined);
+  assert.equal(santaHostMatch.prompt, santaGuestMatch.prompt);
+  assert.equal(isSecretSantaPrompt(santaHostMatch.prompt), true);
+  assert.notEqual(santaHostMatch.role, santaGuestMatch.role);
+  santaHub.handle(santaHostId, { type: "done" });
+  santaHub.handle(santaGuestId, { type: "done" });
+  const santaReveal = last(santaHostSock, "reveal");
+  assert.ok(santaReveal && santaReveal.type === "reveal" && santaReveal.secretSanta === true && santaReveal.chat === true);
+  santaHub.handle(santaHostId, { type: "rematch" });
+  santaHub.handle(santaGuestId, { type: "rematch" });
+  const santaRematch = last(santaHostSock, "matched");
+  assert.ok(santaRematch && santaRematch.type === "matched" && santaRematch.secretSanta === true);
+  assert.equal(isSecretSantaPrompt(santaRematch.prompt), true);
+  santaHub.stop();
+
+  const plainHub = new Hub(40, 250, undefined, { now: () => during });
+  const plainHostSock = new Fake();
+  const plainGuestSock = new Fake();
+  const plainHostId = plainHub.connect(plainHostSock, "US");
+  const plainGuestId = plainHub.connect(plainGuestSock, "DE");
+  plainHub.handle(plainHostId, { type: "host" });
+  const plainInvite = last(plainHostSock, "invite");
+  assert.ok(plainInvite && plainInvite.type === "invite");
+  assert.equal(plainInvite.secretSanta, undefined);
+  plainHub.handle(plainGuestId, { type: "join", code: plainInvite.code });
+  const plainMatch = last(plainHostSock, "matched");
+  assert.ok(plainMatch && plainMatch.type === "matched");
+  assert.equal(plainMatch.secretSanta, undefined);
+  assert.equal(isSecretSantaPrompt(plainMatch.prompt), false);
+  plainHub.stop();
+
+  const strangerHub = new Hub(40, 250, undefined, { now: () => during });
+  const strangerA = new Fake();
+  const strangerB = new Fake();
+  const strangerAId = strangerHub.connect(strangerA, "US");
+  const strangerBId = strangerHub.connect(strangerB, "FR");
+  strangerHub.handle(strangerAId, { type: "queue", secretSanta: true });
+  strangerHub.handle(strangerBId, { type: "queue", secretSanta: true });
+  const strangerMatch = last(strangerA, "matched");
+  assert.ok(strangerMatch && strangerMatch.type === "matched");
+  assert.equal(strangerMatch.secretSanta, undefined);
+  assert.equal(isSecretSantaPrompt(strangerMatch.prompt), false);
+  strangerHub.stop();
+
+  const closedHub = new Hub(40, 250, undefined, { now: () => after });
+  const closedHostSock = new Fake();
+  const closedGuestSock = new Fake();
+  const closedHostId = closedHub.connect(closedHostSock, "US");
+  const closedGuestId = closedHub.connect(closedGuestSock, "JP");
+  closedHub.handle(closedHostId, { type: "host", secretSanta: true });
+  const closedInvite = last(closedHostSock, "invite");
+  assert.ok(closedInvite && closedInvite.type === "invite");
+  assert.equal(closedInvite.secretSanta, undefined);
+  closedHub.handle(closedGuestId, { type: "join", code: closedInvite.code });
+  const closedMatch = last(closedHostSock, "matched");
+  assert.ok(closedMatch && closedMatch.type === "matched");
+  assert.equal(closedMatch.secretSanta, undefined);
+  assert.equal(isSecretSantaPrompt(closedMatch.prompt), false);
+  closedHub.stop();
+
+  let clock = during;
+  const crossing = new Hub(40, 250, undefined, { now: () => clock });
+  const crossHostSock = new Fake();
+  const crossGuestSock = new Fake();
+  const crossHostId = crossing.connect(crossHostSock, "US");
+  const crossGuestId = crossing.connect(crossGuestSock, "GB");
+  crossing.handle(crossHostId, { type: "host", secretSanta: true });
+  const crossInvite = last(crossHostSock, "invite");
+  assert.ok(crossInvite && crossInvite.type === "invite" && crossInvite.secretSanta === true);
+  clock = after;
+  crossing.handle(crossGuestId, { type: "join", code: crossInvite.code });
+  const crossMatch = last(crossHostSock, "matched");
+  assert.ok(crossMatch && crossMatch.type === "matched");
+  assert.equal(crossMatch.secretSanta, undefined);
+  crossing.stop();
+  console.log("christmas and secret santa ok");
 }

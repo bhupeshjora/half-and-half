@@ -142,6 +142,14 @@ export function QuietFooter({
           <a href="/terms" data-testid="terms-link" className="whitespace-nowrap hover:text-ink">
             Terms
           </a>
+          <span aria-hidden="true">·</span>
+          <a href="/contact" data-testid="contact-link" className="whitespace-nowrap hover:text-ink">
+            Contact
+          </a>
+          <span aria-hidden="true">·</span>
+          <a href="/token" data-testid="token-link" className="whitespace-nowrap hover:text-ink">
+            $HALF
+          </a>
           {credit ? (
             <>
               <span aria-hidden="true">·</span>

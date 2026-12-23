@@ -27,28 +27,53 @@ export type CardData = {
   contract?: boolean;
   /** Prompt text direction. The "Draw:" label stays left to right. */
   dir?: "ltr" | "rtl";
+  /** Server-marked golden round. Changes the poster treatment only. */
+  golden?: boolean;
+  /** Secret Santa friend match. Adds a festive frame on the downloaded PNG. */
+  secretSanta?: boolean;
 };
 
 const PAPER = "#F4EFE4";
 const INK = "#1A120B";
 const VERM = "#E23A2B";
+const GOLD = "#C6A035";
+const GOLD_DEEP = "#8A6A12";
+const GOLD_WASH = "#F8EFC8";
+const HOLLY = "#1F9D55";
+const HOLLY_DEEP = "#146C38";
+const WRAP_RED = "#C62828";
+const WRAP_GREEN = "#1B7A3A";
 
 export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: number): void {
   const device = ctx.getTransform().a || 1;
   ctx.save();
-  ctx.fillStyle = PAPER;
+  ctx.fillStyle = data.golden ? GOLD_WASH : PAPER;
   ctx.fillRect(0, 0, CARD_W, CARD_H);
 
+  if (data.secretSanta) {
+    paintSantaWrap(ctx);
+    ctx.fillStyle = PAPER;
+    roundRect(ctx, 28, 28, CARD_W - 56, CARD_H - 56, 36);
+    ctx.fill();
+  }
+
   roundRect(ctx, 28, 28, CARD_W - 56, CARD_H - 56, 36);
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = INK;
+  ctx.lineWidth = data.golden ? 10 : data.secretSanta ? 8 : 6;
+  ctx.strokeStyle = data.golden ? GOLD : data.secretSanta ? HOLLY_DEEP : INK;
   ctx.stroke();
+  if (data.golden) {
+    roundRect(ctx, 42, 42, CARD_W - 84, CARD_H - 84, 28);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+  }
+  if (data.secretSanta) paintSantaHolly(ctx);
 
   ctx.textBaseline = "top";
   ctx.textAlign = "left";
-  ctx.fillStyle = VERM;
+  ctx.fillStyle = data.golden ? GOLD_DEEP : data.secretSanta ? HOLLY_DEEP : VERM;
   ctx.font = "600 34px Outfit, sans-serif";
-  ctx.fillText("Draw:", 88, 92);
+  ctx.fillText(data.secretSanta ? "Secret Santa:" : data.golden ? "Golden:" : "Draw:", 88, 92);
 
   ctx.fillStyle = INK;
   const promptMaxW = CARD_W - 176;
@@ -98,8 +123,8 @@ export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: nu
   ctx.restore();
   ctx.restore();
 
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = INK;
+  ctx.lineWidth = data.golden ? 7 : data.secretSanta ? 6 : 5;
+  ctx.strokeStyle = data.golden ? GOLD_DEEP : data.secretSanta ? HOLLY_DEEP : INK;
   roundRect(ctx, frameX, frameY, frameW, frameH, 28);
   ctx.stroke();
 
@@ -113,7 +138,17 @@ export function paintCard(ctx: CanvasRenderingContext2D, data: CardData, gap: nu
   }
   ctx.font = "500 28px Outfit, sans-serif";
   ctx.fillStyle = "rgba(26, 18, 11, 0.48)";
-  if (data.sponsor) {
+  if (data.golden) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = GOLD_DEEP;
+    ctx.font = "600 22px Outfit, sans-serif";
+    ctx.fillText("Post on X and tag @halfandhalfart · chance at $HALF", CARD_W / 2, 1228);
+  } else if (data.secretSanta) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = HOLLY_DEEP;
+    ctx.font = "600 22px Outfit, sans-serif";
+    ctx.fillText("Secret Santa · halfandhalf.art", CARD_W / 2, 1228);
+  } else if (data.sponsor) {
     ctx.textAlign = "center";
     ctx.fillText(`halfandhalf.art · sponsored by ${data.sponsor}`, CARD_W / 2, 1228);
   } else {
@@ -150,7 +185,7 @@ export function paintFrame(ctx: CanvasRenderingContext2D, data: CardData, gap: n
   ctx.restore();
   ctx.restore();
   ctx.save();
-  ctx.strokeStyle = INK;
+  ctx.strokeStyle = data.golden ? GOLD_DEEP : data.secretSanta ? HOLLY_DEEP : INK;
   ctx.setLineDash([12, 10]);
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -158,6 +193,56 @@ export function paintFrame(ctx: CanvasRenderingContext2D, data: CardData, gap: n
   ctx.lineTo(halfW, h - 18);
   ctx.stroke();
   ctx.restore();
+}
+
+function paintSantaWrap(ctx: CanvasRenderingContext2D): void {
+  ctx.save();
+  ctx.fillStyle = "#F7E7C8";
+  ctx.fillRect(0, 0, CARD_W, CARD_H);
+  ctx.strokeStyle = WRAP_RED;
+  ctx.lineWidth = 10;
+  for (let x = -CARD_H; x < CARD_W + CARD_H; x += 28) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + CARD_H, CARD_H);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = WRAP_GREEN;
+  ctx.lineWidth = 6;
+  for (let x = -CARD_H + 14; x < CARD_W + CARD_H; x += 28) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + CARD_H, CARD_H);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function paintSantaHolly(ctx: CanvasRenderingContext2D): void {
+  const spots: Array<[number, number, number]> = [
+    [54, 54, 0],
+    [CARD_W - 54, 54, Math.PI / 2],
+    [CARD_W - 54, CARD_H - 54, Math.PI],
+    [54, CARD_H - 54, -Math.PI / 2],
+  ];
+  for (const [x, y, rot] of spots) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.fillStyle = HOLLY;
+    ctx.beginPath();
+    ctx.ellipse(-10, 0, 12, 6, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(10, 0, 12, 6, 0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = VERM;
+    ctx.beginPath();
+    ctx.arc(-3, 4, 3.2, 0, Math.PI * 2);
+    ctx.arc(4, 5, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 function drawFlagRow(ctx: CanvasRenderingContext2D, data: CardData, y: number): void {
@@ -265,14 +350,25 @@ function roundRect(
   ctx.closePath();
 }
 
-export function xIntent(prompt: string, leftCountry: string, rightCountry: string): string {
+export function xIntent(
+  prompt: string,
+  leftCountry: string,
+  rightCountry: string,
+  golden = false,
+  secretSanta = false,
+): string {
   const text = [
-    "Two strangers. One drawing. 25 seconds.",
+    secretSanta
+      ? "Secret Santa. Two friends. One gift."
+      : golden
+        ? "Golden round. Two strangers. One drawing."
+        : "Two strangers. One drawing. 25 seconds.",
     "",
-    `Draw: ${prompt}`,
+    `${secretSanta ? "Secret Santa" : golden ? "Golden" : "Draw"}: ${prompt}`,
     `Left ${flagEmoji(leftCountry)}  ·  Right ${flagEmoji(rightCountry)}`,
     "",
     "We couldn't see each other's half.",
+    ...(golden ? ["", "Tag @halfandhalfart for a chance at $HALF rewards."] : []),
     "",
     window.location.origin,
   ].join("\n");
@@ -287,6 +383,8 @@ async function renderCardBlob(data: {
   leftCountry: string;
   rightCountry: string;
   sponsor?: string;
+  golden?: boolean;
+  secretSanta?: boolean;
 }): Promise<{ blob: Blob; name: string } | null> {
   await document.fonts.ready;
   await Promise.all([
@@ -294,6 +392,7 @@ async function renderCardBlob(data: {
     document.fonts.load("600 34px Outfit"),
     document.fonts.load("500 28px Outfit"),
     document.fonts.load("600 26px Outfit"),
+    document.fonts.load("600 22px Outfit"),
   ]);
   const [leftFlag, rightFlag] = await Promise.all([loadFlag(data.leftCountry), loadFlag(data.rightCountry)]);
   const scale = 2;
@@ -310,7 +409,8 @@ async function renderCardBlob(data: {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  return { blob, name: `half-and-half-${slug || "card"}.png` };
+  const prefix = data.secretSanta ? "half-and-half-secret-santa" : data.golden ? "half-and-half-golden" : "half-and-half";
+  return { blob, name: `${prefix}-${slug || "card"}.png` };
 }
 
 export async function downloadCard(data: {
@@ -321,6 +421,8 @@ export async function downloadCard(data: {
   leftCountry: string;
   rightCountry: string;
   sponsor?: string;
+  golden?: boolean;
+  secretSanta?: boolean;
 }): Promise<void> {
   const rendered = await renderCardBlob(data);
   if (!rendered) return;
@@ -339,6 +441,8 @@ export async function cardDataUrl(data: {
   right: Stroke[];
   leftCountry: string;
   rightCountry: string;
+  golden?: boolean;
+  secretSanta?: boolean;
 }): Promise<string | null> {
   await document.fonts.ready.catch(() => undefined);
   const [leftFlag, rightFlag] = await Promise.all([loadFlag(data.leftCountry), loadFlag(data.rightCountry)]);
@@ -364,6 +468,8 @@ export async function cardFile(data: {
   leftCountry: string;
   rightCountry: string;
   sponsor?: string;
+  golden?: boolean;
+  secretSanta?: boolean;
 }): Promise<File | null> {
   const rendered = await renderCardBlob(data);
   if (!rendered) return null;

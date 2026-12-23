@@ -8,7 +8,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const ARTIFACTS = "/opt/cursor/artifacts";
 
 const server = spawn("node", ["dist/server.js"], {
-  env: { ...process.env, PORT: String(PORT), NODE_ENV: "production" },
+  env: { ...process.env, PORT: String(PORT), NODE_ENV: "production", GOLDEN_ROUND_ONE_IN: "0" },
   stdio: ["ignore", "pipe", "pipe"],
 });
 server.stdout.on("data", (chunk) => process.stdout.write(chunk));
@@ -308,6 +308,12 @@ async function runFill(browser) {
 
 async function runToken(browser) {
   const ca = "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump";
+  const home = await fetch(`${BASE}/`);
+  const homeHtml = await home.text();
+  if (!homeHtml.includes("How it works") || !homeHtml.includes('id="root"')) {
+    throw new Error("homepage HTML missing server-rendered copy or app mount");
+  }
+  if (homeHtml.includes(ca)) throw new Error("homepage HTML still contains the contract address");
   const context = await browser.newContext({ viewport: { width: 375, height: 667 } });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const page = await context.newPage();
@@ -386,6 +392,10 @@ async function runToken(browser) {
   if (revealFit.address !== ca || revealFit.clipped) throw new Error(`reveal CA not fully visible ${JSON.stringify(revealFit)}`);
   if (revealFit.title !== ca) throw new Error(`reveal CA title ${revealFit.title}`);
   if (revealFit.pillBottom > revealFit.cardTop - 1) throw new Error(`reveal CA overlaps the card ${JSON.stringify(revealFit)}`);
+  await page.goto(`${BASE}/token`);
+  await page.getByRole("heading", { name: "$HALF token" }).waitFor();
+  const tokenHtml = await page.content();
+  if (!tokenHtml.includes(ca)) throw new Error("token page missing the contract address");
   console.log("token ca ok");
   await context.close();
 }
@@ -640,6 +650,7 @@ async function runLandingOverlap(browser) {
       const visible = [...landing.querySelectorAll("[data-testid]")].flatMap((el) => {
         const computed = getComputedStyle(el);
         if (computed.display === "none" || computed.visibility === "hidden") return [];
+        if (computed.pointerEvents === "none") return [];
         const rect = el.getBoundingClientRect();
         if (rect.width < 1 || rect.height < 1) return [];
         return [{ el, id: el.getAttribute("data-testid"), top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right }];
@@ -700,11 +711,37 @@ async function runSitePages(browser) {
   const home = await fetch(`${BASE}/`);
   const homeHtml = await home.text();
   assertAdsenseHead(home, homeHtml, adsense, "/");
+  if (!homeHtml.includes("How it works") || !homeHtml.includes("Example prompts") || !homeHtml.includes("contact@halfandhalf.art")) {
+    throw new Error("homepage HTML missing crawler-visible copy");
+  }
+  if (homeHtml.includes("7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump")) {
+    throw new Error("homepage HTML still contains the contract address");
+  }
+
+  const sitemap = await fetch(`${BASE}/sitemap.xml`);
+  const sitemapBody = await sitemap.text();
+  if (sitemap.status !== 200) throw new Error(`sitemap status ${sitemap.status}`);
+  if (!(sitemap.headers.get("content-type") || "").includes("xml")) {
+    throw new Error(`sitemap type ${sitemap.headers.get("content-type")}`);
+  }
+  if (!sitemapBody.includes("<urlset") || !sitemapBody.includes("https://halfandhalf.art/contact")) {
+    throw new Error("sitemap missing contact");
+  }
+  const robots = await fetch(`${BASE}/robots.txt`);
+  const robotsBody = await robots.text();
+  if (!robotsBody.includes("Sitemap: https://halfandhalf.art/sitemap.xml") || robotsBody.includes("Disallow:")) {
+    throw new Error(`robots.txt ${JSON.stringify(robotsBody)}`);
+  }
 
   const expect = {
-    "/about": ["drawing prompts", "https://t.me/halfandhalfupdates", "https://tally.so/r/rDlJ9p", "Back to Half"],
-    "/privacy": ["https://adssettings.google.com/", "https://policies.google.com/technologies/ads", "raw IP address is not stored"],
-    "/terms": ["Acceptable use", "sexual content involving minors", "third parties"],
+    "/about": ["drawing prompts", "https://t.me/halfandhalfupdates", "https://tally.so/r/rDlJ9p", "Back to Half", "Hall of Fame"],
+    "/privacy": ["https://adssettings.google.com/", "https://policies.google.com/technologies/ads", "raw IP address is not stored", "Hall of Fame"],
+    "/terms": ["Acceptable use", "sexual content involving minors", "third parties", "Content rules"],
+    "/contact": ["contact@halfandhalf.art", "https://t.me/halfandhalfupdates"],
+    "/how-to-play": ["Draw with a Stranger", "25 seconds"],
+    "/prompts": ["a cat in boots", "Example"],
+    "/drawing-tips": ["fill tool", "seam"],
+    "/token": ["7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump", "does not connect a wallet"],
   };
   for (const [path, needles] of Object.entries(expect)) {
     const res = await fetch(`${BASE}${path}`);
@@ -734,6 +771,7 @@ async function runSitePages(browser) {
       about: document.querySelector("[data-testid=about-link]")?.getAttribute("href"),
       privacy: document.querySelector("[data-testid=privacy-link]")?.getAttribute("href"),
       terms: document.querySelector("[data-testid=terms-link]")?.getAttribute("href"),
+      contact: document.querySelector("[data-testid=contact-link]")?.getAttribute("href"),
       coffee: coffee?.getAttribute("href"),
       coffeeTarget: coffee?.getAttribute("target"),
       coffeeRel: coffee?.getAttribute("rel"),
@@ -746,7 +784,7 @@ async function runSitePages(browser) {
       overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     };
   });
-  if (hrefs.about !== "/about" || hrefs.privacy !== "/privacy" || hrefs.terms !== "/terms") {
+  if (hrefs.about !== "/about" || hrefs.privacy !== "/privacy" || hrefs.terms !== "/terms" || hrefs.contact !== "/contact") {
     throw new Error(`footer hrefs ${JSON.stringify(hrefs)}`);
   }
   if (
@@ -781,6 +819,9 @@ async function runSitePages(browser) {
   await page.getByRole("heading", { name: "Privacy policy" }).waitFor();
   await page.goto(`${BASE}/terms`);
   await page.getByRole("heading", { name: "Terms of use" }).waitFor();
+  await page.goto(`${BASE}/contact`);
+  await page.getByRole("heading", { name: "Contact" }).waitFor();
+  await page.getByText("contact@halfandhalf.art").waitFor();
   console.log("ads.txt and site pages ok");
   await context.close();
 }
