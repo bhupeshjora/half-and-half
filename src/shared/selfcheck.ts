@@ -27,6 +27,10 @@ import { formatCount } from "./format.js";
 import { Hub, type Socket } from "../server/hub.js";
 import { LEADERBOARD_CACHE_MS, cachedLeaderboard, clearLeaderboardCache, leaderboardLists, rankDrawings } from "../server/leaderboard.js";
 import { MAX_DAILY_VISITORS, STATS_CACHE_MS, Stats, attachStats, clearStatsResponseCache, clientAddress, deviceKind, isHtmlVisit, nepalDateKey, visitorCountry, visitorHash } from "../server/stats.js";
+import { generateKeyPairSync, createSign } from "node:crypto";
+import { AccountStore, attachAccounts, inspectAccountStorage } from "../server/accounts.js";
+import { testMailboxPath } from "../server/accountMail.js";
+import { verifyGoogleIdToken } from "../server/googleAuth.js";
 import { decodeStrokes, packStrokes } from "./wire.js";
 import { BID_INCREMENT_USD, SPONSOR_SLOTS, SponsorBoard, attachSponsors, cleanUrl } from "../server/sponsors.js";
 import { ADMIN_HTML, SPONSOR_HTML } from "../server/sponsorPages.js";
@@ -2228,6 +2232,278 @@ console.log("community features ok");
   assert.equal(rareMatch.golden, undefined);
   rare.stop();
   console.log("golden rounds ok");
+}
+
+{
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-accounts-"));
+  const mailbox = path.join(dir, "mailbox.jsonl");
+  process.env.ACCOUNT_TEST_MAILBOX = mailbox;
+  const runtime = {
+    available: true,
+    reason: null,
+    googleClientId: "test-client.apps.googleusercontent.com",
+    emailSignup: true,
+  };
+  const store = new AccountStore(dir, runtime);
+  await store.load();
+  const today = "2026-12-23";
+  const password = "correct-horse";
+  const started = await store.startSignup(
+    "Painter@Example.com",
+    password,
+    { clientId: "client-aaaa", roundsPlayed: 4, streak: { count: 3, lastDay: "2026-12-22" } },
+  );
+  assert.equal(started.ok, true);
+  if (!started.ok || !started.code) throw new Error("signup start failed");
+  assert.equal(store.savedSnapshot().includes(password), false);
+  assert.equal(store.savedSnapshot().includes(started.code), false);
+  const unverified = await store.login("painter@example.com", password, null, today);
+  assert.equal(unverified.ok, false);
+
+  store.expirePending("painter@example.com", Date.now() - 1);
+  const expired = await store.verifySignup("painter@example.com", started.code, null, today);
+  assert.equal(expired.ok, false);
+
+  const restarted = await store.startSignup("painter@example.com", password, {
+    clientId: "client-aaaa",
+    roundsPlayed: 4,
+    streak: { count: 3, lastDay: "2026-12-22" },
+  });
+  assert.equal(restarted.ok, true);
+  if (!restarted.ok || !restarted.code) throw new Error("signup restart failed");
+  for (let i = 0; i < 5; i += 1) {
+    const wrong = await store.verifySignup("painter@example.com", "000000", null, today);
+    assert.equal(wrong.ok, false);
+  }
+  const locked = await store.verifySignup("painter@example.com", restarted.code, null, today);
+  assert.equal(locked.ok, false);
+
+  const fresh = await store.startSignup("painter@example.com", password, {
+    clientId: "client-aaaa",
+    roundsPlayed: 4,
+    streak: { count: 3, lastDay: "2026-12-22" },
+  });
+  if (!fresh.ok || !fresh.code) throw new Error("fresh code missing");
+  const created = await store.verifySignup(
+    "painter@example.com",
+    fresh.code,
+    { clientId: "client-aaaa", roundsPlayed: 4, streak: { count: 3, lastDay: "2026-12-22" } },
+    today,
+  );
+  assert.equal(created.ok, true);
+  if (!created.ok) throw new Error("verify failed");
+  assert.equal(created.progress.roundsPlayed, 4);
+  assert.equal(created.progress.visibleStreak, 3);
+  const reused = await store.verifySignup("painter@example.com", fresh.code, null, today);
+  assert.equal(reused.ok, false);
+
+  const again = await store.login(
+    "painter@example.com",
+    password,
+    { clientId: "client-aaaa", roundsPlayed: 4, streak: { count: 3, lastDay: "2026-12-22" } },
+    today,
+  );
+  assert.equal(again.ok, true);
+  if (!again.ok) throw new Error("login failed");
+  assert.equal(again.progress.roundsPlayed, 4);
+
+  const round = store.recordRound(again.token, today, "client-aaaa", Date.now());
+  assert.equal(round.ok, true);
+  if (!round.ok) throw new Error("round failed");
+  assert.equal(round.progress.roundsPlayed, 5);
+  await store.flush();
+  const saved = await readFile(path.join(dir, "accounts.json"), "utf8");
+  assert.equal(saved.includes(password), false);
+  assert.equal(saved.includes(fresh.code), false);
+  assert.match(saved, /scrypt\$/);
+
+  const reloaded = new AccountStore(dir, runtime);
+  await reloaded.load();
+  const me = reloaded.me(again.token, today);
+  assert.ok(me);
+  assert.equal(me?.progress.roundsPlayed, 5);
+  const later = await reloaded.login(
+    "painter@example.com",
+    password,
+    { clientId: "client-aaaa", roundsPlayed: 5, streak: { count: 4, lastDay: today } },
+    today,
+  );
+  assert.equal(later.ok, true);
+  if (!later.ok) throw new Error("second login failed");
+  assert.equal(later.progress.roundsPlayed, 5);
+
+  const resetUnknown = await reloaded.startReset("nobody@example.com");
+  assert.equal(resetUnknown.ok, true);
+  if (!resetUnknown.ok) throw new Error("unknown reset failed");
+  assert.equal(resetUnknown.code, null);
+  const resetStart = await reloaded.startReset("painter@example.com");
+  assert.equal(resetStart.ok, true);
+  if (!resetStart.ok || !resetStart.code) throw new Error("reset start failed");
+  assert.equal(reloaded.savedSnapshot().includes(resetStart.code), false);
+  reloaded.expireReset("painter@example.com", Date.now() - 1);
+  const resetExpired = await reloaded.finishReset("painter@example.com", resetStart.code, "new-horse-password");
+  assert.equal(resetExpired.ok, false);
+  const resetAgain = await reloaded.startReset("painter@example.com");
+  if (!resetAgain.ok || !resetAgain.code) throw new Error("reset restart failed");
+  for (let i = 0; i < 5; i += 1) {
+    const wrong = await reloaded.finishReset("painter@example.com", "000000", "new-horse-password");
+    assert.equal(wrong.ok, false);
+  }
+  const resetLocked = await reloaded.finishReset("painter@example.com", resetAgain.code, "new-horse-password");
+  assert.equal(resetLocked.ok, false);
+  const resetFresh = await reloaded.startReset("painter@example.com");
+  if (!resetFresh.ok || !resetFresh.code) throw new Error("reset fresh failed");
+  assert.ok(reloaded.sessionCount("painter@example.com") >= 1);
+  const resetDone = await reloaded.finishReset("painter@example.com", resetFresh.code, "new-horse-password");
+  assert.equal(resetDone.ok, true);
+  assert.equal(reloaded.sessionCount("painter@example.com"), 0);
+  const resetReuse = await reloaded.finishReset("painter@example.com", resetFresh.code, "another-password");
+  assert.equal(resetReuse.ok, false);
+  assert.equal((await reloaded.login("painter@example.com", password, null, today)).ok, false);
+  assert.equal((await reloaded.login("painter@example.com", "new-horse-password", null, today)).ok, true);
+
+  reloaded.plantUnverified("taken@example.com", "scrypt$16384$8$1$c2FsdHNhbHQ$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  const takeover = reloaded.googleSignIn(
+    { sub: "google-sub-1", email: "taken@example.com", emailVerified: true },
+    null,
+    today,
+  );
+  assert.equal(takeover.ok, false);
+
+  const linked = reloaded.googleSignIn(
+    { sub: "google-sub-2", email: "painter@example.com", emailVerified: true },
+    null,
+    today,
+  );
+  assert.equal(linked.ok, true);
+
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwk = publicKey.export({ format: "jwk" });
+  jwk.kid = "test-key";
+  jwk.alg = "RS256";
+  const signToken = (payload: Record<string, unknown>, kid = "test-key") => {
+    const header = Buffer.from(JSON.stringify({ alg: "RS256", kid, typ: "JWT" })).toString("base64url");
+    const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+    const signer = createSign("RSA-SHA256");
+    signer.update(`${header}.${body}`);
+    return `${header}.${body}.${signer.sign(privateKey).toString("base64url")}`;
+  };
+  const goodPayload = {
+    iss: "https://accounts.google.com",
+    aud: runtime.googleClientId,
+    exp: Math.floor(Date.now() / 1000) + 600,
+    iat: Math.floor(Date.now() / 1000),
+    sub: "google-sub-9",
+    email: "google-user@example.com",
+    email_verified: true,
+  };
+  const good = await verifyGoogleIdToken(signToken(goodPayload), runtime.googleClientId, [jwk]);
+  assert.equal(good?.email, "google-user@example.com");
+  assert.equal(await verifyGoogleIdToken(signToken({ ...goodPayload, aud: "other-client" }), runtime.googleClientId, [jwk]), null);
+  assert.equal(await verifyGoogleIdToken(signToken({ ...goodPayload, iss: "https://evil.example" }), runtime.googleClientId, [jwk]), null);
+  assert.equal(await verifyGoogleIdToken(signToken({ ...goodPayload, exp: Math.floor(Date.now() / 1000) - 120 }), runtime.googleClientId, [jwk]), null);
+  assert.equal(await verifyGoogleIdToken(signToken({ ...goodPayload, email_verified: false }), runtime.googleClientId, [jwk]), null);
+  assert.equal(await verifyGoogleIdToken(signToken(goodPayload, "other-key"), runtime.googleClientId, [jwk]), null);
+  const tampered = `${signToken(goodPayload).slice(0, -4)}abcd`;
+  assert.equal(await verifyGoogleIdToken(tampered, runtime.googleClientId, [jwk]), null);
+
+  const previousNodeEnv = process.env.NODE_ENV;
+  const previousDataDir = process.env.DATA_DIR;
+  process.env.NODE_ENV = "production";
+  delete process.env.DATA_DIR;
+  const blocked = await inspectAccountStorage(dir, process.env);
+  assert.equal(blocked.durable, false);
+  process.env.DATA_DIR = dir;
+  const ephemeral = await inspectAccountStorage(dir, process.env);
+  assert.equal(ephemeral.durable, false);
+  process.env.NODE_ENV = previousNodeEnv;
+  if (previousDataDir == null) delete process.env.DATA_DIR;
+  else process.env.DATA_DIR = previousDataDir;
+  process.env.NODE_ENV = "production";
+  assert.equal(testMailboxPath(), null);
+  process.env.NODE_ENV = previousNodeEnv;
+
+  const app = express();
+  attachAccounts(app, reloaded);
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}`;
+  const guest = await fetch(`${base}/api/account/me`);
+  assert.equal(guest.status, 200);
+  assert.deepEqual(await guest.json(), { signedIn: false });
+  const startRes = await fetch(`${base}/api/account/signup/start`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({
+      email: "other@example.com",
+      password: "another-secret",
+      today,
+      clientId: "client-bbbb",
+      roundsPlayed: 2,
+      streak: { count: 2, lastDay: today },
+    }),
+  });
+  assert.equal(startRes.status, 200);
+  const startBody = (await startRes.json()) as { pending?: boolean; code?: string };
+  assert.equal(startBody.pending, true);
+  assert.equal(startBody.code, undefined);
+  const mail = await readFile(mailbox, "utf8");
+  const mailed = JSON.parse(mail.trim().split("\n").at(-1) ?? "{}") as { email?: string; code?: string };
+  assert.equal(mailed.email, "other@example.com");
+  assert.equal(typeof mailed.code, "string");
+  const verifyRes = await fetch(`${base}/api/account/signup/verify`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({ email: "other@example.com", code: mailed.code, today, clientId: "client-bbbb", roundsPlayed: 2, streak: { count: 2, lastDay: today } }),
+  });
+  assert.equal(verifyRes.status, 200);
+  const cookie = verifyRes.headers.get("set-cookie") ?? "";
+  assert.match(cookie, /hh_session=/);
+  assert.match(cookie, /HttpOnly/);
+  const signed = await fetch(`${base}/api/account/me?today=${today}`, { headers: { cookie: cookie.split(";")[0] ?? "" } });
+  const signedBody = (await signed.json()) as { signedIn: boolean; email?: string; progress?: { roundsPlayed: number } };
+  assert.equal(signedBody.signedIn, true);
+  assert.equal(signedBody.email, "other@example.com");
+  assert.equal(signedBody.progress?.roundsPlayed, 2);
+  const noOrigin = await fetch(`${base}/api/account/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "other@example.com", password: "another-secret", today }),
+  });
+  assert.equal(noOrigin.status, 403);
+  let limited = false;
+  for (let i = 0; i < 12; i += 1) {
+    const attempt = await fetch(`${base}/api/account/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ email: "other@example.com", password: "nope-nope", today }),
+    });
+    if (attempt.status === 429) limited = true;
+  }
+  assert.equal(limited, true);
+  await reloaded.flush();
+  const limitsFile = await readFile(path.join(dir, "account-limits.json"), "utf8");
+  assert.equal(limitsFile.includes("other@example.com"), false);
+  assert.equal(limitsFile.includes("203.0.113"), false);
+  const limitedReload = new AccountStore(dir, runtime);
+  await limitedReload.load();
+  assert.equal(limitedReload.limits.allow("auth:email:other@example.com", Date.now(), 8, 15 * 60 * 1000), false);
+
+  const resetHttp = await fetch(`${base}/api/account/reset/start`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({ email: "missing@example.com" }),
+  });
+  const resetHttpBody = (await resetHttp.json()) as { pending?: boolean; code?: string; message?: string };
+  assert.equal(resetHttp.status, 200);
+  assert.equal(resetHttpBody.pending, true);
+  assert.equal(resetHttpBody.code, undefined);
+  assert.match(resetHttpBody.message ?? "", /If that email can be used/);
+  await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  delete process.env.ACCOUNT_TEST_MAILBOX;
+  rmSync(dir, { recursive: true, force: true });
+  console.log("accounts ok");
 }
 
 {

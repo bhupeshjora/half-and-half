@@ -14,6 +14,8 @@ import { attachStats, clearStatsResponseCache, isHtmlVisit, Stats, visitorCountr
 import { Community } from "./community.js";
 import { attachCommunity, clearCommunityResponseCache } from "./hall.js";
 import { attachVoice, turnConfigured } from "./turn.js";
+import { AccountStore, attachAccounts, inspectAccountStorage } from "./accounts.js";
+import { emailConfigured } from "./accountMail.js";
 
 const port = Number(process.env.PORT) || 3000;
 const matchTimeoutMs = Number(process.env.MATCH_TIMEOUT_MS) || MATCH_TIMEOUT_MS;
@@ -38,6 +40,19 @@ stats.startAutosave();
 const community = new Community(dataDir);
 await community.load();
 community.startAutosave();
+const accountStorage = await inspectAccountStorage(dataDir);
+if (!accountStorage.durable) {
+  console.log(`Accounts disabled: ${accountStorage.reason}`);
+}
+const accounts = new AccountStore(dataDir, {
+  available: accountStorage.durable,
+  reason: accountStorage.reason,
+  googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
+  emailSignup: emailConfigured(),
+});
+await accounts.load();
+accounts.startAutosave();
+attachAccounts(app, accounts);
 const hub = new Hub(
   matchTimeoutMs,
   roundMs,
@@ -117,6 +132,7 @@ async function shutdown(): Promise<void> {
     await stats.flush();
     await community.flush();
     await sponsors.flushed();
+    await accounts.flush();
   } finally {
     process.exit(0);
   }

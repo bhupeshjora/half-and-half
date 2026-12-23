@@ -4,7 +4,7 @@ Two strangers. One drawing. 20 seconds.
 
 You draw the left or right half. A stranger draws the other. Neither of you can see across the seam until the timer ends, the halves stitch together, and you get a card worth posting.
 
-No signup. If nobody else is waiting, a ghost artist takes the empty half so the game is still fun with one person online.
+Play is free without an account. If nobody else is waiting, a ghost artist takes the empty half so the game is still fun with one person online. Optional Google or email login can save a player's streak and rounds. Email signup verifies the address with a one-time code.
 
 ## Local
 
@@ -34,6 +34,12 @@ The server listens on `PORT` (default `3000`) and serves the built site and the 
 | `ROUND_MS` | `20000` | Drawing time |
 | `GOLDEN_ROUND_ONE_IN` | `500` | One golden match in this many matches. `1` forces every match golden. `0` turns golden rounds off. The server rolls this; a client cannot mark its own round golden. |
 | `ASSET_BASE_URL` | unset | Optional CDN origin for static files, for example `https://cdn.halfandhalf.art`. Leave unset for same-origin `/assets`, `/flags`, and icons. API calls and `/ws` always stay on the page host. |
+| `DATA_DIR` | `/tmp/halfandhalf-data` | Directory for `stats.json`, `community.json`, sponsor data, and optional account records in `accounts.json`. In production, accounts stay disabled unless `DATA_DIR` is set and sits on a different filesystem from `/`, which is what a Render persistent disk mount looks like. |
+| `GOOGLE_CLIENT_ID` | unset | Google OAuth client ID. The server verifies Google ID tokens against this audience. If unset, the Google button stays hidden or disabled. |
+| `RESEND_API_KEY` | unset | Resend API key used only to send email verification codes. |
+| `ACCOUNT_EMAIL_FROM` | unset | From address for verification mail, for example `Half & Half <login@halfandhalf.art>`. Email signup stays disabled unless this and `RESEND_API_KEY` are both set. |
+| `ACCOUNT_DURABLE_STORAGE` | unset | Set to `1` only when `DATA_DIR` is durable but the host does not expose a separate mount device. Do not set this for `/tmp`. |
+| `ACCOUNT_TEST_MAILBOX` | unset | Local test-only mailbox file. Ignored whenever `NODE_ENV=production`. Never enable this in production. |
 
 ### Static files on a CDN subdomain
 

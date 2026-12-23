@@ -40,7 +40,7 @@ export const SPONSOR_SLOTS = [
     id: "landing-pill",
     name: "Landing Sponsor Pill",
     startingUsd: 125,
-    where: "Compact pill directly under “No signup · Instant”",
+    where: "Compact pill directly under “Play free · Instant”",
     badge: "Desktop + Mobile",
   },
   {

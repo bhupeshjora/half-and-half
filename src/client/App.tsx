@@ -1,8 +1,19 @@
 import { useEffect } from "react";
+import { AccountPanel } from "./AccountPanel";
+import { AccountProvider } from "./account";
 import { DrawScreen, InviteScreen, Landing, LostScreen, RevealScreen } from "./screens";
 import { useGame } from "./useGame";
 
 export function App() {
+  return (
+    <AccountProvider>
+      <GameApp />
+      <AccountPanel />
+    </AccountProvider>
+  );
+}
+
+function GameApp() {
   const game = useGame();
 
   useEffect(() => {
