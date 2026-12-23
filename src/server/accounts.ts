@@ -1,10 +1,12 @@
-import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { createHash, createHmac, randomBytes, randomInt, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { mkdir, open, readFile, rename, stat } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import path from "node:path";
 import type { Express, Request, Response } from "express";
 import express from "express";
 import { applyStreak, visibleStreak, type StreakState } from "../shared/streak.js";
+import { emailConfigured, sendAccountCode } from "./accountMail.js";
+import { loadGoogleKeys, verifyGoogleIdToken, type GoogleIdentity } from "./googleAuth.js";
 import { clientAddress } from "./stats.js";
 
 function scrypt(password: string, salt: Buffer, keylen: number, opts: { N: number; r: number; p: number }): Promise<Buffer> {
@@ -24,6 +26,7 @@ const SCRYPT_P = 1;
 const SCRYPT_KEYLEN = 64;
 const MAX_ACCOUNTS = 20_000;
 const MAX_SESSIONS = 40_000;
+const MAX_PENDING = 5_000;
 const MAX_IMPORTS = 40;
 const EMAIL_MAX = 254;
 const PASSWORD_MIN = 8;
@@ -31,6 +34,10 @@ const PASSWORD_MAX = 128;
 const AUTH_WINDOW_MS = 15 * 60 * 1000;
 const AUTH_EMAIL_LIMIT = 8;
 const AUTH_NET_LIMIT = 20;
+const OTP_SEND_EMAIL_LIMIT = 3;
+const OTP_SEND_NET_LIMIT = 8;
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
 const ROUND_GAP_MS = 4_000;
 const ROUND_DAY_CAP = 200;
 const SAVE_MS = 15_000;
@@ -41,10 +48,19 @@ export type AccountProgress = {
   visibleStreak: number;
 };
 
+export type AccountRuntime = {
+  available: boolean;
+  reason: string | null;
+  googleClientId: string | null;
+  emailSignup: boolean;
+};
+
 type StoredAccount = {
   id: string;
   email: string;
-  password: string;
+  emailVerified: boolean;
+  password: string | null;
+  googleSub: string | null;
   createdAt: string;
   streak: StreakState | null;
   roundsPlayed: number;
@@ -59,9 +75,19 @@ type StoredSession = {
   expiresAt: number;
 };
 
+type PendingSignup = {
+  email: string;
+  password: string;
+  codeHash: string;
+  expiresAt: number;
+  attempts: number;
+  carry: GuestCarry | null;
+};
+
 type SavedAccounts = {
   accounts: StoredAccount[];
   sessions: StoredSession[];
+  pending: PendingSignup[];
 };
 
 type GuestCarry = {
@@ -73,6 +99,7 @@ type GuestCarry = {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CLIENT_RE = /^[A-Za-z0-9._:-]{8,80}$/;
+const CODE_RE = /^\d{6}$/;
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -160,6 +187,13 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
   return timingSafeEqual(actual, expected);
 }
 
+function hashesEqual(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
 function cookieValue(req: IncomingMessage, name: string): string {
   const raw = req.headers.cookie;
   if (!raw) return "";
@@ -167,7 +201,12 @@ function cookieValue(req: IncomingMessage, name: string): string {
     const trimmed = part.trim();
     const eq = trimmed.indexOf("=");
     if (eq < 1) continue;
-    if (trimmed.slice(0, eq) === name) return decodeURIComponent(trimmed.slice(eq + 1));
+    if (trimmed.slice(0, eq) !== name) continue;
+    try {
+      return decodeURIComponent(trimmed.slice(eq + 1));
+    } catch {
+      return "";
+    }
   }
   return "";
 }
@@ -180,7 +219,7 @@ function requestHost(req: IncomingMessage): string {
 
 function sameOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
-  if (!origin) return true;
+  if (!origin) return false;
   try {
     return new URL(origin).host === requestHost(req);
   } catch {
@@ -189,6 +228,7 @@ function sameOrigin(req: IncomingMessage): boolean {
 }
 
 function wantsSecureCookie(req: IncomingMessage): boolean {
+  if (process.env.NODE_ENV === "production") return true;
   const proto = req.headers["x-forwarded-proto"];
   const value = Array.isArray(proto) ? proto[0] : proto;
   if (typeof value === "string" && value.split(",")[0]?.trim() === "https") return true;
@@ -215,6 +255,54 @@ function publicProgress(account: StoredAccount, today: string): AccountProgress 
   };
 }
 
+async function writeDurable(file: string, payload: string): Promise<void> {
+  const dir = path.dirname(file);
+  await mkdir(dir, { recursive: true });
+  const tmp = path.join(dir, `${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
+  const handle = await open(tmp, "w", 0o600);
+  try {
+    await handle.writeFile(payload);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await rename(tmp, file);
+  try {
+    const dirHandle = await open(dir, "r");
+    try {
+      await dirHandle.sync();
+    } finally {
+      await dirHandle.close();
+    }
+  } catch {
+    /* directory fsync is best-effort on platforms that reject it */
+  }
+}
+
+export async function inspectAccountStorage(
+  dir: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ durable: boolean; reason: string | null }> {
+  if (env.NODE_ENV !== "production") return { durable: true, reason: null };
+  if (!env.DATA_DIR?.trim()) {
+    return { durable: false, reason: "DATA_DIR is not set, so account files would be wiped on restart." };
+  }
+  try {
+    await mkdir(dir, { recursive: true });
+    const here = await stat(dir);
+    const root = await stat("/");
+    if (here.dev === root.dev && env.ACCOUNT_DURABLE_STORAGE !== "1") {
+      return {
+        durable: false,
+        reason: "DATA_DIR is on the ephemeral filesystem. Mount a persistent disk and point DATA_DIR at it.",
+      };
+    }
+    return { durable: true, reason: null };
+  } catch {
+    return { durable: false, reason: "DATA_DIR is not writable." };
+  }
+}
+
 class AttemptLimit {
   private readonly hits = new Map<string, number[]>();
 
@@ -237,24 +325,40 @@ class AttemptLimit {
 export class AccountStore {
   private accounts = new Map<string, StoredAccount>();
   private byEmail = new Map<string, string>();
+  private byGoogle = new Map<string, string>();
   private sessions = new Map<string, StoredSession>();
+  private pending = new Map<string, PendingSignup>();
+  private otpSecret = randomBytes(32).toString("hex");
   private dirty = false;
   private writing: Promise<void> = Promise.resolve();
   private autosave?: ReturnType<typeof setInterval>;
   private dummyHash = "";
   readonly limits = new AttemptLimit();
 
-  constructor(private readonly dir: string | null) {}
+  constructor(
+    private readonly dir: string | null,
+    readonly runtime: AccountRuntime = {
+      available: true,
+      reason: null,
+      googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
+      emailSignup: emailConfigured(),
+    },
+  ) {}
 
   async load(): Promise<void> {
     this.dummyHash = await hashPassword(randomBytes(12).toString("hex"));
     if (!this.dir) return;
-    try {
-      const raw = await readFile(path.join(this.dir, "accounts.json"), "utf8");
-      this.applySaved(JSON.parse(raw) as Partial<SavedAccounts>);
-      this.dirty = false;
-    } catch {
-      /* first boot or unreadable file */
+    const file = path.join(this.dir, "accounts.json");
+    const backup = path.join(this.dir, "accounts.json.bak");
+    for (const candidate of [file, backup]) {
+      try {
+        const raw = await readFile(candidate, "utf8");
+        this.applySaved(JSON.parse(raw) as Partial<SavedAccounts>);
+        this.dirty = candidate !== file;
+        return;
+      } catch {
+        /* try backup, then start empty */
+      }
     }
   }
 
@@ -273,10 +377,14 @@ export class AccountStore {
     const dir = this.dir;
     this.writing = this.writing.then(async () => {
       try {
-        await mkdir(dir, { recursive: true });
-        const tmp = path.join(dir, `accounts.${process.pid}.${Date.now()}.tmp`);
-        await writeFile(tmp, payload);
-        await rename(tmp, path.join(dir, "accounts.json"));
+        const file = path.join(dir, "accounts.json");
+        try {
+          const previous = await readFile(file, "utf8");
+          await writeDurable(path.join(dir, "accounts.json.bak"), previous);
+        } catch {
+          /* first write has no previous file */
+        }
+        await writeDurable(file, payload);
       } catch {
         this.dirty = true;
       }
@@ -284,41 +392,82 @@ export class AccountStore {
     return this.writing;
   }
 
-  savedHasPlainPassword(sample: string): boolean {
-    return JSON.stringify(this.saved()).includes(sample);
+  savedSnapshot(): string {
+    return JSON.stringify(this.saved());
   }
 
-  async signup(
+  async startSignup(
     emailRaw: unknown,
     passwordRaw: unknown,
     carry: GuestCarry | null,
-    today: string,
-  ): Promise<{ ok: true; token: string; email: string; progress: AccountProgress } | { ok: false; status: number; error: string }> {
+    now = Date.now(),
+  ): Promise<{ ok: true; code: string | null } | { ok: false; status: number; error: string }> {
     const email = normalizeEmail(emailRaw);
     const password = readPassword(passwordRaw);
     if (!email || !password) {
       return { ok: false, status: 400, error: "Use a valid email and a password of at least 8 characters." };
     }
-    if (this.byEmail.has(email)) {
-      return { ok: false, status: 409, error: "That email already has an account. Log in instead." };
+    const existing = this.accountByEmail(email);
+    if (existing?.emailVerified) {
+      return { ok: true, code: null };
     }
     if (this.accounts.size >= MAX_ACCOUNTS) {
       return { ok: false, status: 503, error: "New accounts are paused right now." };
     }
-    const account: StoredAccount = {
-      id: crypto.randomUUID(),
+    this.prunePending(now);
+    if (this.pending.size >= MAX_PENDING && !this.pending.has(email)) {
+      return { ok: false, status: 503, error: "New accounts are paused right now." };
+    }
+    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    this.pending.set(email, {
       email,
       password: await hashPassword(password),
-      createdAt: new Date().toISOString(),
-      streak: null,
-      roundsPlayed: 0,
-      imports: {},
-      lastRoundAt: 0,
-      roundsOnDay: null,
-    };
-    this.attachCarry(account, carry);
-    this.accounts.set(account.id, account);
-    this.byEmail.set(email, account.id);
+      codeHash: this.hashCode(email, code),
+      expiresAt: now + OTP_TTL_MS,
+      attempts: 0,
+      carry,
+    });
+    this.dirty = true;
+    return { ok: true, code };
+  }
+
+  async verifySignup(
+    emailRaw: unknown,
+    codeRaw: unknown,
+    carry: GuestCarry | null,
+    today: string,
+    now = Date.now(),
+  ): Promise<{ ok: true; token: string; email: string; progress: AccountProgress } | { ok: false; status: number; error: string }> {
+    const email = normalizeEmail(emailRaw);
+    const code = typeof codeRaw === "string" ? codeRaw.trim() : "";
+    if (!email || !CODE_RE.test(code)) {
+      return { ok: false, status: 400, error: "That code is wrong or expired." };
+    }
+    const pending = this.pending.get(email);
+    if (!pending || pending.expiresAt <= now) {
+      if (pending) this.pending.delete(email);
+      this.dirty = true;
+      return { ok: false, status: 400, error: "That code is wrong or expired." };
+    }
+    pending.attempts += 1;
+    this.dirty = true;
+    if (pending.attempts > OTP_MAX_ATTEMPTS) {
+      this.pending.delete(email);
+      return { ok: false, status: 429, error: "Too many code attempts. Request a new code." };
+    }
+    if (!hashesEqual(pending.codeHash, this.hashCode(email, code))) {
+      if (pending.attempts >= OTP_MAX_ATTEMPTS) this.pending.delete(email);
+      return { ok: false, status: 400, error: "That code is wrong or expired." };
+    }
+    this.pending.delete(email);
+    const existing = this.accountByEmail(email);
+    if (existing?.emailVerified) {
+      return { ok: false, status: 409, error: "That email already has an account. Log in instead." };
+    }
+    const account = existing ?? this.createAccount(email);
+    account.emailVerified = true;
+    account.password = pending.password;
+    this.attachCarry(account, carry ?? pending.carry);
     const token = this.issueSession(account.id);
     this.dirty = true;
     return { ok: true, token, email, progress: publicProgress(account, today) };
@@ -335,10 +484,9 @@ export class AccountStore {
     if (!email || password.length < 1 || password.length > PASSWORD_MAX) {
       return { ok: false, status: 400, error: "Email or password is wrong." };
     }
-    const id = this.byEmail.get(email);
-    const account = id ? this.accounts.get(id) : undefined;
+    const account = this.accountByEmail(email);
     const matched = await verifyPassword(password, account?.password ?? this.dummyHash);
-    if (!account || !matched) {
+    if (!account || !account.emailVerified || !account.password || !matched) {
       return { ok: false, status: 401, error: "Email or password is wrong." };
     }
     this.attachCarry(account, carry);
@@ -347,9 +495,46 @@ export class AccountStore {
     return { ok: true, token, email: account.email, progress: publicProgress(account, today) };
   }
 
+  googleSignIn(
+    identity: GoogleIdentity,
+    carry: GuestCarry | null,
+    today: string,
+  ): { ok: true; token: string; email: string; progress: AccountProgress } | { ok: false; status: number; error: string } {
+    const bySub = this.byGoogle.get(identity.sub);
+    if (bySub) {
+      const account = this.accounts.get(bySub);
+      if (!account || !account.emailVerified) {
+        return { ok: false, status: 401, error: "Could not sign in with Google." };
+      }
+      this.attachCarry(account, carry);
+      const token = this.issueSession(account.id);
+      this.dirty = true;
+      return { ok: true, token, email: account.email, progress: publicProgress(account, today) };
+    }
+    const existing = this.accountByEmail(identity.email);
+    if (existing && !existing.emailVerified) {
+      return { ok: false, status: 409, error: "Verify that email with a code before linking Google." };
+    }
+    if (existing?.googleSub && existing.googleSub !== identity.sub) {
+      return { ok: false, status: 409, error: "That email is already linked to a different Google account." };
+    }
+    if (this.accounts.size >= MAX_ACCOUNTS && !existing) {
+      return { ok: false, status: 503, error: "New accounts are paused right now." };
+    }
+    const account = existing ?? this.createAccount(identity.email);
+    account.emailVerified = true;
+    account.googleSub = identity.sub;
+    this.byGoogle.set(identity.sub, account.id);
+    this.pending.delete(identity.email);
+    this.attachCarry(account, carry);
+    const token = this.issueSession(account.id);
+    this.dirty = true;
+    return { ok: true, token, email: account.email, progress: publicProgress(account, today) };
+  }
+
   me(token: string, today: string): { email: string; progress: AccountProgress } | null {
     const account = this.accountForToken(token);
-    if (!account) return null;
+    if (!account || !account.emailVerified) return null;
     return { email: account.email, progress: publicProgress(account, today) };
   }
 
@@ -365,7 +550,7 @@ export class AccountStore {
     now = Date.now(),
   ): { ok: true; progress: AccountProgress; milestone: number | null } | { ok: false; status: number; error: string } {
     const account = this.accountForToken(token);
-    if (!account) return { ok: false, status: 401, error: "Log in to save progress." };
+    if (!account || !account.emailVerified) return { ok: false, status: 401, error: "Log in to save progress." };
     if (!DAY_RE.test(today)) return { ok: false, status: 400, error: "A calendar day is required." };
     if (account.lastRoundAt && now - account.lastRoundAt < ROUND_GAP_MS) {
       return { ok: true, progress: publicProgress(account, today), milestone: null };
@@ -382,6 +567,50 @@ export class AccountStore {
     if (clientId) account.imports[clientId] = Math.max(account.imports[clientId] ?? 0, account.roundsPlayed);
     this.dirty = true;
     return { ok: true, progress: publicProgress(account, today), milestone: applied.milestone };
+  }
+
+  /** Test helper: plant an unverified row so linking safety can be checked. */
+  plantUnverified(emailRaw: string, passwordHash: string): void {
+    const email = normalizeEmail(emailRaw);
+    if (!email) return;
+    const account = this.createAccount(email);
+    account.emailVerified = false;
+    account.password = passwordHash;
+    this.dirty = true;
+  }
+
+  expirePending(emailRaw: string, at: number): void {
+    const email = normalizeEmail(emailRaw);
+    const pending = email ? this.pending.get(email) : undefined;
+    if (pending) pending.expiresAt = at;
+  }
+
+  private createAccount(email: string): StoredAccount {
+    const account: StoredAccount = {
+      id: crypto.randomUUID(),
+      email,
+      emailVerified: false,
+      password: null,
+      googleSub: null,
+      createdAt: new Date().toISOString(),
+      streak: null,
+      roundsPlayed: 0,
+      imports: {},
+      lastRoundAt: 0,
+      roundsOnDay: null,
+    };
+    this.accounts.set(account.id, account);
+    this.byEmail.set(email, account.id);
+    return account;
+  }
+
+  private accountByEmail(email: string): StoredAccount | undefined {
+    const id = this.byEmail.get(email);
+    return id ? this.accounts.get(id) : undefined;
+  }
+
+  private hashCode(email: string, code: string): string {
+    return createHmac("sha256", this.otpSecret).update(`${email}|${code}`).digest("hex");
   }
 
   private attachCarry(account: StoredAccount, carry: GuestCarry | null): void {
@@ -427,22 +656,35 @@ export class AccountStore {
     }
   }
 
+  private prunePending(now = Date.now()): void {
+    for (const [email, pending] of this.pending) {
+      if (pending.expiresAt <= now) this.pending.delete(email);
+    }
+  }
+
   private saved(): SavedAccounts {
     this.pruneSessions();
+    this.prunePending();
     return {
       accounts: [...this.accounts.values()],
       sessions: [...this.sessions.values()],
+      pending: [...this.pending.values()],
     };
   }
 
   private applySaved(saved: Partial<SavedAccounts>): void {
     this.accounts.clear();
     this.byEmail.clear();
+    this.byGoogle.clear();
     this.sessions.clear();
+    this.pending.clear();
     for (const row of saved.accounts ?? []) {
       if (!row || typeof row !== "object") continue;
       const email = normalizeEmail(row.email);
-      if (!email || typeof row.id !== "string" || typeof row.password !== "string" || !row.password.startsWith("scrypt$")) continue;
+      if (!email || typeof row.id !== "string") continue;
+      const password = typeof row.password === "string" && row.password.startsWith("scrypt$") ? row.password : null;
+      const googleSub = typeof row.googleSub === "string" && row.googleSub.length >= 4 ? row.googleSub : null;
+      if (!password && !googleSub) continue;
       const roundsPlayed = readCount(row.roundsPlayed) ?? 0;
       const imports: Record<string, number> = {};
       if (row.imports && typeof row.imports === "object") {
@@ -454,7 +696,9 @@ export class AccountStore {
       const account: StoredAccount = {
         id: row.id,
         email,
-        password: row.password,
+        emailVerified: row.emailVerified === true,
+        password,
+        googleSub,
         createdAt: typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString(),
         streak: readStreak(row.streak),
         roundsPlayed,
@@ -467,6 +711,7 @@ export class AccountStore {
       };
       this.accounts.set(account.id, account);
       this.byEmail.set(email, account.id);
+      if (googleSub) this.byGoogle.set(googleSub, account.id);
     }
     const now = Date.now();
     for (const session of saved.sessions ?? []) {
@@ -475,6 +720,7 @@ export class AccountStore {
       if (!this.accounts.has(session.accountId)) continue;
       this.sessions.set(session.tokenHash, session);
     }
+    /* Pending codes are bound to an in-memory secret, so a restart drops them. */
   }
 }
 
@@ -495,20 +741,40 @@ function rejectCrossOrigin(req: Request, res: Response): boolean {
   return true;
 }
 
-function limited(store: AccountStore, req: Request, email: string | null): boolean {
+function limited(store: AccountStore, req: Request, email: string | null, kind: "auth" | "otp-send" | "otp-check"): boolean {
   const now = Date.now();
-  const netOk = store.limits.allow(`net:${networkKey(req)}`, now, AUTH_NET_LIMIT, AUTH_WINDOW_MS);
-  const emailOk = email ? store.limits.allow(`email:${email}`, now, AUTH_EMAIL_LIMIT, AUTH_WINDOW_MS) : true;
+  const netLimit = kind === "otp-send" ? OTP_SEND_NET_LIMIT : AUTH_NET_LIMIT;
+  const emailLimit = kind === "otp-send" ? OTP_SEND_EMAIL_LIMIT : AUTH_EMAIL_LIMIT;
+  const netOk = store.limits.allow(`${kind}:net:${networkKey(req)}`, now, netLimit, AUTH_WINDOW_MS);
+  const emailOk = email ? store.limits.allow(`${kind}:email:${email}`, now, emailLimit, AUTH_WINDOW_MS) : true;
   return !netOk || !emailOk;
+}
+
+function unavailable(store: AccountStore, res: Response): boolean {
+  if (store.runtime.available) return false;
+  res.status(503).json({ error: store.runtime.reason || "Accounts are unavailable until durable storage is configured." });
+  return true;
 }
 
 export function attachAccounts(app: Express, store: AccountStore): void {
   const json = express.json({ limit: "8kb" });
 
+  app.get("/api/account/status", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      available: store.runtime.available,
+      reason: store.runtime.reason,
+      google: Boolean(store.runtime.googleClientId),
+      googleClientId: store.runtime.googleClientId,
+      emailSignup: store.runtime.available && store.runtime.emailSignup,
+      emailLogin: store.runtime.available,
+    });
+  });
+
   app.get("/api/account/me", (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const today = todayFrom({ today: typeof req.query.today === "string" ? req.query.today : undefined });
-    const me = store.me(cookieValue(req, COOKIE), today);
+    const me = store.runtime.available ? store.me(cookieValue(req, COOKIE), today) : null;
     if (!me) {
       res.json({ signedIn: false });
       return;
@@ -516,15 +782,45 @@ export function attachAccounts(app: Express, store: AccountStore): void {
     res.json({ signedIn: true, email: me.email, progress: me.progress });
   });
 
-  app.post("/api/account/signup", json, async (req, res) => {
+  app.post("/api/account/signup/start", json, async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    if (rejectCrossOrigin(req, res)) return;
+    if (rejectCrossOrigin(req, res) || unavailable(store, res)) return;
+    if (!store.runtime.emailSignup) {
+      res.status(503).json({ error: "Email signup is not configured." });
+      return;
+    }
     const email = normalizeEmail(req.body?.email);
-    if (limited(store, req, email)) {
+    if (limited(store, req, email, "otp-send")) {
       res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
       return;
     }
-    const result = await store.signup(req.body?.email, req.body?.password, readCarry(req.body), todayFrom(req.body));
+    const result = await store.startSignup(req.body?.email, req.body?.password, readCarry(req.body));
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    if (result.code && email) {
+      const sent = await sendAccountCode(email, result.code);
+      if (!sent.ok) {
+        res.status(503).json({ error: sent.error });
+        return;
+      }
+    }
+    void store.flush();
+    res.json({ pending: true, message: "If that email can be used, a verification code is on its way." });
+  });
+
+  app.post("/api/account/signup/verify", json, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (rejectCrossOrigin(req, res) || unavailable(store, res)) return;
+    const email = normalizeEmail(req.body?.email);
+    if (limited(store, req, email, "otp-check")) {
+      res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
+      return;
+    }
+    const previous = cookieValue(req, COOKIE);
+    if (previous) store.logout(previous);
+    const result = await store.verifySignup(req.body?.email, req.body?.code, readCarry(req.body), todayFrom(req.body));
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });
       return;
@@ -536,13 +832,50 @@ export function attachAccounts(app: Express, store: AccountStore): void {
 
   app.post("/api/account/login", json, async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    if (rejectCrossOrigin(req, res)) return;
+    if (rejectCrossOrigin(req, res) || unavailable(store, res)) return;
     const email = normalizeEmail(req.body?.email);
-    if (limited(store, req, email)) {
+    if (limited(store, req, email, "auth")) {
       res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
       return;
     }
+    const previous = cookieValue(req, COOKIE);
+    if (previous) store.logout(previous);
     const result = await store.login(req.body?.email, req.body?.password, readCarry(req.body), todayFrom(req.body));
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    setSessionCookie(req, res, result.token, Math.floor(SESSION_MS / 1000));
+    void store.flush();
+    res.json({ signedIn: true, email: result.email, progress: result.progress });
+  });
+
+  app.post("/api/account/google", json, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (rejectCrossOrigin(req, res) || unavailable(store, res)) return;
+    const clientId = store.runtime.googleClientId;
+    if (!clientId) {
+      res.status(503).json({ error: "Google sign-in is not configured." });
+      return;
+    }
+    if (limited(store, req, null, "auth")) {
+      res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
+      return;
+    }
+    let identity: GoogleIdentity | null = null;
+    try {
+      const keys = await loadGoogleKeys();
+      identity = await verifyGoogleIdToken(req.body?.credential, clientId, keys);
+    } catch {
+      identity = null;
+    }
+    if (!identity) {
+      res.status(401).json({ error: "Google sign-in could not be verified." });
+      return;
+    }
+    const previous = cookieValue(req, COOKIE);
+    if (previous) store.logout(previous);
+    const result = store.googleSignIn(identity, readCarry(req.body), todayFrom(req.body));
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });
       return;
@@ -563,7 +896,7 @@ export function attachAccounts(app: Express, store: AccountStore): void {
 
   app.post("/api/account/round", json, (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    if (rejectCrossOrigin(req, res)) return;
+    if (rejectCrossOrigin(req, res) || unavailable(store, res)) return;
     const today = todayFrom(req.body);
     const result = store.recordRound(cookieValue(req, COOKIE), today, readClientId(req.body?.clientId));
     if (!result.ok) {

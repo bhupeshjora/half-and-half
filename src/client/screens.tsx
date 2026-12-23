@@ -304,7 +304,7 @@ export function Landing({
             Hall of Fame →
           </a>
           <FollowXButton className="mt-3" />
-          <p className="mt-3 text-xs font-medium tracking-wide text-ink/35">No signup · Instant</p>
+          <p className="mt-3 text-xs font-medium tracking-wide text-ink/35">Play free · Instant</p>
           <LandingPill />
           <UnderPlayOpen />
           <BrandRail side="row" />

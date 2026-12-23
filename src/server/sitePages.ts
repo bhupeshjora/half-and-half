@@ -103,10 +103,10 @@ export const ABOUT_HTML = page(
   <p>You get a prompt, a blank half of the card, and 25 seconds. The seam down the middle is the only hint of the other player. Draw with the brushes, fill a shape, erase, undo, or clear your side. When the time is up, both halves are shown together as one card. If you both press Done, the reveal starts right away.</p>
   <p>After the reveal you can react with an emoji, download a PNG, or post the card. If you were paired with another person, you can also leave up to ten short notes. Messages that look like links are not delivered, so the chat stays a comment and not an address book.</p>
   <h2>Strangers and friends</h2>
-  <p><strong>Draw with a Stranger</strong> puts you in a queue with whoever else is waiting. You do not make an account, and you do not pick your partner. If nobody is waiting, the round still starts after a brief moment and the other half is drawn for you, so you get a finished card instead of a spinner.</p>
+  <p><strong>Draw with a Stranger</strong> puts you in a queue with whoever else is waiting. You do not need an account, and you do not pick your partner. If nobody is waiting, the round still starts after a brief moment and the other half is drawn for you, so you get a finished card instead of a spinner.</p>
   <p><strong>Play with a friend</strong> opens a private room. You get a short code and an invite link. The round begins when your friend joins. A private room can rematch, so the two of you can draw again without going back to the public queue. The room is unlisted: only someone with the code can enter, and it holds two players.</p>
   <div class="note">
-    <p>Nothing here asks you to sign up. Pick a country flag if you want one on your half. That choice stays in your browser.</p>
+    <p>Play is free without an account. Login is optional and only saves your streak and rounds. Pick a country flag if you want one on your half. That choice stays in your browser.</p>
   </div>
   <h2>The prompt bank</h2>
   <p>Live matches draw from ${PROMPT_COUNT} drawing prompts: animals in odd jobs, objects doing something they should not, small scenes you can suggest in a few strokes. The game remembers prompts you have seen recently so the next card is less likely to repeat. Simple subjects work best. Twenty-five seconds is enough for a cat in a hat, and not quite enough for a city skyline.</p>
@@ -121,7 +121,7 @@ export const ABOUT_HTML = page(
   <h2>Hall of Fame and leaderboard</h2>
   <p>Most finished cards stay on the server only for a short time, long enough for reactions and a possible crown. At the end of each UTC day, the most-reacted drawing of that day can take a permanent spot in the <a href="/hall-of-fame">Hall of Fame</a>. The <a href="/leaderboard">country leaderboard</a> counts finished drawings. Those two pages are the public record. There is no gallery of every round.</p>
   <h2>Questions</h2>
-  <p><strong>Do I need an account?</strong> No. There is no login, email, or password.</p>
+  <p><strong>Do I need an account?</strong> No. Play is free without one. Login is optional if you want your streak and rounds saved.</p>
   <p><strong>How long is a drawing?</strong> 25 seconds, then the reveal. If both players press Done, it ends sooner.</p>
   <p><strong>Can I save the picture?</strong> Yes. Download the PNG from the reveal screen. Posting to X is optional and leaves this site.</p>
   <p><strong>Where do the drawings go?</strong> A live round is temporary. Recent cards can stay on the server so people can react. The Hall of Fame keeps the crowned drawing of the day. See the <a href="/privacy">privacy policy</a> for what is stored, and the <a href="/terms">terms of use</a> for how to play fairly.</p>
@@ -138,7 +138,7 @@ export const HOW_TO_PLAY_HTML = page(
   `<h1>How to <span>play</span></h1>
   <p class="lede">Half &amp; Half is a short drawing round. You make one half of a picture. Someone else makes the other half. The fun is seeing how the two sides meet.</p>
   <h2>Start a round</h2>
-  <p>Open the <a href="/">home page</a> and press Draw with a Stranger. You join a public queue. You do not pick the other player, and you do not create an account. If a second person is waiting, you are paired at once. If nobody is waiting, the round still starts after a brief moment and the empty half is drawn for you, so you still leave with a finished card.</p>
+  <p>Open the <a href="/">home page</a> and press Draw with a Stranger. You join a public queue. You do not pick the other player, and you do not need an account. If a second person is waiting, you are paired at once. If nobody is waiting, the round still starts after a brief moment and the empty half is drawn for you, so you still leave with a finished card. Login is optional and only saves your streak and rounds.</p>
   <p>Play with a Friend is the private path. You get a short room code and an invite link. Send that link to one person. The round begins when they join. Only someone with the code can enter. After the reveal, a friend room can rematch without sending you back to the public queue.</p>
   <h2>During the 25 seconds</h2>
   <p>You see the prompt, your half of the canvas, and a timer. The other half stays hidden. Draw large shapes first. A readable silhouette beats a tiny, careful sketch when the clock is short. You can change ink, fill a closed shape, erase, undo, or clear your side and start again. Press Done if you finish early. If both players press Done, the reveal starts before the timer ends.</p>
@@ -241,13 +241,13 @@ export const TOKEN_HTML = page(
 
 export const PRIVACY_HTML = page(
   "Privacy Policy — Half &amp; Half",
-  "Privacy policy for halfandhalf.art: no accounts, temporary drawing rooms, Hall of Fame cards, aggregate daily counts, and Google AdSense.",
+  "Privacy policy for halfandhalf.art: optional accounts, temporary drawing rooms, Hall of Fame cards, aggregate daily counts, and Google AdSense.",
   "/privacy",
   `<h1>Privacy policy</h1>
   <p class="lede">This policy describes what halfandhalf.art actually does with information when you play Half &amp; Half. It is written to match the game, not a generic template.</p>
-  <p class="updated">Last updated December 22, 2026.</p>
-  <h2>No account</h2>
-  <p>You can play without signing up. We do not ask for your name, email address, phone number, or a password. There is no profile to edit and no friend list stored on the server. If you write to ${CONTACT_EMAIL}, that message lives in the mailbox, not in a game account.</p>
+  <p class="updated">Last updated December 23, 2026.</p>
+  <h2>Optional account</h2>
+  <p>Play is free without an account. If you choose to save a streak and rounds, you can sign up with Google or with an email address and password. Email signup sends a one-time code to verify the address before the account can sign in. We store the email, a password hash when you use a password, a Google account id when you use Google, and the saved streak and round count. We do not store the password or the one-time code itself. The session cookie is HttpOnly. Account emails are not shown on public pages. If you write to ${CONTACT_EMAIL}, that message lives in the mailbox.</p>
   <h2>What a live round holds</h2>
   <p>While a round is in progress, the server keeps that room in memory: the prompt, both halves of the drawing, the country flags on the card, and up to ten short comments from each person. Comments are capped in length, and anything that looks like a link is dropped.</p>
   <p>Room state for an ordinary round is temporary. It is discarded when the round ends and the players leave. Restarting the server clears rooms that were only in memory. If you want a copy of a card, download it yourself from the reveal screen. Sharing a card to X, or opening any other outbound link, is your choice and is handled by that other site.</p>
@@ -267,7 +267,7 @@ export const PRIVACY_HTML = page(
   <p>We use Google AdSense to show ads. Google and its partners may use cookies, mobile identifiers, and similar technologies to serve and measure ads, including ads based on your visits to this site and other sites. Those technologies are set by Google, not by a Half &amp; Half account. The AdSense script is on the pages. Auto ads placement, including any exclusion of game screens, is controlled in the AdSense dashboard when that product is in use.</p>
   <p>You can control ad personalization in <a href="https://adssettings.google.com/">Google’s Ad Settings</a>. How Google uses data for advertising is described in <a href="https://policies.google.com/technologies/ads">Google’s advertising technologies policy</a>.</p>
   <h2>Sponsors and other sites</h2>
-  <p>Some placements on the game are sponsor links. Telegram, the sponsor form, pump.fun, and X are separate sites. If you follow a link, their policies apply. We do not sell personal information. We do not have accounts we could sell.</p>
+  <p>Some placements on the game are sponsor links. Telegram, the sponsor form, pump.fun, X, and Google sign-in are separate sites. If you follow a link or use Google sign-in, their policies apply. We do not sell personal information.</p>
   <h2>Contact</h2>
   <p>Questions about this policy: <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a> or <a href="${TELEGRAM_URL}">${TELEGRAM_URL}</a>. See also the <a href="/contact">contact page</a>.</p>`,
 );
@@ -283,7 +283,7 @@ export const TERMS_HTML = page(
   <p>Half &amp; Half lets you draw one half of a card in about 25 seconds, either with a stranger in the public queue or with a friend in a private room. When the public queue is empty, the other half may be drawn for you so the card can still be revealed. We do not promise that a stranger is always waiting, that a private code stays open, or that a round will finish if a connection drops.</p>
   <h2>Acceptable use</h2>
   <p>Do not draw or write anything illegal. Do not threaten, harass, or abuse another player. Do not create or share sexual content involving minors. Do not use the ten-note chat to dump slurs, scams, or anything you would not say if the other person were sitting at the same table.</p>
-  <p>Do not attack the service, flood rooms, probe other people’s sessions, or use the site in a way that gets in the way of ordinary play. We may end a session that breaks these rules. There is no separate account to suspend because there are no accounts.</p>
+  <p>Do not attack the service, flood rooms, probe other people’s sessions, or use the site in a way that gets in the way of ordinary play. We may end a session that breaks these rules, and we may close an optional account used for abuse.</p>
   <h2>Content rules</h2>
   <p>Drawings, notes, and reports must follow these rules:</p>
   <ul>

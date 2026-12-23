@@ -9,23 +9,44 @@ export type AccountProgress = {
   visibleStreak: number;
 };
 
+export type AccountMethods = {
+  available: boolean;
+  reason: string | null;
+  google: boolean;
+  googleClientId: string | null;
+  emailSignup: boolean;
+  emailLogin: boolean;
+};
+
 type AccountState = {
   ready: boolean;
   signedIn: boolean;
   email: string | null;
   progress: AccountProgress | null;
+  methods: AccountMethods;
   streak: number;
   panelOpen: boolean;
   openPanel: () => void;
   closePanel: () => void;
   refresh: () => Promise<void>;
-  signup: (email: string, password: string) => Promise<string | null>;
+  startSignup: (email: string, password: string) => Promise<string | null>;
+  verifySignup: (email: string, code: string) => Promise<string | null>;
   login: (email: string, password: string) => Promise<string | null>;
+  google: (credential: string) => Promise<string | null>;
   logout: () => Promise<void>;
   syncRound: () => Promise<{ count: number; milestone: number | null } | null>;
 };
 
 const AccountContext = createContext<AccountState | null>(null);
+
+const DEFAULT_METHODS: AccountMethods = {
+  available: false,
+  reason: null,
+  google: false,
+  googleClientId: null,
+  emailSignup: false,
+  emailLogin: false,
+};
 
 async function readJson(response: Response): Promise<Record<string, unknown> | null> {
   try {
@@ -44,11 +65,9 @@ function asProgress(value: unknown): AccountProgress | null {
   return { streak, roundsPlayed: row.roundsPlayed, visibleStreak: row.visibleStreak };
 }
 
-function carryBody(email: string, password: string) {
+function carryFields() {
   const local = readLocalProgress();
   return {
-    email,
-    password,
     today: localDay(new Date()),
     clientId: clientId(),
     roundsPlayed: local.roundsPlayed,
@@ -61,6 +80,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [signedIn, setSignedIn] = useState(false);
   const [email, setEmail] = useState<string | null>(null);
   const [progress, setProgress] = useState<AccountProgress | null>(null);
+  const [methods, setMethods] = useState<AccountMethods>(DEFAULT_METHODS);
   const [panelOpen, setPanelOpen] = useState(false);
   const [localStreak, setLocalStreak] = useState(() => readStreak());
 
@@ -83,11 +103,22 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const today = localDay(new Date());
-      const response = await fetch(`/api/account/me?today=${encodeURIComponent(today)}`, {
-        cache: "no-store",
-        credentials: "include",
-      });
-      applySession(await readJson(response));
+      const [statusRes, meRes] = await Promise.all([
+        fetch("/api/account/status", { cache: "no-store" }),
+        fetch(`/api/account/me?today=${encodeURIComponent(today)}`, { cache: "no-store", credentials: "include" }),
+      ]);
+      const status = await readJson(statusRes);
+      if (status) {
+        setMethods({
+          available: status.available === true,
+          reason: typeof status.reason === "string" ? status.reason : null,
+          google: status.google === true,
+          googleClientId: typeof status.googleClientId === "string" ? status.googleClientId : null,
+          emailSignup: status.emailSignup === true,
+          emailLogin: status.emailLogin === true,
+        });
+      }
+      applySession(await readJson(meRes));
     } catch {
       setSignedIn(false);
       setEmail(null);
@@ -102,16 +133,28 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const signup = useCallback(
-    async (nextEmail: string, password: string) => {
-      const response = await fetch("/api/account/signup", {
+  const startSignup = useCallback(async (nextEmail: string, password: string) => {
+    const response = await fetch("/api/account/signup/start", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: nextEmail, password, ...carryFields() }),
+    });
+    const body = await readJson(response);
+    if (!response.ok) return typeof body?.error === "string" ? body.error : "Could not start signup.";
+    return null;
+  }, []);
+
+  const verifySignup = useCallback(
+    async (nextEmail: string, code: string) => {
+      const response = await fetch("/api/account/signup/verify", {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(carryBody(nextEmail, password)),
+        body: JSON.stringify({ email: nextEmail, code, ...carryFields() }),
       });
       const body = await readJson(response);
-      if (!response.ok) return typeof body?.error === "string" ? body.error : "Could not create that account.";
+      if (!response.ok) return typeof body?.error === "string" ? body.error : "Could not verify that code.";
       applySession(body);
       return null;
     },
@@ -124,10 +167,26 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(carryBody(nextEmail, password)),
+        body: JSON.stringify({ email: nextEmail, password, ...carryFields() }),
       });
       const body = await readJson(response);
       if (!response.ok) return typeof body?.error === "string" ? body.error : "Could not log in.";
+      applySession(body);
+      return null;
+    },
+    [applySession],
+  );
+
+  const google = useCallback(
+    async (credential: string) => {
+      const response = await fetch("/api/account/google", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ credential, ...carryFields() }),
+      });
+      const body = await readJson(response);
+      if (!response.ok) return typeof body?.error === "string" ? body.error : "Could not sign in with Google.";
       applySession(body);
       return null;
     },
@@ -181,17 +240,20 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       signedIn,
       email,
       progress,
+      methods,
       streak: signedIn && progress ? progress.visibleStreak : localStreak,
       panelOpen,
       openPanel: () => setPanelOpen(true),
       closePanel: () => setPanelOpen(false),
       refresh,
-      signup,
+      startSignup,
+      verifySignup,
       login,
+      google,
       logout,
       syncRound,
     }),
-    [ready, signedIn, email, progress, localStreak, panelOpen, refresh, signup, login, logout, syncRound],
+    [ready, signedIn, email, progress, methods, localStreak, panelOpen, refresh, startSignup, verifySignup, login, google, logout, syncRound],
   );
 
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;

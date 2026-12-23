@@ -1,5 +1,18 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAccount } from "./account";
+
+declare global {
+  interface Window {
+    google?: {
+      accounts: {
+        id: {
+          initialize: (options: { client_id: string; callback: (response: { credential?: string }) => void }) => void;
+          renderButton: (parent: HTMLElement, options: { theme: string; size: string; width: number; text: string }) => void;
+        };
+      };
+    };
+  }
+}
 
 export function AccountEntry() {
   const account = useAccount();
@@ -15,11 +28,58 @@ export function AccountEntry() {
   );
 }
 
+function GoogleButton({ clientId, onCredential }: { clientId: string; onCredential: (credential: string) => void }) {
+  const host = useRef<HTMLDivElement>(null);
+  const callback = useRef(onCredential);
+  callback.current = onCredential;
+  useEffect(() => {
+    let cancelled = false;
+    const mount = () => {
+      if (cancelled || !host.current || !window.google) return;
+      host.current.replaceChildren();
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: (response) => {
+          if (response.credential) callback.current(response.credential);
+        },
+      });
+      window.google.accounts.id.renderButton(host.current, {
+        theme: "outline",
+        size: "large",
+        width: 280,
+        text: "continue_with",
+      });
+    };
+    if (window.google) {
+      mount();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.onload = mount;
+    document.head.appendChild(script);
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId]);
+  return (
+    <div className="mt-3">
+      <p className="text-center text-xs font-semibold text-ink/55">Continue with Google</p>
+      <div data-testid="account-google" ref={host} className="mt-2 flex min-h-10 justify-center" />
+    </div>
+  );
+}
+
 export function AccountPanel() {
   const account = useAccount();
   const [mode, setMode] = useState<"login" | "signup">("login");
+  const [step, setStep] = useState<"form" | "otp">("form");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -29,13 +89,28 @@ export function AccountPanel() {
     event.preventDefault();
     setBusy(true);
     setError("");
-    const message = mode === "signup" ? await account.signup(email, password) : await account.login(email, password);
-    setBusy(false);
-    if (message) {
-      setError(message);
+    if (step === "otp") {
+      const message = await account.verifySignup(email, code);
+      setBusy(false);
+      if (message) setError(message);
+      else setCode("");
       return;
     }
-    setPassword("");
+    if (mode === "signup") {
+      const message = await account.startSignup(email, password);
+      setBusy(false);
+      if (message) {
+        setError(message);
+        return;
+      }
+      setStep("otp");
+      setPassword("");
+      return;
+    }
+    const message = await account.login(email, password);
+    setBusy(false);
+    if (message) setError(message);
+    else setPassword("");
   };
 
   return (
@@ -80,74 +155,126 @@ export function AccountPanel() {
               Log out
             </button>
           </div>
+        ) : !account.methods.available ? (
+          <div data-testid="account-unavailable">
+            <h2 id="account-title" className="font-serif text-3xl leading-none tracking-tight">
+              Accounts unavailable
+            </h2>
+            <p className="mt-2 text-sm text-ink/60">
+              Play stays free without an account. Saving progress needs durable server storage, which is not configured yet.
+            </p>
+          </div>
         ) : (
           <form onSubmit={(event) => void submit(event)}>
             <h2 id="account-title" className="font-serif text-3xl leading-none tracking-tight">
-              {mode === "signup" ? "Sign up" : "Log in"}
+              {step === "otp" ? "Check your email" : mode === "signup" ? "Sign up" : "Log in"}
             </h2>
-            <p className="mt-2 text-sm text-ink/60">Optional. Guests can keep playing without an account. An account only saves your streak and rounds.</p>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                data-testid="account-mode-login"
-                onClick={() => {
-                  setMode("login");
-                  setError("");
-                }}
-                className={`h-10 rounded-full text-sm font-semibold ${mode === "login" ? "bg-ink text-paper" : "border border-ink/15 bg-white"}`}
-              >
-                Log in
-              </button>
-              <button
-                type="button"
-                data-testid="account-mode-signup"
-                onClick={() => {
-                  setMode("signup");
-                  setError("");
-                }}
-                className={`h-10 rounded-full text-sm font-semibold ${mode === "signup" ? "bg-ink text-paper" : "border border-ink/15 bg-white"}`}
-              >
-                Sign up
-              </button>
-            </div>
-            <label className="mt-4 block text-sm font-semibold">
-              Email
-              <input
-                data-testid="account-email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                className="mt-1 h-11 w-full rounded-2xl border border-ink/15 bg-white px-3 text-sm font-medium"
-                required
-              />
-            </label>
-            <label className="mt-3 block text-sm font-semibold">
-              Password
-              <input
-                data-testid="account-password"
-                type="password"
-                autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="mt-1 h-11 w-full rounded-2xl border border-ink/15 bg-white px-3 text-sm font-medium"
-                minLength={mode === "signup" ? 8 : 1}
-                required
-              />
-            </label>
+            <p className="mt-2 text-sm text-ink/60">
+              Optional. Guests can keep playing without an account. An account only saves your streak and rounds.
+            </p>
+            {step === "form" ? (
+              <>
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    data-testid="account-mode-login"
+                    onClick={() => {
+                      setMode("login");
+                      setError("");
+                    }}
+                    className={`h-10 rounded-full text-sm font-semibold ${mode === "login" ? "bg-ink text-paper" : "border border-ink/15 bg-white"}`}
+                  >
+                    Log in
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="account-mode-signup"
+                    onClick={() => {
+                      setMode("signup");
+                      setError("");
+                    }}
+                    className={`h-10 rounded-full text-sm font-semibold ${mode === "signup" ? "bg-ink text-paper" : "border border-ink/15 bg-white"}`}
+                  >
+                    Sign up
+                  </button>
+                </div>
+                {account.methods.google && account.methods.googleClientId ? (
+                  <GoogleButton
+                    clientId={account.methods.googleClientId}
+                    onCredential={(credential) => {
+                      void account.google(credential).then((message) => {
+                        if (message) setError(message);
+                      });
+                    }}
+                  />
+                ) : (
+                  <p data-testid="account-google-off" className="mt-3 text-center text-xs text-ink/45">
+                    Google sign-in is not configured yet.
+                  </p>
+                )}
+                {mode === "signup" && !account.methods.emailSignup ? (
+                  <p data-testid="account-email-off" className="mt-3 text-sm text-ink/60">
+                    Email signup needs a mail sender, which is not configured yet.
+                  </p>
+                ) : (
+                  <>
+                    <label className="mt-4 block text-sm font-semibold">
+                      Email
+                      <input
+                        data-testid="account-email"
+                        type="email"
+                        autoComplete="email"
+                        value={email}
+                        onChange={(event) => setEmail(event.target.value)}
+                        className="mt-1 h-11 w-full rounded-2xl border border-ink/15 bg-white px-3 text-sm font-medium"
+                        required
+                      />
+                    </label>
+                    <label className="mt-3 block text-sm font-semibold">
+                      Password
+                      <input
+                        data-testid="account-password"
+                        type="password"
+                        autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        className="mt-1 h-11 w-full rounded-2xl border border-ink/15 bg-white px-3 text-sm font-medium"
+                        minLength={mode === "signup" ? 8 : 1}
+                        required
+                      />
+                    </label>
+                  </>
+                )}
+              </>
+            ) : (
+              <label className="mt-4 block text-sm font-semibold">
+                Verification code
+                <input
+                  data-testid="account-otp"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                  className="mt-1 h-11 w-full rounded-2xl border border-ink/15 bg-white px-3 text-sm font-medium tracking-[0.3em]"
+                  required
+                />
+              </label>
+            )}
             {error ? (
               <p data-testid="account-error" className="mt-3 text-sm font-medium text-verm">
                 {error}
               </p>
             ) : null}
-            <button
-              type="submit"
-              data-testid="account-submit"
-              disabled={busy}
-              className="mt-4 flex h-11 w-full items-center justify-center rounded-full bg-ink text-sm font-semibold text-paper disabled:opacity-60"
-            >
-              {busy ? "Please wait…" : mode === "signup" ? "Create account" : "Log in"}
-            </button>
+            {step === "otp" || mode === "login" || account.methods.emailSignup ? (
+              <button
+                type="submit"
+                data-testid="account-submit"
+                disabled={busy}
+                className="mt-4 flex h-11 w-full items-center justify-center rounded-full bg-ink text-sm font-semibold text-paper disabled:opacity-60"
+              >
+                {busy ? "Please wait…" : step === "otp" ? "Verify email" : mode === "signup" ? "Send code" : "Log in"}
+              </button>
+            ) : null}
           </form>
         )}
         <button
