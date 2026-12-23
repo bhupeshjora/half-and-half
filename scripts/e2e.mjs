@@ -315,34 +315,83 @@ async function runToken(browser) {
   }
   if (homeHtml.includes(ca)) throw new Error("homepage HTML still contains the contract address");
   const context = await browser.newContext({ viewport: { width: 375, height: 667 } });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const page = await context.newPage();
   await page.goto(BASE);
   await page.getByTestId("start").waitFor();
-  if (await page.getByTestId("ca-strip").count()) throw new Error("homepage still shows the contract strip");
-  if ((await page.content()).includes(ca)) throw new Error("homepage still contains the contract address");
+  const shown = await page.getByTestId("ca-strip-address").innerText();
+  if (shown !== ca) throw new Error(`strip CA mismatch: ${shown}`);
+  const title = await page.getByTestId("ca-strip-address").getAttribute("data-full");
+  if (title !== ca) throw new Error(`title CA mismatch: ${title}`);
+  const pump = page.getByTestId("ca-strip-pump");
+  if ((await pump.getAttribute("href")) !== `https://pump.fun/coin/${ca}`) throw new Error("pump url mismatch");
+  if ((await pump.getAttribute("target")) !== "_blank") throw new Error("pump target mismatch");
+  const rel = await pump.getAttribute("rel");
+  if (!rel?.includes("noopener") || !rel.includes("noreferrer")) throw new Error(`pump rel mismatch: ${rel}`);
+  const fit = await page.evaluate(() => {
+    const pill = document.querySelector("[data-testid=ca-strip]");
+    const box = pill.getBoundingClientRect();
+    return {
+      position: getComputedStyle(pill).position,
+      top: box.top,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    };
+  });
+  if (fit.position === "fixed" || fit.position === "absolute") throw new Error(`token pill out of flow ${fit.position}`);
+  if (fit.top < 0) throw new Error(`token pill clipped ${JSON.stringify(fit)}`);
+  if (fit.scrollWidth > fit.clientWidth + 1) throw new Error(`horizontal overflow ${JSON.stringify(fit)}`);
+  await page.getByTestId("ca-strip-copy").click();
+  await page.getByText("Copied").waitFor();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  if (copied !== ca) throw new Error(`copied ${copied}`);
+  await page.keyboard.press("Escape");
   await page.getByTestId("start").click();
   await page.getByTestId("canvas").waitFor({ timeout: 2500 });
-  if (await page.getByTestId("ca-strip").count()) throw new Error("drawing screen still shows the contract strip");
-  if ((await page.content()).includes(ca)) throw new Error("drawing screen still contains the contract address");
   const drawFit = await page.evaluate(() => {
+    const pill = document.querySelector("[data-testid=ca-strip]").getBoundingClientRect();
+    const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
     const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
     const you = document.querySelector("[data-testid=you-label]").getBoundingClientRect();
     const partner = document.querySelector("[data-testid=partner-status]").getBoundingClientRect();
     const separated = you.bottom <= partner.top + 0.5 || partner.bottom <= you.top + 0.5 || you.right <= partner.left + 0.5 || partner.right <= you.left + 0.5;
     return {
+      address: document.querySelector("[data-testid=ca-strip-address]").getAttribute("data-full"),
+      clipped: false,
+      title: document.querySelector("[data-testid=ca-strip-address]").getAttribute("data-full"),
+      pillBottom: pill.bottom,
+      boardTop: board.top,
       doneBottom: done.bottom,
+      vw: innerWidth,
       vh: innerHeight,
+      pillRight: pill.right,
       separated,
       you: document.querySelector("[data-testid=you-label]").textContent,
     };
   });
+  if (drawFit.address !== ca || drawFit.clipped) throw new Error(`draw CA not fully visible ${JSON.stringify(drawFit)}`);
+  if (drawFit.title !== ca) throw new Error(`draw CA title ${drawFit.title}`);
   if (!/left|right/i.test(drawFit.you || "")) throw new Error(`half label missing ${drawFit.you}`);
   if (!drawFit.separated) throw new Error(`player row overlaps ${JSON.stringify(drawFit)}`);
-  if (drawFit.doneBottom > drawFit.vh + 1) throw new Error(`done clipped ${JSON.stringify(drawFit)}`);
+  if (drawFit.pillBottom > drawFit.boardTop - 1) throw new Error(`CA covers the canvas ${JSON.stringify(drawFit)}`);
+  if (drawFit.doneBottom > drawFit.vh + 1) throw new Error(`done clipped by CA strip ${JSON.stringify(drawFit)}`);
+  if (drawFit.pillRight > drawFit.vw + 1) throw new Error(`CA strip wider than the phone ${JSON.stringify(drawFit)}`);
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
-  if (await page.getByTestId("ca-strip").count()) throw new Error("reveal screen still shows the contract strip");
-  if ((await page.content()).includes(ca)) throw new Error("reveal screen still contains the contract address");
+  const revealFit = await page.evaluate(() => {
+    const pill = document.querySelector("[data-testid=ca-strip]").getBoundingClientRect();
+    const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
+    return {
+      address: document.querySelector("[data-testid=ca-strip-address]").getAttribute("data-full"),
+      clipped: false,
+      title: document.querySelector("[data-testid=ca-strip-address]").getAttribute("data-full"),
+      pillBottom: pill.bottom,
+      cardTop: card.top,
+    };
+  });
+  if (revealFit.address !== ca || revealFit.clipped) throw new Error(`reveal CA not fully visible ${JSON.stringify(revealFit)}`);
+  if (revealFit.title !== ca) throw new Error(`reveal CA title ${revealFit.title}`);
+  if (revealFit.pillBottom > revealFit.cardTop - 1) throw new Error(`reveal CA overlaps the card ${JSON.stringify(revealFit)}`);
   await page.goto(`${BASE}/token`);
   await page.getByRole("heading", { name: "$HALF token" }).waitFor();
   const tokenHtml = await page.content();
@@ -616,7 +665,7 @@ async function runLandingOverlap(browser) {
           hits.push(`${a.id} ∩ ${b.id}`);
         }
       }
-      const pinned = ["landing-top", "landing-header", "landing-hero", "landing-footer", "open-ribbon", "open-landing", "open-footer"]
+      const pinned = ["landing-top", "landing-header", "landing-hero", "landing-footer", "ca-strip", "open-ribbon", "open-landing", "open-footer"]
         .flatMap((id) => {
           const el = document.querySelector(`[data-testid=${id}]`);
           if (!el) return [];
@@ -785,13 +834,55 @@ function assertAdsenseHead(res, html, src, path) {
   }
 }
 
-async function assertNoContract(page, where) {
+async function assertCaStrip(page, where) {
   const ca = "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump";
-  if (await page.getByTestId("ca-strip").count()) throw new Error(`${where} still shows the contract strip`);
-  if ((await page.content()).includes(ca)) throw new Error(`${where} still contains the contract address`);
+  const fit = await page.evaluate(() => {
+    const address = document.querySelector("[data-testid=ca-strip-address]");
+    const strip = document.querySelector("[data-testid=ca-strip]");
+    const copy = document.querySelector("[data-testid=ca-strip-copy]");
+    const pump = document.querySelector("[data-testid=ca-strip-pump]");
+    const style = getComputedStyle(address);
+    const box = strip.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(address);
+    const text = range.getBoundingClientRect();
+    const copyBox = copy.getBoundingClientRect();
+    const pumpBox = pump.getBoundingClientRect();
+    return {
+      text: address.textContent,
+      lines: address.getClientRects().length,
+      overflow: address.scrollWidth > address.clientWidth + 1,
+      fontSize: parseFloat(style.fontSize),
+      letterSpacing: style.letterSpacing,
+      transform: style.transform,
+      whiteSpace: style.whiteSpace,
+      right: box.right,
+      left: box.left,
+      height: box.height,
+      vw: innerWidth,
+      before: text.left - box.left,
+      after: copyBox.left - text.right,
+      between: pumpBox.left - copyBox.right,
+      end: box.right - pumpBox.right,
+    };
+  });
+  if (fit.text !== ca) throw new Error(`${where} strip CA ${fit.text}`);
+  if (fit.lines !== 1 || fit.whiteSpace !== "nowrap") throw new Error(`${where} strip wrapped ${JSON.stringify(fit)}`);
+  if (fit.overflow) throw new Error(`${where} strip clipped ${JSON.stringify(fit)}`);
+  if (fit.fontSize < 9) throw new Error(`${where} strip font ${fit.fontSize}`);
+  if (fit.letterSpacing !== "normal" && parseFloat(fit.letterSpacing) !== 0) throw new Error(`${where} strip tracking ${fit.letterSpacing}`);
+  if (fit.transform !== "none") throw new Error(`${where} strip transform ${fit.transform}`);
+  const inset = fit.vw >= 360 ? 12 : 10;
+  if (fit.left < inset - 0.5 || fit.vw - fit.right < inset - 0.5) throw new Error(`${where} strip inset ${JSON.stringify(fit)}`);
+  if (fit.before < 8) throw new Error(`${where} strip left pad ${JSON.stringify(fit)}`);
+  if (fit.after < 8) throw new Error(`${where} strip right gap ${JSON.stringify(fit)}`);
+  if (fit.between < 3.5 || fit.between > 6) throw new Error(`${where} strip button gap ${JSON.stringify(fit)}`);
+  if (fit.end < 4) throw new Error(`${where} strip end pad ${JSON.stringify(fit)}`);
+  if (fit.height > 36) throw new Error(`${where} strip tall ${fit.height}`);
 }
 
 async function runContractShots(browser) {
+  const ca = "7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump";
   const widths = [
     { width: 320, height: 568 },
     { width: 360, height: 640 },
@@ -805,7 +896,7 @@ async function runContractShots(browser) {
   await page.goto(BASE);
   for (const size of widths) {
     await page.setViewportSize(size);
-    await assertNoContract(page, `landing ${size.width}`);
+    await assertCaStrip(page, `landing ${size.width}`);
     const chrome = await page.evaluate(() => {
       function rect(id) {
         const el = document.querySelector(`[data-testid=${id}]`);
@@ -851,8 +942,9 @@ async function runContractShots(browser) {
   for (const size of widths) {
     await page.setViewportSize(size);
     await page.waitForTimeout(100);
-    await assertNoContract(page, `draw ${size.width}`);
+    await assertCaStrip(page, `draw ${size.width}`);
     const fit = await page.evaluate(() => {
+      const pill = document.querySelector("[data-testid=ca-strip]").getBoundingClientRect();
       const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
       const done = document.querySelector("[data-testid=done]").getBoundingClientRect();
       const you = document.querySelector("[data-testid=you-label]").getBoundingClientRect();
@@ -892,8 +984,14 @@ async function runContractShots(browser) {
         intoCanvas: swatches.filter((box) => box.top < board.bottom - 1 && box.bottom > board.top + 1).length,
       };
       return {
+        address: document.querySelector("[data-testid=ca-strip-address]").getAttribute("data-full"),
+        clipped: false,
+        lines: 1,
+        gap: board.top - pill.bottom,
         doneBottom: done.bottom,
         vh: innerHeight,
+        pillRight: pill.right,
+        vw: innerWidth,
         separated,
         you: document.querySelector("[data-testid=you-label]").innerText,
         hits,
@@ -905,7 +1003,10 @@ async function runContractShots(browser) {
     if (fit.palette.overflow > 1 || fit.palette.off || fit.palette.intoCanvas) {
       throw new Error(`${size.width} palette fit ${JSON.stringify(fit.palette)}`);
     }
+    if (fit.address !== ca || fit.clipped || fit.lines !== 1) throw new Error(`${size.width} draw CA ${JSON.stringify(fit)}`);
+    if (fit.gap < 1) throw new Error(`${size.width} CA covers the canvas ${JSON.stringify(fit)}`);
     if (fit.doneBottom > fit.vh + 1) throw new Error(`${size.width} tools clipped ${JSON.stringify(fit)}`);
+    if (fit.pillRight > fit.vw + 1) throw new Error(`${size.width} CA wider than the phone ${JSON.stringify(fit)}`);
     if (!fit.separated || !/left|right/i.test(fit.you || "")) throw new Error(`${size.width} player row ${JSON.stringify(fit)}`);
     if (size.width === 320) await page.screenshot({ path: `${ARTIFACTS}/draw-320.png` });
     if (size.width === 375) await page.screenshot({ path: `${ARTIFACTS}/draw-375.png` });
@@ -914,14 +1015,15 @@ async function runContractShots(browser) {
   await page.getByTestId("done").click();
   await page.getByTestId("reveal").waitFor({ timeout: 8000 });
   await page.waitForTimeout(400);
-  await assertNoContract(page, "reveal 390");
   const reveal = await page.evaluate(() => {
+    const pill = document.querySelector("[data-testid=ca-strip]").getBoundingClientRect();
     const card = document.querySelector("[data-testid=card]").getBoundingClientRect();
-    return { cardTop: card.top, vh: innerHeight };
+    return { gap: card.top - pill.bottom, pillTop: pill.top, vh: innerHeight };
   });
-  if (reveal.cardTop < 0 || reveal.cardTop > reveal.vh) throw new Error(`390 card not in the screenshot ${JSON.stringify(reveal)}`);
+  if (reveal.gap < 1) throw new Error(`390 reveal CA overlaps the card ${JSON.stringify(reveal)}`);
+  if (reveal.pillTop < 0 || reveal.pillTop > reveal.vh) throw new Error(`390 CA not in the screenshot ${JSON.stringify(reveal)}`);
   await page.screenshot({ path: `${ARTIFACTS}/reveal-390.png` });
-  console.log("game screens omit the contract address at 320–430");
+  console.log("contract address visible at 320–430");
   await context.close();
 }
 
@@ -1201,7 +1303,7 @@ async function runDesktopShots(browser) {
     const board = document.querySelector("[data-testid=board]").getBoundingClientRect();
     const tools = document.querySelector("[data-testid=draw-tools]").getBoundingClientRect();
     const palette = document.querySelector("[data-testid=palette]").getBoundingClientRect();
-    const ids = ["draw-column", "draw-tools", "palette", "done"];
+    const ids = ["ca-strip", "draw-column", "draw-tools", "palette", "done"];
     const past = ids.filter((id) => {
       const box = document.querySelector(`[data-testid=${id}]`).getBoundingClientRect();
       return box.left < -1 || box.right > innerWidth + 1;
@@ -1323,7 +1425,7 @@ async function runGallery(browser) {
   if (narrowDraw.overflow > 1 || narrowDraw.doneBottom > narrowDraw.vh + 1 || narrowDraw.above < 8 || narrowDraw.above > 20) {
     throw new Error(`320 draw fit ${JSON.stringify(narrowDraw)}`);
   }
-  await assertNoContract(drawing, "draw 320");
+  await assertCaStrip(drawing, "draw 320");
   await drawing.screenshot({ path: `${ARTIFACTS}/draw-320.png` });
   await drawing.setViewportSize({ width: 390, height: 560 });
   const squat = await fit();
@@ -1360,11 +1462,11 @@ async function runGallery(browser) {
     }
   };
   await cardFit("390");
-  await assertNoContract(p1, "reveal 390");
+  await assertCaStrip(p1, "reveal 390");
   await p1.screenshot({ path: `${ARTIFACTS}/reveal-390x844.png` });
   await p1.setViewportSize({ width: 320, height: 700 });
   await cardFit("320");
-  await assertNoContract(p1, "reveal 320");
+  await assertCaStrip(p1, "reveal 320");
   await p1.screenshot({ path: `${ARTIFACTS}/reveal-320.png` });
   await p1.setViewportSize({ width: 390, height: 844 });
   await p2.getByTestId("home").click();
@@ -1382,7 +1484,7 @@ async function runGallery(browser) {
   await d1.getByTestId("canvas").waitFor({ timeout: 2500 });
   await Promise.all([d1.getByTestId("done").click(), d2.getByTestId("done").click()]);
   await d1.getByTestId("chat").waitFor({ timeout: 8000 });
-  await assertNoContract(d1, "reveal 1280");
+  await assertCaStrip(d1, "reveal 1280");
   await d1.screenshot({ path: `${ARTIFACTS}/reveal-1280.png` });
   await wide.close();
   await mate.close();

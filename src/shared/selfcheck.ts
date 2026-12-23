@@ -1437,7 +1437,7 @@ const boardHtml = await boardPage.text();
 assert.equal(boardPage.headers.get("content-type"), "text/html; charset=utf-8");
 assert.match(boardHtml, /Country <span>leaderboard<\/span>/);
 assert.match(boardHtml, /This board ranks countries by finished Half &amp; Half drawings/);
-assert.equal(boardHtml.includes("7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump"), false);
+assert.match(boardHtml, /7rBnpL5RwqKp1HFMwwMQHQsdmyeKrJVLzaYGqSNypump/);
 new Script(boardHtml.slice(boardHtml.lastIndexOf("<script>") + "<script>".length, boardHtml.lastIndexOf("</script>")));
 assert.match(boardHtml, /setTimeout\(load, 4000\)/);
 assert.match(boardHtml, /visibilitychange/);

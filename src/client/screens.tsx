@@ -15,7 +15,7 @@ import { loadFlag } from "./flags";
 import { CARD_FALLBACK_MS, shouldUploadCard } from "../shared/cardUpload";
 import { InkCanvas, type InkHandle } from "./InkCanvas";
 import { BrandRail, FeaturedOpenRibbon, LandingPill, LandingSponsorSlot, RevealSponsor, SHOW_SPONSOR_PLACEMENTS, SponsorRibbon, UnderPlayOpen, usePngSponsor } from "./liveSponsors";
-import { CoffeeMugButton, QuietFooter } from "./Support";
+import { CaStrip, CoffeeMugButton, QuietFooter } from "./Support";
 import { PromptLangChip } from "./i18n/PromptLangChip";
 import { usePromptText } from "./i18n/usePromptText";
 import { FollowPrompt, FollowXButton, XHeaderLink, XLogo } from "./xFollow";
@@ -244,6 +244,9 @@ export function Landing({
       >
         <ScreenHeader country={country} online={online} onHome={onHome} />
       </header>
+      <div className="@container mx-auto w-full max-w-lg shrink-0 px-[10px] min-[360px]:px-3 sm:px-0">
+        <CaStrip />
+      </div>
       <div className="mx-auto w-full max-w-lg shrink-0">
         <BattleStrip />
       </div>
@@ -534,6 +537,9 @@ export function DrawScreen({
         style={phone ? undefined : { width: columnWidth }}
       >
         <ScreenHeader onHome={onHome} className="mb-2 sm:mb-1" />
+        <div className="@container mb-1 w-full min-w-0 shrink-0 px-[2px] min-[360px]:px-1 sm:px-0">
+          <CaStrip />
+        </div>
         <header className="shrink-0 sm:mb-1">
           <div data-testid="match-bar" className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
@@ -1213,6 +1219,9 @@ export function RevealScreen({
         <div className="mb-2 flex w-full items-center gap-2">
           <ScreenHeader onHome={onHome} className="relative z-30 min-w-0 flex-1" />
           <ReportButton drawingId={reveal.roomId || ""} reportedClientId={reveal.partnerClientId || ""} reporterId={clientId()} />
+        </div>
+        <div className="@container mb-1 w-full min-w-0 shrink-0 px-[2px] min-[360px]:px-1 sm:px-0">
+          <CaStrip />
         </div>
         <BattleStrip />
         {streak > 0 ? (
