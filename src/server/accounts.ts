@@ -24,7 +24,8 @@ const SCRYPT_N = 16384;
 const SCRYPT_R = 8;
 const SCRYPT_P = 1;
 const SCRYPT_KEYLEN = 64;
-const MAX_ACCOUNTS = 20_000;
+/** 100k compact account rows plus a backup stay well under a 1 GB disk. */
+export const MAX_ACCOUNTS = 100_000;
 const MAX_SESSIONS = 40_000;
 const MAX_PENDING = 5_000;
 const MAX_IMPORTS = 40;
@@ -82,6 +83,13 @@ type PendingSignup = {
   expiresAt: number;
   attempts: number;
   carry: GuestCarry | null;
+};
+
+type PendingReset = {
+  email: string;
+  codeHash: string;
+  expiresAt: number;
+  attempts: number;
 };
 
 type SavedAccounts = {
@@ -305,20 +313,57 @@ export async function inspectAccountStorage(
 
 class AttemptLimit {
   private readonly hits = new Map<string, number[]>();
+  private dirty = false;
+  private writing: Promise<void> = Promise.resolve();
+
+  constructor(private readonly file: string | null) {}
+
+  async load(): Promise<void> {
+    if (!this.file) return;
+    try {
+      const raw = JSON.parse(await readFile(this.file, "utf8")) as { hits?: Record<string, unknown> };
+      const now = Date.now();
+      for (const [key, value] of Object.entries(raw.hits ?? {})) {
+        if (!/^[a-f0-9]{64}$/.test(key) || !Array.isArray(value)) continue;
+        const times = value.filter((item): item is number => typeof item === "number" && now - item < AUTH_WINDOW_MS);
+        if (times.length) this.hits.set(key, times.slice(-20));
+      }
+    } catch {
+      /* first boot or unreadable limits */
+    }
+  }
 
   allow(key: string, now: number, limit: number, windowMs: number): boolean {
-    const recent = (this.hits.get(key) ?? []).filter((at) => now - at < windowMs);
+    const hashed = createHash("sha256").update(key).digest("hex");
+    const recent = (this.hits.get(hashed) ?? []).filter((at) => now - at < windowMs);
     if (recent.length >= limit) {
-      this.hits.set(key, recent);
+      this.hits.set(hashed, recent);
       return false;
     }
     recent.push(now);
-    this.hits.set(key, recent);
+    this.hits.set(hashed, recent);
     if (this.hits.size > 20_000) {
       const oldest = this.hits.keys().next().value;
       if (oldest) this.hits.delete(oldest);
     }
+    this.dirty = true;
+    void this.flush();
     return true;
+  }
+
+  flush(): Promise<void> {
+    if (!this.file || !this.dirty) return this.writing;
+    this.dirty = false;
+    const payload = JSON.stringify({ hits: Object.fromEntries(this.hits) });
+    const file = this.file;
+    this.writing = this.writing.then(async () => {
+      try {
+        await writeDurable(file, payload);
+      } catch {
+        this.dirty = true;
+      }
+    });
+    return this.writing;
   }
 }
 
@@ -328,12 +373,13 @@ export class AccountStore {
   private byGoogle = new Map<string, string>();
   private sessions = new Map<string, StoredSession>();
   private pending = new Map<string, PendingSignup>();
+  private resets = new Map<string, PendingReset>();
   private otpSecret = randomBytes(32).toString("hex");
   private dirty = false;
   private writing: Promise<void> = Promise.resolve();
   private autosave?: ReturnType<typeof setInterval>;
   private dummyHash = "";
-  readonly limits = new AttemptLimit();
+  readonly limits: AttemptLimit;
 
   constructor(
     private readonly dir: string | null,
@@ -343,10 +389,13 @@ export class AccountStore {
       googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
       emailSignup: emailConfigured(),
     },
-  ) {}
+  ) {
+    this.limits = new AttemptLimit(dir ? path.join(dir, "account-limits.json") : null);
+  }
 
   async load(): Promise<void> {
     this.dummyHash = await hashPassword(randomBytes(12).toString("hex"));
+    await this.limits.load();
     if (!this.dir) return;
     const file = path.join(this.dir, "accounts.json");
     const backup = path.join(this.dir, "accounts.json.bak");
@@ -371,7 +420,8 @@ export class AccountStore {
   }
 
   flush(): Promise<void> {
-    if (!this.dir || !this.dirty) return this.writing;
+    const limits = this.limits.flush();
+    if (!this.dir || !this.dirty) return Promise.all([this.writing, limits]).then(() => undefined);
     this.dirty = false;
     const payload = JSON.stringify(this.saved());
     const dir = this.dir;
@@ -389,7 +439,7 @@ export class AccountStore {
         this.dirty = true;
       }
     });
-    return this.writing;
+    return Promise.all([this.writing, limits]).then(() => undefined);
   }
 
   savedSnapshot(): string {
@@ -583,6 +633,79 @@ export class AccountStore {
     const email = normalizeEmail(emailRaw);
     const pending = email ? this.pending.get(email) : undefined;
     if (pending) pending.expiresAt = at;
+  }
+
+  async startReset(emailRaw: unknown, now = Date.now()): Promise<{ ok: true; code: string | null } | { ok: false; status: number; error: string }> {
+    const email = normalizeEmail(emailRaw);
+    if (!email) return { ok: false, status: 400, error: "Use a valid email." };
+    const account = this.accountByEmail(email);
+    if (!account?.emailVerified) return { ok: true, code: null };
+    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    this.resets.set(email, {
+      email,
+      codeHash: this.hashCode(`reset|${email}`, code),
+      expiresAt: now + OTP_TTL_MS,
+      attempts: 0,
+    });
+    this.dirty = true;
+    return { ok: true, code };
+  }
+
+  async finishReset(
+    emailRaw: unknown,
+    codeRaw: unknown,
+    passwordRaw: unknown,
+    now = Date.now(),
+  ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+    const email = normalizeEmail(emailRaw);
+    const code = typeof codeRaw === "string" ? codeRaw.trim() : "";
+    const password = readPassword(passwordRaw);
+    if (!email || !CODE_RE.test(code) || !password) {
+      return { ok: false, status: 400, error: "That code is wrong or expired." };
+    }
+    const pending = this.resets.get(email);
+    if (!pending || pending.expiresAt <= now) {
+      if (pending) this.resets.delete(email);
+      this.dirty = true;
+      return { ok: false, status: 400, error: "That code is wrong or expired." };
+    }
+    pending.attempts += 1;
+    this.dirty = true;
+    if (!hashesEqual(pending.codeHash, this.hashCode(`reset|${email}`, code))) {
+      if (pending.attempts >= OTP_MAX_ATTEMPTS) this.resets.delete(email);
+      return {
+        ok: false,
+        status: pending.attempts >= OTP_MAX_ATTEMPTS ? 429 : 400,
+        error: pending.attempts >= OTP_MAX_ATTEMPTS ? "Too many code attempts. Request a new code." : "That code is wrong or expired.",
+      };
+    }
+    this.resets.delete(email);
+    const account = this.accountByEmail(email);
+    if (!account?.emailVerified) return { ok: false, status: 400, error: "That code is wrong or expired." };
+    account.password = await hashPassword(password);
+    this.dropSessions(account.id);
+    this.dirty = true;
+    return { ok: true };
+  }
+
+  expireReset(emailRaw: string, at: number): void {
+    const email = normalizeEmail(emailRaw);
+    const pending = email ? this.resets.get(email) : undefined;
+    if (pending) pending.expiresAt = at;
+  }
+
+  sessionCount(emailRaw: string): number {
+    const account = this.accountByEmail(normalizeEmail(emailRaw) ?? "");
+    if (!account) return 0;
+    let count = 0;
+    for (const session of this.sessions.values()) if (session.accountId === account.id) count += 1;
+    return count;
+  }
+
+  private dropSessions(accountId: string): void {
+    for (const [hash, session] of this.sessions) {
+      if (session.accountId === accountId) this.sessions.delete(hash);
+    }
   }
 
   private createAccount(email: string): StoredAccount {
@@ -828,6 +951,54 @@ export function attachAccounts(app: Express, store: AccountStore): void {
     setSessionCookie(req, res, result.token, Math.floor(SESSION_MS / 1000));
     void store.flush();
     res.json({ signedIn: true, email: result.email, progress: result.progress });
+  });
+
+  app.post("/api/account/reset/start", json, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (rejectCrossOrigin(req, res) || unavailable(store, res)) return;
+    if (!store.runtime.emailSignup) {
+      res.status(503).json({ error: "Email reset is not configured." });
+      return;
+    }
+    const email = normalizeEmail(req.body?.email);
+    if (limited(store, req, email, "otp-send")) {
+      res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
+      return;
+    }
+    const result = await store.startReset(req.body?.email);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    if (result.code && email) {
+      const sent = await sendAccountCode(email, result.code, process.env, "reset");
+      if (!sent.ok) {
+        res.status(503).json({ error: sent.error });
+        return;
+      }
+    }
+    void store.flush();
+    res.json({ pending: true, message: "If that email can be used, a reset code is on its way." });
+  });
+
+  app.post("/api/account/reset/finish", json, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (rejectCrossOrigin(req, res) || unavailable(store, res)) return;
+    const email = normalizeEmail(req.body?.email);
+    if (limited(store, req, email, "otp-check")) {
+      res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
+      return;
+    }
+    const result = await store.finishReset(req.body?.email, req.body?.code, req.body?.password);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    const previous = cookieValue(req, COOKIE);
+    if (previous) store.logout(previous);
+    setSessionCookie(req, res, "", 0);
+    void store.flush();
+    res.json({ reset: true });
   });
 
   app.post("/api/account/login", json, async (req, res) => {

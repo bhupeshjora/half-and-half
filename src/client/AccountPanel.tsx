@@ -75,8 +75,8 @@ function GoogleButton({ clientId, onCredential }: { clientId: string; onCredenti
 
 export function AccountPanel() {
   const account = useAccount();
-  const [mode, setMode] = useState<"login" | "signup">("login");
-  const [step, setStep] = useState<"form" | "otp">("form");
+  const [mode, setMode] = useState<"login" | "signup" | "reset">("login");
+  const [step, setStep] = useState<"form" | "otp" | "reset">("form");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -94,6 +94,30 @@ export function AccountPanel() {
       setBusy(false);
       if (message) setError(message);
       else setCode("");
+      return;
+    }
+    if (step === "reset") {
+      const message = await account.finishReset(email, code, password);
+      setBusy(false);
+      if (message) {
+        setError(message);
+        return;
+      }
+      setStep("form");
+      setMode("login");
+      setCode("");
+      setPassword("");
+      setError("Password updated. Log in with the new password.");
+      return;
+    }
+    if (mode === "reset") {
+      const message = await account.startReset(email);
+      setBusy(false);
+      if (message) {
+        setError(message);
+        return;
+      }
+      setStep("reset");
       return;
     }
     if (mode === "signup") {
@@ -167,12 +191,12 @@ export function AccountPanel() {
         ) : (
           <form onSubmit={(event) => void submit(event)}>
             <h2 id="account-title" className="font-serif text-3xl leading-none tracking-tight">
-              {step === "otp" ? "Check your email" : mode === "signup" ? "Sign up" : "Log in"}
+              {step === "otp" || step === "reset" ? "Check your email" : mode === "signup" ? "Sign up" : mode === "reset" ? "Reset password" : "Log in"}
             </h2>
             <p className="mt-2 text-sm text-ink/60">
               Optional. Guests can keep playing without an account. An account only saves your streak and rounds.
             </p>
-            {step === "form" ? (
+            {step === "form" && mode !== "reset" ? (
               <>
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   <button
@@ -246,6 +270,47 @@ export function AccountPanel() {
                   </>
                 )}
               </>
+            ) : step === "form" ? (
+              <label className="mt-4 block text-sm font-semibold">
+                Email
+                <input
+                  data-testid="account-reset-email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  className="mt-1 h-11 w-full rounded-2xl border border-ink/15 bg-white px-3 text-sm font-medium"
+                  required
+                />
+              </label>
+            ) : step === "reset" ? (
+              <>
+                <label className="mt-4 block text-sm font-semibold">
+                  Reset code
+                  <input
+                    data-testid="account-reset-otp"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={code}
+                    onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                    className="mt-1 h-11 w-full rounded-2xl border border-ink/15 bg-white px-3 text-sm font-medium tracking-[0.3em]"
+                    required
+                  />
+                </label>
+                <label className="mt-3 block text-sm font-semibold">
+                  New password
+                  <input
+                    data-testid="account-reset-password"
+                    type="password"
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    className="mt-1 h-11 w-full rounded-2xl border border-ink/15 bg-white px-3 text-sm font-medium"
+                    minLength={8}
+                    required
+                  />
+                </label>
+              </>
             ) : (
               <label className="mt-4 block text-sm font-semibold">
                 Verification code
@@ -265,14 +330,37 @@ export function AccountPanel() {
                 {error}
               </p>
             ) : null}
-            {step === "otp" || mode === "login" || account.methods.emailSignup ? (
+            {step !== "form" || mode === "login" || mode === "reset" || account.methods.emailSignup ? (
               <button
                 type="submit"
                 data-testid="account-submit"
                 disabled={busy}
                 className="mt-4 flex h-11 w-full items-center justify-center rounded-full bg-ink text-sm font-semibold text-paper disabled:opacity-60"
               >
-                {busy ? "Please wait…" : step === "otp" ? "Verify email" : mode === "signup" ? "Send code" : "Log in"}
+                {busy
+                  ? "Please wait…"
+                  : step === "otp"
+                    ? "Verify email"
+                    : step === "reset"
+                      ? "Save new password"
+                      : mode === "signup"
+                        ? "Send code"
+                        : mode === "reset"
+                          ? "Send reset code"
+                          : "Log in"}
+              </button>
+            ) : null}
+            {step === "form" && mode === "login" && account.methods.emailSignup ? (
+              <button
+                type="button"
+                data-testid="account-forgot"
+                onClick={() => {
+                  setMode("reset");
+                  setError("");
+                }}
+                className="mt-3 w-full text-center text-sm font-semibold text-ink/70"
+              >
+                Forgot password
               </button>
             ) : null}
           </form>

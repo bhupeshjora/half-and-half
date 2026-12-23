@@ -31,6 +31,8 @@ type AccountState = {
   refresh: () => Promise<void>;
   startSignup: (email: string, password: string) => Promise<string | null>;
   verifySignup: (email: string, code: string) => Promise<string | null>;
+  startReset: (email: string) => Promise<string | null>;
+  finishReset: (email: string, code: string, password: string) => Promise<string | null>;
   login: (email: string, password: string) => Promise<string | null>;
   google: (credential: string) => Promise<string | null>;
   logout: () => Promise<void>;
@@ -161,6 +163,34 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     [applySession],
   );
 
+  const startReset = useCallback(async (nextEmail: string) => {
+    const response = await fetch("/api/account/reset/start", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: nextEmail }),
+    });
+    const body = await readJson(response);
+    if (!response.ok) return typeof body?.error === "string" ? body.error : "Could not start a password reset.";
+    return null;
+  }, []);
+
+  const finishReset = useCallback(async (nextEmail: string, code: string, password: string) => {
+    const response = await fetch("/api/account/reset/finish", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: nextEmail, code, password }),
+    });
+    const body = await readJson(response);
+    if (!response.ok) return typeof body?.error === "string" ? body.error : "Could not reset that password.";
+    setSignedIn(false);
+    setEmail(null);
+    setProgress(null);
+    setLocalStreak(readStreak());
+    return null;
+  }, []);
+
   const login = useCallback(
     async (nextEmail: string, password: string) => {
       const response = await fetch("/api/account/login", {
@@ -248,12 +278,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       refresh,
       startSignup,
       verifySignup,
+      startReset,
+      finishReset,
       login,
       google,
       logout,
       syncRound,
     }),
-    [ready, signedIn, email, progress, methods, localStreak, panelOpen, refresh, startSignup, verifySignup, login, google, logout, syncRound],
+    [ready, signedIn, email, progress, methods, localStreak, panelOpen, refresh, startSignup, verifySignup, startReset, finishReset, login, google, logout, syncRound],
   );
 
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;

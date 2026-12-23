@@ -13,10 +13,15 @@ export function emailConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.RESEND_API_KEY?.trim() && env.ACCOUNT_EMAIL_FROM?.trim());
 }
 
-export async function sendAccountCode(email: string, code: string, env: NodeJS.ProcessEnv = process.env): Promise<MailResult> {
+export async function sendAccountCode(
+  email: string,
+  code: string,
+  env: NodeJS.ProcessEnv = process.env,
+  purpose: "signup" | "reset" = "signup",
+): Promise<MailResult> {
   const mailbox = testMailboxPath(env);
   if (mailbox) {
-    await appendFile(mailbox, `${JSON.stringify({ email, code, at: Date.now() })}\n`, { mode: 0o600 });
+    await appendFile(mailbox, `${JSON.stringify({ email, code, purpose, at: Date.now() })}\n`, { mode: 0o600 });
     return { ok: true };
   }
   if (env.NODE_ENV !== "production" && env.ACCOUNT_TEST_MAILBOX) {
@@ -35,8 +40,11 @@ export async function sendAccountCode(email: string, code: string, env: NodeJS.P
       body: JSON.stringify({
         from,
         to: [email],
-        subject: "Your Half & Half code",
-        text: `Your Half & Half verification code is ${code}. It expires in 10 minutes. If you did not ask for this, you can ignore this email.`,
+        subject: purpose === "reset" ? "Your Half & Half password reset code" : "Your Half & Half code",
+        text:
+          purpose === "reset"
+            ? `Your Half & Half password reset code is ${code}. It expires in 10 minutes. If you did not ask for this, you can ignore this email.`
+            : `Your Half & Half verification code is ${code}. It expires in 10 minutes. If you did not ask for this, you can ignore this email.`,
       }),
     });
     if (!response.ok) return { ok: false, error: "Could not send the verification email." };
