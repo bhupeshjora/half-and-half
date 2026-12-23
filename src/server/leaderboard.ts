@@ -214,7 +214,7 @@ ${SITE_HEAD}
     <code>${CA}</code>
   </div>
   <h1>Country <span>leaderboard</span></h1>
-  <p class="intro">This board ranks countries by finished Half &amp; Half drawings. A drawing is one completed round, whether two people played or a drawn partner filled the empty half. Today uses the Asia/Kathmandu calendar. All-time adds those daily totals. The flags are a count of play, not a list of individual artists, and the page does not show the drawings themselves. For crowned cards, see the <a href="/hall-of-fame">Hall of Fame</a>.</p>
+  <p class="intro">This board ranks countries by finished Half &amp; Half drawings. A drawing is one completed round, whether two people played or a drawn partner filled the empty half. Today uses the UTC calendar. All-time adds those daily totals. The flags are a count of play, not a list of individual artists, and the page does not show the drawings themselves. For crowned cards, see the <a href="/hall-of-fame">Hall of Fame</a>.</p>
   <p class="livebar"><span class="livedot" aria-hidden="true"></span> LIVE <span class="ago" id="ago">updated just now</span></p>
   <p class="sub" id="sub">Drawings finished today. A drawing is one completed round.</p>
   <div class="tabs">
@@ -223,7 +223,7 @@ ${SITE_HEAD}
   </div>
   <p class="you" id="you" hidden></p>
   <div id="board"></div>
-  <footer>All-time players are the sum of each day's unique players. Times use Asia/Kathmandu. Captions on this page describe the counts: each row is a country, the large number is finished drawings, and the smaller number is players.</footer>
+  <footer>All-time players are the sum of each day's unique players. Times use UTC. Captions on this page describe the counts: each row is a country, the large number is finished drawings, and the smaller number is players.</footer>
   <footer class="links">
     <a href="/about">About</a>
     <a href="/privacy">Privacy</a>

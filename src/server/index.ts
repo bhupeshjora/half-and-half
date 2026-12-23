@@ -3,7 +3,8 @@ import { createServer } from "http";
 import path from "path";
 import { fileURLToPath } from "url";
 import { WebSocketServer } from "ws";
-import { goldenRoundOneIn } from "../shared/golden.js";
+import { goldenRoundOneIn, goldenRoundsDisabled, goldenRoundsForced } from "../shared/golden.js";
+import { GoldenDayGate } from "./goldenDay.js";
 import { MATCH_TIMEOUT_MS, ROUND_MS } from "../shared/types.js";
 import { Hub } from "./hub.js";
 import { adminAuthorized, attachSponsors, SponsorBoard } from "./sponsors.js";
@@ -53,6 +54,11 @@ const accounts = new AccountStore(dataDir, {
 await accounts.load();
 accounts.startAutosave();
 attachAccounts(app, accounts);
+const goldenDay =
+  goldenRoundsDisabled(goldenOneIn) || goldenRoundsForced(goldenOneIn)
+    ? undefined
+    : new GoldenDayGate({ dir: dataDir });
+if (goldenDay) await goldenDay.load();
 const hub = new Hub(
   matchTimeoutMs,
   roundMs,
@@ -66,7 +72,7 @@ const hub = new Hub(
     voiceCooled: (clientId) => community.voiceCooled(clientId),
     voiceEnabled: () => turnConfigured(),
   },
-  { oneIn: goldenOneIn },
+  { oneIn: goldenOneIn, daily: goldenDay },
 );
 hub.start();
 attachStats(app, stats, () => hub.online);
@@ -133,6 +139,7 @@ async function shutdown(): Promise<void> {
     await community.flush();
     await sponsors.flushed();
     await accounts.flush();
+    await goldenDay?.flush();
   } finally {
     process.exit(0);
   }

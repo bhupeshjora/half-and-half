@@ -32,9 +32,9 @@ The server listens on `PORT` (default `3000`) and serves the built site and the 
 | `PORT` | `3000` | HTTP and WebSocket port |
 | `MATCH_TIMEOUT_MS` | `420` | How long to wait for a human before a ghost artist joins |
 | `ROUND_MS` | `20000` | Drawing time |
-| `GOLDEN_ROUND_ONE_IN` | `500` | One golden match in this many matches. `1` forces every match golden. `0` turns golden rounds off. The server rolls this; a client cannot mark its own round golden. |
+| `GOLDEN_ROUND_ONE_IN` | unset | Unset or any value other than `0` or `1` awards at most one site-wide golden round per UTC calendar day. The window resets at `00:00 UTC`. `1` forces every eligible match golden. `0` turns golden rounds off. The server chooses the round; a client cannot mark its own round golden. Daily state is saved in `golden.json` on `DATA_DIR`. |
 | `ASSET_BASE_URL` | unset | Optional CDN origin for static files, for example `https://cdn.halfandhalf.art`. Leave unset for same-origin `/assets`, `/flags`, and icons. API calls and `/ws` always stay on the page host. |
-| `DATA_DIR` | `/tmp/halfandhalf-data` | Directory for `stats.json`, `community.json`, sponsor data, and optional account records in `accounts.json`. In production, accounts stay disabled unless `DATA_DIR` is set and sits on a different filesystem from `/`, which is what a Render persistent disk mount looks like. |
+| `DATA_DIR` | `/tmp/halfandhalf-data` | Directory for `stats.json`, `community.json`, `golden.json`, sponsor data, and optional account records in `accounts.json`. In production, accounts stay disabled unless `DATA_DIR` is set and sits on a different filesystem from `/`, which is what a Render persistent disk mount looks like. A durable `DATA_DIR` also keeps the daily golden ticket from being awarded twice after a restart. |
 | `GOOGLE_CLIENT_ID` | unset | Google OAuth client ID. The server verifies Google ID tokens against this audience. If unset, the Google button stays hidden or disabled. |
 | `RESEND_API_KEY` | unset | Resend API key used only to send email verification codes. |
 | `ACCOUNT_EMAIL_FROM` | unset | From address for verification mail, for example `Half & Half <login@halfandhalf.art>`. Email signup stays disabled unless this and `RESEND_API_KEY` are both set. |

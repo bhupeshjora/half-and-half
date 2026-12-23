@@ -26,7 +26,7 @@ import { COUNTRIES, countryName, flagEmoji, isKnownCountry } from "./countries.j
 import { formatCount } from "./format.js";
 import { Hub, type Socket } from "../server/hub.js";
 import { LEADERBOARD_CACHE_MS, cachedLeaderboard, clearLeaderboardCache, leaderboardLists, rankDrawings } from "../server/leaderboard.js";
-import { MAX_DAILY_VISITORS, STATS_CACHE_MS, Stats, attachStats, clearStatsResponseCache, clientAddress, deviceKind, isHtmlVisit, nepalDateKey, visitorCountry, visitorHash } from "../server/stats.js";
+import { MAX_DAILY_VISITORS, STATS_CACHE_MS, Stats, attachStats, clearStatsResponseCache, clientAddress, deviceKind, isHtmlVisit, utcDateKey, visitorCountry, visitorHash } from "../server/stats.js";
 import { generateKeyPairSync, createSign } from "node:crypto";
 import { AccountStore, attachAccounts, inspectAccountStorage } from "../server/accounts.js";
 import { testMailboxPath } from "../server/accountMail.js";
@@ -66,9 +66,14 @@ import {
   GOLDEN_RECIPES,
   GOLDEN_ROUND_ONE_IN,
   goldenRoundOneIn,
+  goldenRoundsDisabled,
+  goldenRoundsForced,
   isGoldenPrompt,
+  utcDayBounds,
+  pickGoldenTargetAt,
   rollGolden,
 } from "./golden.js";
+import { GoldenDayGate } from "../server/goldenDay.js";
 import {
   CHRISTMAS_ENDS_AT,
   SECRET_SANTA_PROMPTS,
@@ -522,11 +527,11 @@ assert.equal(isHtmlVisit("GET", "/api/health"), false);
 assert.equal(isHtmlVisit("GET", "/api/stats"), false);
 assert.equal(isHtmlVisit("GET", "/stats"), false);
 assert.equal(isHtmlVisit("GET", "/assets/index.js"), false);
-assert.equal(nepalDateKey(Date.UTC(2026, 0, 1, 18, 14, 59)), "2026-01-01");
-assert.equal(nepalDateKey(Date.UTC(2026, 0, 1, 18, 15, 0)), "2026-01-02");
+assert.equal(utcDateKey(Date.UTC(2026, 0, 1, 23, 59, 59)), "2026-01-01");
+assert.equal(utcDateKey(Date.UTC(2026, 0, 2, 0, 0, 0)), "2026-01-02");
 
 const noon = Date.UTC(2026, 5, 15, 8, 0, 0);
-const dateKey = nepalDateKey(noon);
+const dateKey = utcDateKey(noon);
 const digest = visitorHash(dateKey, "203.0.113.5", "HalfTest");
 assert.equal(digest.length, 16);
 assert.equal(digest, createHash("sha256").update(`${dateKey}|203.0.113.5|HalfTest`).digest("hex").slice(0, 16));
@@ -567,7 +572,7 @@ assert.equal(snap.totalsSinceStart.roundsCompleted, 3);
 assert.equal(snap.totalsSinceStart.humanRounds, 2);
 assert.equal(snap.totalsSinceStart.botRounds, 1);
 assert.equal(snap.uptimeSeconds, 7);
-assert.equal(snap.timezone, "Asia/Kathmandu (UTC+5:45)");
+assert.equal(snap.timezone, "UTC");
 assert.equal(snap.note, "Daily counters are saved on this server and can be carried across a deploy. New visits keep counting on top.");
 
 const capped = new Stats({ maxVisitors: 2, startedAt: noon });
@@ -597,8 +602,8 @@ assert.equal(hist.days.some((day) => day.date === "2026-01-06"), false);
 
 const boundary = new Stats();
 const person = fakeReq({ remote: "203.0.113.8", ua: "Same" });
-const beforeMidnight = Date.UTC(2026, 0, 1, 18, 14, 0);
-const afterMidnight = Date.UTC(2026, 0, 1, 18, 16, 0);
+const beforeMidnight = Date.UTC(2026, 0, 1, 23, 59, 0);
+const afterMidnight = Date.UTC(2026, 0, 2, 0, 1, 0);
 boundary.notePage(person, beforeMidnight);
 boundary.noteSocket(person, afterMidnight);
 const nextDay = boundary.snapshot(0, afterMidnight);
@@ -663,7 +668,7 @@ assert.equal(apiBody.today.wsSessions, 1);
 assert.equal(apiBody.today.humanRounds, 1);
 assert.equal(apiBody.totalsSinceStart.visits, 1);
 assert.equal(apiBody.totalsSinceStart.roundsCompleted, 1);
-assert.equal(apiBody.timezone, "Asia/Kathmandu (UTC+5:45)");
+assert.equal(apiBody.timezone, "UTC");
 assert.equal(apiBody.note, "Daily counters are saved on this server and can be carried across a deploy. New visits keep counting on top.");
 assert.equal(apiBody.days[0]?.date, apiBody.today.date);
 assert.equal(JSON.stringify(apiBody).includes("203.0.113.5"), false);
@@ -736,7 +741,7 @@ assert.equal(reloadedSnap.startedAt, new Date(noon - 5_000).toISOString());
 reloaded.notePage(fakeReq({ ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", remote: "203.0.113.52" }), noon);
 const carried = reloaded.restore({
   today: {
-    date: nepalDateKey(noon),
+    date: utcDateKey(noon),
     dau: 10,
     visits: 20,
     wsSessions: 7,
@@ -759,7 +764,7 @@ const carried = reloaded.restore({
   },
   days: [
     {
-      date: nepalDateKey(noon),
+      date: utcDateKey(noon),
       dau: 99,
       visits: 99,
       wsSessions: 99,
@@ -946,9 +951,9 @@ const liveShape = {
   uptimeSeconds: 4,
   online: 2,
   peakOnlineSinceStart: 8,
-  timezone: "Asia/Kathmandu (UTC+5:45)",
+  timezone: "UTC",
   today: {
-    date: nepalDateKey(noon),
+    date: utcDateKey(noon),
     dau: 4,
     visits: 9,
     wsSessions: 3,
@@ -970,7 +975,7 @@ const liveShape = {
   },
   days: [
     {
-      date: nepalDateKey(noon),
+      date: utcDateKey(noon),
       dau: 4,
       visits: 9,
       wsSessions: 3,
@@ -1097,7 +1102,7 @@ const shortPlayers = {
   },
   days: [
     {
-      date: nepalDateKey(yesterday),
+      date: utcDateKey(yesterday),
       dau: 12,
       visits: 12,
       wsSessions: 0,
@@ -1113,7 +1118,7 @@ const shortPlayers = {
       },
     },
     {
-      date: nepalDateKey(noon),
+      date: utcDateKey(noon),
       dau: 40,
       visits: 40,
       wsSessions: 0,
@@ -1176,6 +1181,105 @@ assert.equal(
   true,
 );
 assert.equal(kept.snapshot(0, noon).totalsSinceStart.players, 500);
+
+const legacyStatsDir = mkdtempSync(path.join(tmpdir(), "hh-stats-legacy-"));
+await writeFile(
+  path.join(legacyStatsDir, "stats.json"),
+  JSON.stringify({
+    startedAt: new Date(noon).toISOString(),
+    peakOnlineSinceStart: 3,
+    totalsSinceStart: {
+      visits: 8,
+      wsSessions: 2,
+      roundsCompleted: 4,
+      humanRounds: 3,
+      botRounds: 1,
+      mobileVisits: 3,
+      desktopVisits: 5,
+      players: 6,
+    },
+    days: [
+      {
+        date: "2026-06-14",
+        dau: 2,
+        visits: 3,
+        wsSessions: 1,
+        roundsCompleted: 1,
+        humanRounds: 1,
+        botRounds: 0,
+        peakOnline: 2,
+        mobileVisits: 1,
+        desktopVisits: 2,
+      },
+      {
+        date: "2026-06-15",
+        dau: 4,
+        visits: 5,
+        wsSessions: 1,
+        roundsCompleted: 3,
+        humanRounds: 2,
+        botRounds: 1,
+        peakOnline: 3,
+        mobileVisits: 2,
+        desktopVisits: 3,
+      },
+    ],
+  }),
+);
+const legacyStats = new Stats({ dir: legacyStatsDir, startedAt: noon });
+await legacyStats.load();
+const legacySnap = legacyStats.snapshot(0, noon);
+assert.equal(legacySnap.timezone, "UTC");
+assert.equal(legacySnap.today.date, "2026-06-15");
+assert.equal(legacySnap.today.visits, 5);
+assert.equal(legacySnap.today.dau, 4);
+assert.equal(legacySnap.days.some((day) => day.date === "2026-06-14" && day.visits === 3), true);
+assert.equal(legacySnap.totalsSinceStart.visits, 8);
+assert.equal(
+  legacyStats.restore({
+    today: {
+      date: "2026-06-15",
+      dau: 1,
+      visits: 1,
+      wsSessions: 0,
+      roundsCompleted: 0,
+      humanRounds: 0,
+      botRounds: 0,
+      peakOnline: 1,
+      mobileVisits: 0,
+      desktopVisits: 1,
+    },
+    peakOnlineSinceStart: 1,
+    totalsSinceStart: {
+      visits: 1,
+      wsSessions: 0,
+      roundsCompleted: 0,
+      humanRounds: 0,
+      botRounds: 0,
+      mobileVisits: 0,
+      desktopVisits: 1,
+    },
+    days: [
+      {
+        date: "2026-06-14",
+        dau: 2,
+        visits: 3,
+        wsSessions: 1,
+        roundsCompleted: 1,
+        humanRounds: 1,
+        botRounds: 0,
+        peakOnline: 2,
+        mobileVisits: 1,
+        desktopVisits: 2,
+      },
+    ],
+  }).ok,
+  true,
+);
+const restoredLegacy = legacyStats.snapshot(0, noon);
+assert.equal(restoredLegacy.today.visits, 6);
+assert.equal(restoredLegacy.days.some((day) => day.date === "2026-06-14"), true);
+rmSync(legacyStatsDir, { recursive: true, force: true });
 console.log("player totals ok");
 
 assert.equal(SPONSOR_SLOTS.length, 11);
@@ -2129,10 +2233,25 @@ console.log("community features ok");
   assert.equal(goldenRoundOneIn("1"), 1);
   assert.equal(goldenRoundOneIn("0"), 0);
   assert.equal(goldenRoundOneIn("250"), 250);
+  assert.equal(goldenRoundsDisabled(0), true);
+  assert.equal(goldenRoundsForced(1), true);
+  assert.equal(goldenRoundsForced(500), false);
   assert.equal(rollGolden(() => 0, 500), true);
   assert.equal(rollGolden(() => 0.5, 500), false);
   assert.equal(rollGolden(() => 0, 0), false);
   assert.equal(rollGolden(() => 0.99, 1), true);
+  const utcMorning = Date.UTC(2026, 11, 23, 6, 0, 0);
+  assert.equal(utcDateKey(utcMorning), "2026-12-23");
+  const utcBounds = utcDayBounds(utcMorning);
+  assert.equal(utcBounds.day, "2026-12-23");
+  assert.equal(utcBounds.start, Date.UTC(2026, 11, 23, 0, 0, 0));
+  assert.equal(utcBounds.end, Date.UTC(2026, 11, 24, 0, 0, 0));
+  assert.equal(utcBounds.end - utcBounds.start, 24 * 60 * 60 * 1000);
+  assert.equal(utcDateKey(utcBounds.start), "2026-12-23");
+  assert.equal(utcDateKey(utcBounds.end), "2026-12-24");
+  assert.equal(pickGoldenTargetAt(utcMorning, () => 0), utcMorning);
+  const lateTarget = pickGoldenTargetAt(utcMorning, () => 0.999999999);
+  assert.ok(lateTarget >= utcMorning && lateTarget < utcBounds.end);
   assert.equal(new Set(GOLDEN_PROMPTS).size, GOLDEN_PROMPTS.length);
   for (const prompt of GOLDEN_PROMPTS) {
     const words = prompt.trim().split(/\s+/).length;
@@ -2150,6 +2269,8 @@ console.log("community features ok");
   const indexSrc = await readFile(path.resolve("src/server/index.ts"), "utf8");
   assert.match(indexSrc, /goldenRoundOneIn\(\)/);
   assert.match(indexSrc, /oneIn: goldenOneIn/);
+  assert.match(indexSrc, /GoldenDayGate/);
+  assert.match(indexSrc, /golden\.json|GoldenDayGate\(\{ dir: dataDir \}\)/);
   const cardSrcGolden = await readFile(path.resolve("src/client/card.ts"), "utf8");
   assert.match(cardSrcGolden, /Golden:/);
   assert.match(cardSrcGolden, /@halfandhalfart/);
@@ -2231,6 +2352,98 @@ console.log("community features ok");
   assert.ok(rareMatch && rareMatch.type === "matched");
   assert.equal(rareMatch.golden, undefined);
   rare.stop();
+
+  const goldenDir = mkdtempSync(path.join(tmpdir(), "hh-golden-"));
+  let goldenNow = Date.UTC(2026, 11, 23, 6, 0, 0);
+  const firstGate = new GoldenDayGate({ dir: goldenDir, now: () => goldenNow, rand: () => 0 });
+  await firstGate.load();
+  const daily = new Hub(40, 250, undefined, { now: () => goldenNow }, { oneIn: 500, daily: firstGate });
+  const dailyA = new Fake();
+  const dailyB = new Fake();
+  const dailyC = new Fake();
+  const dailyD = new Fake();
+  const dailyAId = daily.connect(dailyA, "US");
+  const dailyBId = daily.connect(dailyB, "JP");
+  daily.handle(dailyAId, { type: "queue" });
+  daily.handle(dailyBId, { type: "queue" });
+  const dailyFirst = last(dailyA, "matched");
+  assert.ok(dailyFirst && dailyFirst.type === "matched" && dailyFirst.golden === true);
+  daily.handle(dailyAId, { type: "done" });
+  daily.handle(dailyBId, { type: "done" });
+  daily.handle(dailyAId, { type: "rematch" });
+  daily.handle(dailyBId, { type: "rematch" });
+  const dailyRematch = last(dailyA, "matched");
+  assert.ok(dailyRematch && dailyRematch.type === "matched");
+  assert.equal(dailyRematch.golden, undefined);
+  const dailyCId = daily.connect(dailyC, "FR");
+  const dailyDId = daily.connect(dailyD, "DE");
+  daily.handle(dailyCId, { type: "queue" });
+  daily.handle(dailyDId, { type: "queue" });
+  const dailySecond = last(dailyC, "matched");
+  assert.ok(dailySecond && dailySecond.type === "matched");
+  assert.equal(dailySecond.golden, undefined);
+  daily.stop();
+  await firstGate.flush();
+
+  const restartedGate = new GoldenDayGate({ dir: goldenDir, now: () => goldenNow, rand: () => 0 });
+  await restartedGate.load();
+  assert.equal(restartedGate.snapshot()?.awardedAt, goldenNow);
+  const restarted = new Hub(40, 250, undefined, { now: () => goldenNow }, { oneIn: 500, daily: restartedGate });
+  const restartA = new Fake();
+  const restartB = new Fake();
+  const restartAId = restarted.connect(restartA, "US");
+  const restartBId = restarted.connect(restartB, "KR");
+  restarted.handle(restartAId, { type: "queue" });
+  restarted.handle(restartBId, { type: "queue" });
+  const restartMatch = last(restartA, "matched");
+  assert.ok(restartMatch && restartMatch.type === "matched");
+  assert.equal(restartMatch.golden, undefined);
+  restarted.stop();
+
+  goldenNow = utcDayBounds(goldenNow).end + 60_000;
+  const nextGate = new GoldenDayGate({ dir: goldenDir, now: () => goldenNow, rand: () => 0 });
+  await nextGate.load();
+  const nextDay = new Hub(40, 250, undefined, { now: () => goldenNow }, { oneIn: 500, daily: nextGate });
+  const nextA = new Fake();
+  const nextB = new Fake();
+  const nextAId = nextDay.connect(nextA, "US");
+  const nextBId = nextDay.connect(nextB, "IN");
+  nextDay.handle(nextAId, { type: "queue" });
+  nextDay.handle(nextBId, { type: "queue" });
+  const nextMatch = last(nextA, "matched");
+  assert.ok(nextMatch && nextMatch.type === "matched" && nextMatch.golden === true);
+  nextDay.stop();
+
+  const waitDir = mkdtempSync(path.join(tmpdir(), "hh-golden-wait-"));
+  const waitNow = Date.UTC(2026, 11, 23, 6, 0, 0);
+  const waitGate = new GoldenDayGate({ dir: waitDir, now: () => waitNow, rand: () => 0.9 });
+  await waitGate.load();
+  const waiting = new Hub(40, 250, undefined, { now: () => waitNow }, { oneIn: 500, daily: waitGate });
+  const waitA = new Fake();
+  const waitB = new Fake();
+  const waitAId = waiting.connect(waitA, "US");
+  const waitBId = waiting.connect(waitB, "BR");
+  waiting.handle(waitAId, { type: "queue" });
+  waiting.handle(waitBId, { type: "queue" });
+  const waitMatch = last(waitA, "matched");
+  assert.ok(waitMatch && waitMatch.type === "matched");
+  assert.equal(waitMatch.golden, undefined);
+  waiting.stop();
+
+  const legacyDir = mkdtempSync(path.join(tmpdir(), "hh-golden-legacy-"));
+  const legacyAwardedAt = Date.UTC(2026, 11, 23, 20, 0, 0);
+  await writeFile(
+    path.join(legacyDir, "golden.json"),
+    JSON.stringify({ day: "2026-12-24", targetAt: Date.UTC(2026, 11, 23, 19, 0, 0), awardedAt: legacyAwardedAt }),
+  );
+  const legacyNow = Date.UTC(2026, 11, 23, 21, 0, 0);
+  const legacyGate = new GoldenDayGate({ dir: legacyDir, now: () => legacyNow, rand: () => 0 });
+  await legacyGate.load();
+  assert.equal(legacyGate.snapshot()?.awardedAt, legacyAwardedAt);
+  assert.equal(legacyGate.claim(legacyNow), false);
+  rmSync(goldenDir, { recursive: true, force: true });
+  rmSync(waitDir, { recursive: true, force: true });
+  rmSync(legacyDir, { recursive: true, force: true });
   console.log("golden rounds ok");
 }
 
