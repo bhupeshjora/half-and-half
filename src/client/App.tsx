@@ -52,7 +52,14 @@ function GameApp() {
     );
   }
   if (game.phase.name === "invite") {
-    return <InviteScreen code={game.phase.code} onCancel={game.goHome} onHome={game.goHome} />;
+    return (
+      <InviteScreen
+        code={game.phase.code}
+        secretSanta={game.phase.secretSanta === true}
+        onCancel={game.goHome}
+        onHome={game.goHome}
+      />
+    );
   }
   if (game.phase.name === "lost") {
     return <LostScreen onHome={game.goHome} />;
