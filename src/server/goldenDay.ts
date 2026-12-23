@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { nepalDayBounds, pickGoldenTargetAt } from "../shared/golden.js";
+import { pickGoldenTargetAt, utcDayBounds } from "../shared/golden.js";
 
 export type GoldenDayState = {
   day: string;
@@ -22,7 +22,7 @@ function isState(value: unknown): value is GoldenDayState {
 }
 
 /**
- * Site-wide golden ticket for one Nepal calendar day.
+ * Site-wide golden ticket for one UTC calendar day.
  * The chosen target and the award are written to `golden.json` on DATA_DIR so a
  * restart cannot hand out a second golden round in the same window.
  */
@@ -65,7 +65,7 @@ export class GoldenDayGate {
 
   /**
    * Claim today's golden ticket for this match.
-   * Returns true at most once per Nepal calendar day.
+   * Returns true at most once per UTC calendar day.
    */
   claim(now: number = this.now()): boolean {
     this.ensureWindow(now);
@@ -83,15 +83,21 @@ export class GoldenDayGate {
   }
 
   private ensureWindow(now: number): void {
-    const { day, start, end } = nepalDayBounds(now);
+    const { day, start, end } = utcDayBounds(now);
     const current = this.state;
-    if (
-      current &&
-      current.day === day &&
-      current.targetAt >= start &&
-      current.targetAt < end
-    ) {
-      return;
+    if (current) {
+      const awardedInWindow =
+        current.awardedAt != null && current.awardedAt >= start && current.awardedAt < end;
+      const targetInWindow = current.targetAt >= start && current.targetAt < end;
+      // Keep a saved ticket when its timestamps still fall in this UTC day, even
+      // if an older file used a different calendar label for `day`.
+      if (awardedInWindow || (current.awardedAt == null && targetInWindow)) {
+        if (current.day !== day) {
+          current.day = day;
+          this.persistSync();
+        }
+        return;
+      }
     }
     this.state = {
       day,

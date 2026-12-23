@@ -3,18 +3,17 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import path from "node:path";
 import type { Express } from "express";
+import { utcDayKey } from "../shared/battle.js";
 import { countryName, flagEmoji, normalizeCountry } from "../shared/countries.js";
 import { SITE_HEAD } from "./head.js";
 import { htmlForClient } from "./assets.js";
 import { sendEncoded, sendPacked, TimedPacked } from "./static.js";
 
-/** Nepal has no daylight saving, so Asia/Kathmandu is a fixed UTC+5:45 offset. */
-const NEPAL_OFFSET_MS = (5 * 60 + 45) * 60 * 1000;
 const RETAIN_DAYS = 14;
 export const MAX_DAILY_VISITORS = 500_000;
 /** ISO alpha-2 set is about 250. The cap only stops a bad snapshot from growing without bound. */
 const MAX_COUNTRIES = 300;
-const TIMEZONE = "Asia/Kathmandu (UTC+5:45)";
+const TIMEZONE = "UTC";
 const NOTE = "Daily counters are saved on this server and can be carried across a deploy. New visits keep counting on top.";
 
 export type RoundKind = "human" | "bot";
@@ -103,11 +102,9 @@ export function deviceKind(userAgent: string): "mobile" | "desktop" {
   return /Android|iPhone|iPad|iPod|Mobile|IEMobile|Opera Mini|BlackBerry/i.test(userAgent) ? "mobile" : "desktop";
 }
 
-export function nepalDateKey(now: number): string {
-  const shifted = new Date(now + NEPAL_OFFSET_MS);
-  const month = String(shifted.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(shifted.getUTCDate()).padStart(2, "0");
-  return `${shifted.getUTCFullYear()}-${month}-${day}`;
+/** UTC calendar date, `YYYY-MM-DD`. Saved stats files keep using this same key shape. */
+export function utcDateKey(now: number): string {
+  return utcDayKey(now);
 }
 
 function addCalendarDays(key: string, delta: number): string {
@@ -346,7 +343,7 @@ export class Stats {
   }
 
   snapshot(online: number, at = Date.now()): StatsSnapshot {
-    const todayKey = nepalDateKey(at);
+    const todayKey = utcDateKey(at);
     this.prune(todayKey);
     const today = this.days.get(todayKey);
     const days = [...this.days.keys()]
@@ -383,7 +380,7 @@ export class Stats {
 
   /** True only the first time this visitor is seen today. The hash is kept; the IP is not. */
   private remember(day: Day, at: number, req: IncomingMessage): boolean {
-    const hash = visitorHash(nepalDateKey(at), clientAddress(req), headerValue(req.headers["user-agent"]));
+    const hash = visitorHash(utcDateKey(at), clientAddress(req), headerValue(req.headers["user-agent"]));
     if (day.visitors.has(hash)) return false;
     if (day.visitors.size >= this.maxVisitors) return false;
     day.visitors.add(hash);
@@ -391,7 +388,7 @@ export class Stats {
   }
 
   private bucket(at: number): Day {
-    const key = nepalDateKey(at);
+    const key = utcDateKey(at);
     const existing = this.days.get(key);
     if (existing) return existing;
     const created = emptyDay();
