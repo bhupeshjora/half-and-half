@@ -9,7 +9,7 @@ export type ChatLine = { id: string; role: "left" | "right"; text: string };
 
 export type Phase =
   | { name: "landing" }
-  | { name: "invite"; code: string }
+  | { name: "invite"; code: string; secretSanta?: boolean }
   | {
       name: "draw";
       match: MatchedMessage;
@@ -132,7 +132,7 @@ export function useGame() {
         }
         if (message.type === "invite") {
           setNotice(null);
-          setPhase({ name: "invite", code: message.code });
+          setPhase({ name: "invite", code: message.code, secretSanta: message.secretSanta === true });
           return;
         }
         if (message.type === "room_error") {
@@ -264,9 +264,9 @@ export function useGame() {
     send({ type: "queue", clientId: clientId(), blocks: readBlocks() });
   }, [send]);
 
-  const hostFriend = useCallback(() => {
+  const hostFriend = useCallback((secretSanta = false) => {
     setNotice(null);
-    send({ type: "host" });
+    send(secretSanta ? { type: "host", secretSanta: true } : { type: "host" });
   }, [send]);
 
   const joinFriend = useCallback((code: string) => {

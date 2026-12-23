@@ -232,3 +232,50 @@ html.keyboard :focus-visible {
     transform: none;
   }
 }
+
+.xmas-snow {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.xmas-flake {
+  position: absolute;
+  top: -10px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.92);
+  box-shadow: 0 0 0 1px rgba(26, 18, 11, 0.16);
+  animation-name: xmas-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes xmas-fall {
+  to {
+    transform: translate3d(var(--drift, 12px), 110vh, 0);
+  }
+}
+
+.santa-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1.5px solid #1f9d55;
+  background: #e7f6ec;
+  color: #146c38;
+  border-radius: 999px;
+  padding: 0.15rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-flake {
+    animation: none;
+    top: var(--still-top, 20%);
+  }
+}

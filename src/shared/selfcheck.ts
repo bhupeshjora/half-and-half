@@ -65,6 +65,12 @@ import {
   isGoldenPrompt,
   rollGolden,
 } from "./golden.js";
+import {
+  CHRISTMAS_ENDS_AT,
+  SECRET_SANTA_PROMPTS,
+  christmasOpen,
+  isSecretSantaPrompt,
+} from "./christmas.js";
 import { cleanComment } from "./comment.js";
 import { floodFillRGBA } from "./fill.js";
 import { COMMENT_LIMIT, HALF_ASPECT, MAX_FILLS, REACTIONS, ROUND_MS, type Role, type ServerMessage, type Stroke } from "./types.js";
@@ -2222,4 +2228,129 @@ console.log("community features ok");
   assert.equal(rareMatch.golden, undefined);
   rare.stop();
   console.log("golden rounds ok");
+}
+
+{
+  assert.equal(CHRISTMAS_ENDS_AT, Date.UTC(2026, 11, 27, 0, 0, 0));
+  assert.equal(christmasOpen(Date.UTC(2026, 11, 23, 12, 0, 0)), true);
+  assert.equal(christmasOpen(Date.UTC(2026, 11, 26, 23, 59, 59, 999)), true);
+  assert.equal(christmasOpen(Date.UTC(2026, 11, 27, 0, 0, 0)), false);
+  assert.equal(christmasOpen(Date.UTC(2027, 0, 1)), false);
+  assert.equal(new Set(SECRET_SANTA_PROMPTS).size, SECRET_SANTA_PROMPTS.length);
+  for (const prompt of SECRET_SANTA_PROMPTS) {
+    const words = prompt.trim().split(/\s+/).length;
+    assert.ok(words >= 2 && words <= 5, `secret santa prompt length ${words}: ${prompt}`);
+    assert.equal((MATCH_PROMPTS as readonly string[]).includes(prompt), false, `secret santa prompt leaked into match bank: ${prompt}`);
+    assert.equal(isSecretSantaPrompt(prompt), true);
+  }
+
+  const screensSrc = await readFile(path.resolve("src/client/screens.tsx"), "utf8");
+  const drawStart = screensSrc.indexOf("export function DrawScreen");
+  const revealStart = screensSrc.indexOf("export function RevealScreen");
+  assert.ok(drawStart > 0 && revealStart > drawStart);
+  assert.equal(screensSrc.slice(drawStart, revealStart).includes("ChristmasSnow"), false);
+  assert.match(screensSrc, /data-testid="christmas-snow"|ChristmasSnow/);
+  assert.match(screensSrc, /Create Secret Santa room/);
+  const cardSrc = await readFile(path.resolve("src/client/card.ts"), "utf8");
+  assert.match(cardSrc, /Secret Santa:/);
+  assert.match(cardSrc, /CONTRACT_FOOTER/);
+  assert.match(cardSrc, /paintSantaWrap/);
+  const clientClock = await readFile(path.resolve("src/client/christmas.ts"), "utf8");
+  assert.match(clientClock, /christmasOpen\(christmasNow\(\)\)/);
+  assert.match(clientClock, /Date\.now\(\)/);
+  const landingHtmlNow = await readFile(path.resolve("index.html"), "utf8");
+  assert.equal(landingHtmlNow.includes("christmasOpen"), false);
+
+  const during = Date.UTC(2026, 11, 23, 15, 0, 0);
+  const after = Date.UTC(2026, 11, 27, 0, 0, 0);
+
+  const santaHub = new Hub(40, 250, undefined, { now: () => during }, { oneIn: 1 });
+  const santaHostSock = new Fake();
+  const santaGuestSock = new Fake();
+  const santaHostId = santaHub.connect(santaHostSock, "US");
+  const santaGuestId = santaHub.connect(santaGuestSock, "JP");
+  santaHub.handle(santaHostId, { type: "host", secretSanta: true });
+  const santaInvite = last(santaHostSock, "invite");
+  assert.ok(santaInvite && santaInvite.type === "invite" && santaInvite.secretSanta === true);
+  santaHub.handle(santaGuestId, { type: "join", code: santaInvite.code });
+  const santaHostMatch = last(santaHostSock, "matched");
+  const santaGuestMatch = last(santaGuestSock, "matched");
+  assert.ok(santaHostMatch && santaHostMatch.type === "matched" && santaHostMatch.secretSanta === true);
+  assert.ok(santaGuestMatch && santaGuestMatch.type === "matched" && santaGuestMatch.secretSanta === true);
+  assert.equal(santaHostMatch.golden, undefined);
+  assert.equal(santaHostMatch.prompt, santaGuestMatch.prompt);
+  assert.equal(isSecretSantaPrompt(santaHostMatch.prompt), true);
+  assert.notEqual(santaHostMatch.role, santaGuestMatch.role);
+  santaHub.handle(santaHostId, { type: "done" });
+  santaHub.handle(santaGuestId, { type: "done" });
+  const santaReveal = last(santaHostSock, "reveal");
+  assert.ok(santaReveal && santaReveal.type === "reveal" && santaReveal.secretSanta === true && santaReveal.chat === true);
+  santaHub.handle(santaHostId, { type: "rematch" });
+  santaHub.handle(santaGuestId, { type: "rematch" });
+  const santaRematch = last(santaHostSock, "matched");
+  assert.ok(santaRematch && santaRematch.type === "matched" && santaRematch.secretSanta === true);
+  assert.equal(isSecretSantaPrompt(santaRematch.prompt), true);
+  santaHub.stop();
+
+  const plainHub = new Hub(40, 250, undefined, { now: () => during });
+  const plainHostSock = new Fake();
+  const plainGuestSock = new Fake();
+  const plainHostId = plainHub.connect(plainHostSock, "US");
+  const plainGuestId = plainHub.connect(plainGuestSock, "DE");
+  plainHub.handle(plainHostId, { type: "host" });
+  const plainInvite = last(plainHostSock, "invite");
+  assert.ok(plainInvite && plainInvite.type === "invite");
+  assert.equal(plainInvite.secretSanta, undefined);
+  plainHub.handle(plainGuestId, { type: "join", code: plainInvite.code });
+  const plainMatch = last(plainHostSock, "matched");
+  assert.ok(plainMatch && plainMatch.type === "matched");
+  assert.equal(plainMatch.secretSanta, undefined);
+  assert.equal(isSecretSantaPrompt(plainMatch.prompt), false);
+  plainHub.stop();
+
+  const strangerHub = new Hub(40, 250, undefined, { now: () => during });
+  const strangerA = new Fake();
+  const strangerB = new Fake();
+  const strangerAId = strangerHub.connect(strangerA, "US");
+  const strangerBId = strangerHub.connect(strangerB, "FR");
+  strangerHub.handle(strangerAId, { type: "queue", secretSanta: true });
+  strangerHub.handle(strangerBId, { type: "queue", secretSanta: true });
+  const strangerMatch = last(strangerA, "matched");
+  assert.ok(strangerMatch && strangerMatch.type === "matched");
+  assert.equal(strangerMatch.secretSanta, undefined);
+  assert.equal(isSecretSantaPrompt(strangerMatch.prompt), false);
+  strangerHub.stop();
+
+  const closedHub = new Hub(40, 250, undefined, { now: () => after });
+  const closedHostSock = new Fake();
+  const closedGuestSock = new Fake();
+  const closedHostId = closedHub.connect(closedHostSock, "US");
+  const closedGuestId = closedHub.connect(closedGuestSock, "JP");
+  closedHub.handle(closedHostId, { type: "host", secretSanta: true });
+  const closedInvite = last(closedHostSock, "invite");
+  assert.ok(closedInvite && closedInvite.type === "invite");
+  assert.equal(closedInvite.secretSanta, undefined);
+  closedHub.handle(closedGuestId, { type: "join", code: closedInvite.code });
+  const closedMatch = last(closedHostSock, "matched");
+  assert.ok(closedMatch && closedMatch.type === "matched");
+  assert.equal(closedMatch.secretSanta, undefined);
+  assert.equal(isSecretSantaPrompt(closedMatch.prompt), false);
+  closedHub.stop();
+
+  let clock = during;
+  const crossing = new Hub(40, 250, undefined, { now: () => clock });
+  const crossHostSock = new Fake();
+  const crossGuestSock = new Fake();
+  const crossHostId = crossing.connect(crossHostSock, "US");
+  const crossGuestId = crossing.connect(crossGuestSock, "GB");
+  crossing.handle(crossHostId, { type: "host", secretSanta: true });
+  const crossInvite = last(crossHostSock, "invite");
+  assert.ok(crossInvite && crossInvite.type === "invite" && crossInvite.secretSanta === true);
+  clock = after;
+  crossing.handle(crossGuestId, { type: "join", code: crossInvite.code });
+  const crossMatch = last(crossHostSock, "matched");
+  assert.ok(crossMatch && crossMatch.type === "matched");
+  assert.equal(crossMatch.secretSanta, undefined);
+  crossing.stop();
+  console.log("christmas and secret santa ok");
 }
