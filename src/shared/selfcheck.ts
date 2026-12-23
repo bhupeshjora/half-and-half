@@ -27,6 +27,7 @@ import { formatCount } from "./format.js";
 import { Hub, type Socket } from "../server/hub.js";
 import { LEADERBOARD_CACHE_MS, cachedLeaderboard, clearLeaderboardCache, leaderboardLists, rankDrawings } from "../server/leaderboard.js";
 import { MAX_DAILY_VISITORS, STATS_CACHE_MS, Stats, attachStats, clearStatsResponseCache, clientAddress, deviceKind, isHtmlVisit, nepalDateKey, visitorCountry, visitorHash } from "../server/stats.js";
+import { AccountStore, attachAccounts } from "../server/accounts.js";
 import { decodeStrokes, packStrokes } from "./wire.js";
 import { BID_INCREMENT_USD, SPONSOR_SLOTS, SponsorBoard, attachSponsors, cleanUrl } from "../server/sponsors.js";
 import { ADMIN_HTML, SPONSOR_HTML } from "../server/sponsorPages.js";
@@ -2222,4 +2223,112 @@ console.log("community features ok");
   assert.equal(rareMatch.golden, undefined);
   rare.stop();
   console.log("golden rounds ok");
+}
+
+{
+  const dir = mkdtempSync(path.join(tmpdir(), "hh-accounts-"));
+  const store = new AccountStore(dir);
+  await store.load();
+  const today = "2026-12-23";
+  const password = "correct-horse";
+  const created = await store.signup(
+    "Painter@Example.com",
+    password,
+    { clientId: "client-aaaa", roundsPlayed: 4, streak: { count: 3, lastDay: "2026-12-22" } },
+    today,
+  );
+  assert.equal(created.ok, true);
+  if (!created.ok) throw new Error("signup failed");
+  assert.equal(created.email, "painter@example.com");
+  assert.equal(created.progress.roundsPlayed, 4);
+  assert.equal(created.progress.visibleStreak, 3);
+  assert.equal(store.savedHasPlainPassword(password), false);
+  await store.flush();
+  const saved = await readFile(path.join(dir, "accounts.json"), "utf8");
+  assert.equal(saved.includes(password), false);
+  assert.equal(saved.includes("painter@example.com"), true);
+  assert.match(saved, /scrypt\$/);
+  assert.equal(saved.includes("203.0.113"), false);
+
+  const again = await store.login(
+    "painter@example.com",
+    password,
+    { clientId: "client-aaaa", roundsPlayed: 4, streak: { count: 3, lastDay: "2026-12-22" } },
+    today,
+  );
+  assert.equal(again.ok, true);
+  if (!again.ok) throw new Error("login failed");
+  assert.equal(again.progress.roundsPlayed, 4);
+
+  const round = store.recordRound(again.token, today, "client-aaaa", Date.now());
+  assert.equal(round.ok, true);
+  if (!round.ok) throw new Error("round failed");
+  assert.equal(round.progress.roundsPlayed, 5);
+  assert.equal(round.progress.visibleStreak, 4);
+  await store.flush();
+
+  const reloaded = new AccountStore(dir);
+  await reloaded.load();
+  const me = reloaded.me(again.token, today);
+  assert.ok(me);
+  assert.equal(me?.progress.roundsPlayed, 5);
+  assert.equal(me?.progress.visibleStreak, 4);
+  const later = await reloaded.login(
+    "painter@example.com",
+    password,
+    { clientId: "client-aaaa", roundsPlayed: 5, streak: { count: 4, lastDay: today } },
+    today,
+  );
+  assert.equal(later.ok, true);
+  if (!later.ok) throw new Error("second login failed");
+  assert.equal(later.progress.roundsPlayed, 5);
+
+  const bad = await reloaded.login("painter@example.com", "wrong-password", null, today);
+  assert.equal(bad.ok, false);
+
+  const app = express();
+  attachAccounts(app, reloaded);
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}`;
+  const guest = await fetch(`${base}/api/account/me`);
+  assert.equal(guest.status, 200);
+  assert.deepEqual(await guest.json(), { signedIn: false });
+  const signupRes = await fetch(`${base}/api/account/signup`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({
+      email: "other@example.com",
+      password: "another-secret",
+      today,
+      clientId: "client-bbbb",
+      roundsPlayed: 2,
+      streak: { count: 2, lastDay: today },
+    }),
+  });
+  assert.equal(signupRes.status, 200);
+  const cookie = signupRes.headers.get("set-cookie") ?? "";
+  assert.match(cookie, /hh_session=/);
+  assert.match(cookie, /HttpOnly/);
+  const signed = await fetch(`${base}/api/account/me?today=${today}`, { headers: { cookie: cookie.split(";")[0] ?? "" } });
+  const signedBody = (await signed.json()) as { signedIn: boolean; email?: string; progress?: { roundsPlayed: number } };
+  assert.equal(signedBody.signedIn, true);
+  assert.equal(signedBody.email, "other@example.com");
+  assert.equal(signedBody.progress?.roundsPlayed, 2);
+  const listed = JSON.stringify(signedBody);
+  assert.equal(listed.includes("correct-horse"), false);
+  let limited = false;
+  for (let i = 0; i < 12; i += 1) {
+    const attempt = await fetch(`${base}/api/account/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ email: "other@example.com", password: "nope-nope", today }),
+    });
+    if (attempt.status === 429) limited = true;
+  }
+  assert.equal(limited, true);
+  await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  rmSync(dir, { recursive: true, force: true });
+  console.log("accounts ok");
 }

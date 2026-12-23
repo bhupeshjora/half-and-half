@@ -4,6 +4,8 @@ import { formatCount } from "../shared/format";
 import { BRUSH_SIZES, COMMENT_LIMIT, HALF_ASPECT, INK_COLORS, REACTIONS, type Stroke } from "../shared/types";
 import { GOLDEN_REWARD_COPY } from "../shared/golden";
 import { CARD_H, CARD_W, FRAME_H, FRAME_W, cardDataUrl, cardFile, downloadCard, paintFrame, xIntent, type CardData } from "./card";
+import { AccountEntry } from "./AccountPanel";
+import { useAccount } from "./account";
 import { BattleStrip, ReportButton, StreakMark, StreakNote } from "./extras";
 import { clientId } from "./id";
 import { recordRound, readStreak } from "./streakStore";
@@ -174,22 +176,21 @@ function ScreenHeader({
   onHome,
   country,
   online = null,
-  streak = 0,
   className = "",
 }: {
   onHome?: () => void;
   country?: string;
   online?: number | null;
-  streak?: number;
   className?: string;
 }) {
   const phone = usePhone();
+  const account = useAccount();
   const presence = country !== undefined;
   return (
     <div className={`flex w-full shrink-0 items-center justify-between gap-2 border-b border-ink/10 pb-2 sm:border-0 sm:pb-0 ${className}`}>
       <div className="flex min-w-0 items-center gap-1.5">
         <Logo onHome={onHome} />
-        <StreakMark count={streak} compact />
+        {presence ? <StreakMark count={account.signedIn ? account.streak : readStreak()} compact /> : null}
       </div>
       <div className="flex shrink-0 items-center gap-px min-[360px]:gap-1 max-[359px]:[&_button>svg:last-child]:hidden">
         {presence ? (
@@ -203,6 +204,7 @@ function ScreenHeader({
         ) : null}
         {presence ? <OnlineDot count={online} /> : null}
         <PromptLangChip caret={phone} />
+        <AccountEntry />
         <XHeaderLink className="max-sm:hidden" />
       </div>
     </div>
@@ -240,7 +242,7 @@ export function Landing({
         data-testid="landing-header"
         className="relative z-30 mx-auto w-full max-w-lg shrink-0 px-2 pt-[max(12px,env(safe-area-inset-top))] sm:px-0"
       >
-        <ScreenHeader country={country} online={online} onHome={onHome} streak={readStreak()} />
+        <ScreenHeader country={country} online={online} onHome={onHome} />
       </header>
       <div className="mx-auto w-full max-w-lg shrink-0">
         <BattleStrip />
@@ -992,6 +994,9 @@ export function RevealScreen({
   send: (message: ClientMessage) => void;
   subscribe: (fn: (message: ServerMessage) => void) => () => void;
 }) {
+  const account = useAccount();
+  const accountRef = useRef(account);
+  accountRef.current = account;
   const [streak, setStreak] = useState(0);
   const [streakNote, setStreakNote] = useState("");
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1005,6 +1010,15 @@ export function RevealScreen({
     setStreak(result.count);
     if (result.milestone) {
       setStreakNote(`${result.milestone}-day streak. Draw every day, build your streak and keep the flame alive.`);
+    }
+    if (accountRef.current.signedIn) {
+      void accountRef.current.syncRound().then((synced) => {
+        if (!synced) return;
+        setStreak(synced.count);
+        if (synced.milestone && synced.milestone !== result.milestone) {
+          setStreakNote(`${synced.milestone}-day streak. Draw every day, build your streak and keep the flame alive.`);
+        }
+      });
     }
     const id = reveal.roomId;
     if (!id) return;

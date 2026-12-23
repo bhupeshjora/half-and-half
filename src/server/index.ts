@@ -14,6 +14,7 @@ import { attachStats, clearStatsResponseCache, isHtmlVisit, Stats, visitorCountr
 import { Community } from "./community.js";
 import { attachCommunity, clearCommunityResponseCache } from "./hall.js";
 import { attachVoice, turnConfigured } from "./turn.js";
+import { AccountStore, attachAccounts } from "./accounts.js";
 
 const port = Number(process.env.PORT) || 3000;
 const matchTimeoutMs = Number(process.env.MATCH_TIMEOUT_MS) || MATCH_TIMEOUT_MS;
@@ -38,6 +39,10 @@ stats.startAutosave();
 const community = new Community(dataDir);
 await community.load();
 community.startAutosave();
+const accounts = new AccountStore(dataDir);
+await accounts.load();
+accounts.startAutosave();
+attachAccounts(app, accounts);
 const hub = new Hub(
   matchTimeoutMs,
   roundMs,
@@ -117,6 +122,7 @@ async function shutdown(): Promise<void> {
     await stats.flush();
     await community.flush();
     await sponsors.flushed();
+    await accounts.flush();
   } finally {
     process.exit(0);
   }

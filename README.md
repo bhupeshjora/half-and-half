@@ -4,7 +4,7 @@ Two strangers. One drawing. 20 seconds.
 
 You draw the left or right half. A stranger draws the other. Neither of you can see across the seam until the timer ends, the halves stitch together, and you get a card worth posting.
 
-No signup. If nobody else is waiting, a ghost artist takes the empty half so the game is still fun with one person online.
+No signup is required. If nobody else is waiting, a ghost artist takes the empty half so the game is still fun with one person online. Optional email-and-password accounts can save a player's streak and rounds.
 
 ## Local
 
@@ -34,6 +34,7 @@ The server listens on `PORT` (default `3000`) and serves the built site and the 
 | `ROUND_MS` | `20000` | Drawing time |
 | `GOLDEN_ROUND_ONE_IN` | `500` | One golden match in this many matches. `1` forces every match golden. `0` turns golden rounds off. The server rolls this; a client cannot mark its own round golden. |
 | `ASSET_BASE_URL` | unset | Optional CDN origin for static files, for example `https://cdn.halfandhalf.art`. Leave unset for same-origin `/assets`, `/flags`, and icons. API calls and `/ws` always stay on the page host. |
+| `DATA_DIR` | `/tmp/halfandhalf-data` | Directory for `stats.json`, `community.json`, sponsor data, and optional account records in `accounts.json`. Point this at a persistent disk if those files must survive a redeploy. |
 
 ### Static files on a CDN subdomain
 
