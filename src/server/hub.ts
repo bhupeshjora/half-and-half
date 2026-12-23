@@ -2,7 +2,8 @@ import { normalizeCountry, randomCountry } from "../shared/countries.js";
 import { cleanComment } from "../shared/comment.js";
 import { botStrokes, hashSeed } from "../shared/doodles.js";
 import { christmasOpen, pickSecretSantaPrompt } from "../shared/christmas.js";
-import { pickGoldenPrompt, rollGolden } from "../shared/golden.js";
+import { goldenRoundsDisabled, goldenRoundsForced, pickGoldenPrompt } from "../shared/golden.js";
+import type { GoldenDayGate } from "./goldenDay.js";
 import { emptyRecent, pickGhostPrompt, pickMatchPrompt, rememberPrompt, type RecentPrompts } from "../shared/prompts.js";
 import {
   COMMENT_LIMIT,
@@ -124,9 +125,14 @@ export class Hub {
       now?: () => number;
     },
     private readonly golden?: {
-      /** 0 disables golden rounds. 1 forces every match golden. Default 0 so tests stay ordinary unless they opt in. */
+      /**
+       * 0 disables golden rounds. 1 forces every eligible match golden.
+       * Any other value uses the site-wide daily gate. Default 0 so tests stay
+       * ordinary unless they opt in.
+       */
       oneIn?: number;
       rand?: () => number;
+      daily?: GoldenDayGate;
     },
   ) {}
 
@@ -600,7 +606,10 @@ export class Hub {
 
   /** The server alone decides. Client messages cannot mark a round golden. */
   private rollGoldenRound(): boolean {
-    return rollGolden(this.golden?.rand ?? Math.random, this.golden?.oneIn ?? 0);
+    const oneIn = this.golden?.oneIn ?? 0;
+    if (goldenRoundsDisabled(oneIn)) return false;
+    if (goldenRoundsForced(oneIn)) return true;
+    return this.golden?.daily?.claim(this.now()) ?? false;
   }
 
   private openRoom(prompt: string, left: Side, right: Side, golden: boolean, secretSanta: boolean): void {

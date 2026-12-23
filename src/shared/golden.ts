@@ -1,7 +1,18 @@
 import { Artist } from "./artist.js";
 import { pickUnseen, type RecentPrompts } from "./prompts.js";
 
-/** Default rarity: one golden match in this many matches. Override with GOLDEN_ROUND_ONE_IN. */
+/**
+ * Nepal has no daylight saving, so Asia/Kathmandu is a fixed UTC+5:45 offset.
+ * Golden rounds use the same Nepal calendar day as the rest of the site.
+ */
+export const NEPAL_OFFSET_MS = (5 * 60 + 45) * 60 * 1000;
+export const GOLDEN_DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * `GOLDEN_ROUND_ONE_IN=0` turns golden rounds off.
+ * `GOLDEN_ROUND_ONE_IN=1` forces every eligible match golden, for local checks.
+ * Any other value, including unset, uses one site-wide golden round per Nepal day.
+ */
 export const GOLDEN_ROUND_ONE_IN = 500;
 
 export const GOLDEN_REWARD_COPY =
@@ -670,8 +681,10 @@ export const GOLDEN_RECIPES: Record<string, (a: Artist) => void> = {
 };
 
 /**
- * Read the golden rarity. Missing or invalid values keep the default.
- * 0 disables golden rounds. 1 forces every match golden.
+ * Read the golden-round switch. Missing or invalid values keep daily mode.
+ * 0 disables golden rounds. 1 forces every eligible match golden.
+ * Values above 1 no longer roll a per-match chance; the server awards at most
+ * one golden round per Nepal calendar day.
  */
 export function goldenRoundOneIn(raw: string | undefined = process.env.GOLDEN_ROUND_ONE_IN): number {
   if (raw == null || raw.trim() === "") return GOLDEN_ROUND_ONE_IN;
@@ -680,7 +693,46 @@ export function goldenRoundOneIn(raw: string | undefined = process.env.GOLDEN_RO
   return Math.floor(n);
 }
 
-/** Server-side roll. Clients never supply this. */
+export function goldenRoundsDisabled(oneIn: number): boolean {
+  return oneIn <= 0;
+}
+
+export function goldenRoundsForced(oneIn: number): boolean {
+  return oneIn === 1;
+}
+
+/** Nepal calendar date, `YYYY-MM-DD`. */
+export function nepalDateKey(now: number): string {
+  const shifted = new Date(now + NEPAL_OFFSET_MS);
+  const month = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${shifted.getUTCFullYear()}-${month}-${day}`;
+}
+
+/** Inclusive start and exclusive end of the Nepal calendar day that contains `now`. */
+export function nepalDayBounds(now: number): { day: string; start: number; end: number } {
+  const day = nepalDateKey(now);
+  const [year, month, date] = day.split("-").map(Number);
+  const start = Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1) - NEPAL_OFFSET_MS;
+  return { day, start, end: start + GOLDEN_DAY_MS };
+}
+
+/**
+ * Pick the instant when today's golden ticket becomes claimable.
+ * The draw is uniform across the remaining Nepal day, so a boot or first
+ * match later in the day does not dump the ticket on whoever is online then
+ * just because an earlier random time already passed.
+ */
+export function pickGoldenTargetAt(now: number, rand: () => number): number {
+  const { start, end } = nepalDayBounds(now);
+  const from = Math.max(now, start);
+  const span = Math.max(1, end - from);
+  const unit = rand();
+  const clamped = Number.isFinite(unit) ? Math.min(Math.max(unit, 0), 0.999999999) : 0;
+  return Math.min(end - 1, from + Math.floor(clamped * span));
+}
+
+/** Kept for older tests. Daily mode does not use a per-match roll. */
 export function rollGolden(rand: () => number, oneIn: number): boolean {
   if (oneIn <= 0) return false;
   if (oneIn === 1) return true;

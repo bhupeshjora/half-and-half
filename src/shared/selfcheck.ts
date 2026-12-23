@@ -66,9 +66,14 @@ import {
   GOLDEN_RECIPES,
   GOLDEN_ROUND_ONE_IN,
   goldenRoundOneIn,
+  goldenRoundsDisabled,
+  goldenRoundsForced,
   isGoldenPrompt,
+  nepalDayBounds,
+  pickGoldenTargetAt,
   rollGolden,
 } from "./golden.js";
+import { GoldenDayGate } from "../server/goldenDay.js";
 import {
   CHRISTMAS_ENDS_AT,
   SECRET_SANTA_PROMPTS,
@@ -2129,10 +2134,23 @@ console.log("community features ok");
   assert.equal(goldenRoundOneIn("1"), 1);
   assert.equal(goldenRoundOneIn("0"), 0);
   assert.equal(goldenRoundOneIn("250"), 250);
+  assert.equal(goldenRoundsDisabled(0), true);
+  assert.equal(goldenRoundsForced(1), true);
+  assert.equal(goldenRoundsForced(500), false);
   assert.equal(rollGolden(() => 0, 500), true);
   assert.equal(rollGolden(() => 0.5, 500), false);
   assert.equal(rollGolden(() => 0, 0), false);
   assert.equal(rollGolden(() => 0.99, 1), true);
+  const nepalMorning = Date.UTC(2026, 11, 23, 6, 0, 0);
+  assert.equal(nepalDateKey(nepalMorning), "2026-12-23");
+  const nepalBounds = nepalDayBounds(nepalMorning);
+  assert.equal(nepalBounds.day, "2026-12-23");
+  assert.equal(nepalBounds.end - nepalBounds.start, 24 * 60 * 60 * 1000);
+  assert.equal(nepalDateKey(nepalBounds.start), "2026-12-23");
+  assert.equal(nepalDateKey(nepalBounds.end), "2026-12-24");
+  assert.equal(pickGoldenTargetAt(nepalMorning, () => 0), nepalMorning);
+  const lateTarget = pickGoldenTargetAt(nepalMorning, () => 0.999999999);
+  assert.ok(lateTarget >= nepalMorning && lateTarget < nepalBounds.end);
   assert.equal(new Set(GOLDEN_PROMPTS).size, GOLDEN_PROMPTS.length);
   for (const prompt of GOLDEN_PROMPTS) {
     const words = prompt.trim().split(/\s+/).length;
@@ -2150,6 +2168,8 @@ console.log("community features ok");
   const indexSrc = await readFile(path.resolve("src/server/index.ts"), "utf8");
   assert.match(indexSrc, /goldenRoundOneIn\(\)/);
   assert.match(indexSrc, /oneIn: goldenOneIn/);
+  assert.match(indexSrc, /GoldenDayGate/);
+  assert.match(indexSrc, /golden\.json|GoldenDayGate\(\{ dir: dataDir \}\)/);
   const cardSrcGolden = await readFile(path.resolve("src/client/card.ts"), "utf8");
   assert.match(cardSrcGolden, /Golden:/);
   assert.match(cardSrcGolden, /@halfandhalfart/);
@@ -2231,6 +2251,85 @@ console.log("community features ok");
   assert.ok(rareMatch && rareMatch.type === "matched");
   assert.equal(rareMatch.golden, undefined);
   rare.stop();
+
+  const goldenDir = mkdtempSync(path.join(tmpdir(), "hh-golden-"));
+  let goldenNow = Date.UTC(2026, 11, 23, 6, 0, 0);
+  const firstGate = new GoldenDayGate({ dir: goldenDir, now: () => goldenNow, rand: () => 0 });
+  await firstGate.load();
+  const daily = new Hub(40, 250, undefined, { now: () => goldenNow }, { oneIn: 500, daily: firstGate });
+  const dailyA = new Fake();
+  const dailyB = new Fake();
+  const dailyC = new Fake();
+  const dailyD = new Fake();
+  const dailyAId = daily.connect(dailyA, "US");
+  const dailyBId = daily.connect(dailyB, "JP");
+  daily.handle(dailyAId, { type: "queue" });
+  daily.handle(dailyBId, { type: "queue" });
+  const dailyFirst = last(dailyA, "matched");
+  assert.ok(dailyFirst && dailyFirst.type === "matched" && dailyFirst.golden === true);
+  daily.handle(dailyAId, { type: "done" });
+  daily.handle(dailyBId, { type: "done" });
+  daily.handle(dailyAId, { type: "rematch" });
+  daily.handle(dailyBId, { type: "rematch" });
+  const dailyRematch = last(dailyA, "matched");
+  assert.ok(dailyRematch && dailyRematch.type === "matched");
+  assert.equal(dailyRematch.golden, undefined);
+  const dailyCId = daily.connect(dailyC, "FR");
+  const dailyDId = daily.connect(dailyD, "DE");
+  daily.handle(dailyCId, { type: "queue" });
+  daily.handle(dailyDId, { type: "queue" });
+  const dailySecond = last(dailyC, "matched");
+  assert.ok(dailySecond && dailySecond.type === "matched");
+  assert.equal(dailySecond.golden, undefined);
+  daily.stop();
+  await firstGate.flush();
+
+  const restartedGate = new GoldenDayGate({ dir: goldenDir, now: () => goldenNow, rand: () => 0 });
+  await restartedGate.load();
+  assert.equal(restartedGate.snapshot()?.awardedAt, goldenNow);
+  const restarted = new Hub(40, 250, undefined, { now: () => goldenNow }, { oneIn: 500, daily: restartedGate });
+  const restartA = new Fake();
+  const restartB = new Fake();
+  const restartAId = restarted.connect(restartA, "US");
+  const restartBId = restarted.connect(restartB, "KR");
+  restarted.handle(restartAId, { type: "queue" });
+  restarted.handle(restartBId, { type: "queue" });
+  const restartMatch = last(restartA, "matched");
+  assert.ok(restartMatch && restartMatch.type === "matched");
+  assert.equal(restartMatch.golden, undefined);
+  restarted.stop();
+
+  goldenNow = nepalDayBounds(goldenNow).end + 60_000;
+  const nextGate = new GoldenDayGate({ dir: goldenDir, now: () => goldenNow, rand: () => 0 });
+  await nextGate.load();
+  const nextDay = new Hub(40, 250, undefined, { now: () => goldenNow }, { oneIn: 500, daily: nextGate });
+  const nextA = new Fake();
+  const nextB = new Fake();
+  const nextAId = nextDay.connect(nextA, "US");
+  const nextBId = nextDay.connect(nextB, "IN");
+  nextDay.handle(nextAId, { type: "queue" });
+  nextDay.handle(nextBId, { type: "queue" });
+  const nextMatch = last(nextA, "matched");
+  assert.ok(nextMatch && nextMatch.type === "matched" && nextMatch.golden === true);
+  nextDay.stop();
+
+  const waitDir = mkdtempSync(path.join(tmpdir(), "hh-golden-wait-"));
+  const waitNow = Date.UTC(2026, 11, 23, 6, 0, 0);
+  const waitGate = new GoldenDayGate({ dir: waitDir, now: () => waitNow, rand: () => 0.9 });
+  await waitGate.load();
+  const waiting = new Hub(40, 250, undefined, { now: () => waitNow }, { oneIn: 500, daily: waitGate });
+  const waitA = new Fake();
+  const waitB = new Fake();
+  const waitAId = waiting.connect(waitA, "US");
+  const waitBId = waiting.connect(waitB, "BR");
+  waiting.handle(waitAId, { type: "queue" });
+  waiting.handle(waitBId, { type: "queue" });
+  const waitMatch = last(waitA, "matched");
+  assert.ok(waitMatch && waitMatch.type === "matched");
+  assert.equal(waitMatch.golden, undefined);
+  waiting.stop();
+  rmSync(goldenDir, { recursive: true, force: true });
+  rmSync(waitDir, { recursive: true, force: true });
   console.log("golden rounds ok");
 }
 
